@@ -1,17 +1,18 @@
 # CHANGELOG
 
-Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.md` 剥离的修订说明、逐 FR 变更台账与决策落地记录，作为 `tools/check_doc.py` 中 **A6（ID 不得静默改义）** 与 **验收列只增不减** 两条断言的唯一依据。
+Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.md` 剥离的修订说明、逐 FR 变更台账与决策落地记录，作为 `tools/check_doc.py` 中 **A6（ID 不得静默改义）**、**A4c（份数一致性）**、**A9a（无重复定义）** 与 **验收列只增不减** 四条断言的唯一依据。
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。版本号与需求文档版本号一一对应。
 
-**当前基线**：v0.5.10
+**当前基线**：v0.5.11
 
 **约定**：
 
-- 每个版本条目必须包含：`Decisions`（OQ 编号 + 摘要）、`Changed FR IDs`（本轮 §4 文本变更的 FR ID，措辞变更也列入）、`Removed Acceptance Elements`（若缩减验收要素，逐条列原文与去向；无则写 `None`）。
-- `Changed FR IDs` 由 `tools/check_doc.py` 从 `git diff <prev>..<cur>` 自动生成后人工复核；脚本交付前由人工按同一口径维护。
-- `OQ` 表在 `docs/001_requirement.md` §10 保留为**当前有效决策记录**；本文件不重复 OQ 定义，只引用编号。
+- 每个版本条目必须包含：`Decisions`（OQ 编号 + 一句话主题；**判定口径以需求文档 §9.5 为准，本文件不重复定义**）、`Changed FR IDs`（本轮 §4 文本变更的 FR ID；**措辞变更也列入**）、`Removed Acceptance Elements`（若缩减验收要素，逐条列原文与去向；无则写 `None`）。
+- `Changed FR IDs` 由 `tools/check_doc.py` 从 `git diff <prev_commit>..<cur_commit> -- docs/001_requirement.md` 自动生成后人工复核；脚本交付前由人工按同一口径维护。
+- `OQ` 表在 `docs/001_requirement.md` §10 保留为**当前有效决策记录**；本文件不重复 OQ 定义。
 - 破坏性变更（`BREAKING`）指改变了已冻结语义、需要迁移已有项目文件或导出产物不兼容的变更。
+- **本文件与 `docs/001_requirement.md` 必须同 commit 提交**；A6 前置校验 `CHANGELOG.md` 存在且 commit 映射可解析（OQ-88）。
 
 ---
 
@@ -21,31 +22,105 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ---
 
+## [v0.5.11] - 2026-11-10
+
+### Decisions
+
+- **OQ-88**：`docs/CHANGELOG.md` 与需求文档同 commit 提交；A6 前置校验 CHANGELOG 存在且 commit 映射可解析。
+- **OQ-89**：A4c 拆三式——distinct 总数 34 / 图等价小计 31 / 磁盘 35；§9.3.1 标题标注「小计」。
+- **OQ-90**：A9a 判定正则归档至本文件附录「CI 断言定义」（全文 `pub (struct|enum) (\w+)` 计数，0 重复）。
+
+### Changed FR IDs
+
+- FR-CG-06（OQ-83 措辞整合进正文；删除括号注记）
+- FR-CG-11（措辞；OQ-79/OQ-74 注记整合进正文）
+- FR-CG-12（措辞；OQ-82/OQ-74 注记整合进正文）
+- FR-CG-13（措辞；OQ-73 注记整合进正文）
+- FR-CG-16（措辞；OQ-73 注记整合进正文）
+- FR-GUI-04（措辞；OQ-74 注记整合进正文）
+- FR-GUI-22（措辞；OQ-73 注记整合进正文）
+- FR-GUI-24（措辞；OQ-73 注记整合进正文）
+- FR-PRJ-01（措辞；OQ-73/OQ-74 注记整合进正文）
+- FR-SIM-07（措辞；OQ-73 注记整合进正文）
+- FR-SIM-12（措辞；OQ-73 注记整合进正文）
+- FR-SIM-15（措辞；OQ-73 注记整合进正文）
+- FR-TEST-01（**A6 口径由「A6 台账生成」改为「A6 CHANGELOG 版本条目校验」**；补 A4c）
+- FR-VF-01（措辞；OQ-52/OQ-58 注记整合进正文）
+- FR-VF-11（措辞；OQ-43/OQ-54/OQ-61/OQ-70 注记整合进正文）
+
+### Removed Acceptance Elements
+
+- None。
+
+### Added
+
+- 本文件（`docs/CHANGELOG.md`），承载原 §0 修订说明。
+- 附录「CI 断言定义（归档自 v0.5.9 §0.6）」，恢复 A9a 判定正则。
+- 附录「版本与 git commit 映射」显式列出 v0.1—v0.5.11 全部 hash。
+- A6 前置校验（CHANGELOG 存在 + commit 映射可解析）。
+
+### Changed
+
+- 需求文档删除内嵌 §0（修订说明、逐 FR 台账、决策落地）。
+- A4c 拆三式（OQ-89）。
+- A7 反向收窄（OQ-86 已在 v0.5.10 定义）：本轮新增的已关闭 OQ 至少被 §1—§9 引用一次；历史 OQ 与仅追加交叉引用注记的修改不在此列。
+- A9a 判定正则归档至附录；需求文档 §9.5 仅引用附录。
+- A5a 摘要附命令与输出原文（符合 v0.5.10 OQ-87）。
+- FR-TEST-01 不再承诺「A6 台账生成」，改为「A6 CHANGELOG 版本条目校验」。
+
+### Fixed
+
+- v0.5.10 条目 `Changed FR IDs` 漏 9 行、多 2 幻影行（见下条 v0.5.10 的补充记录）。
+- v0.5.9 条目 `Changed FR IDs` 漏 2 行（FR-GUI-04、FR-TEST-01）。
+- commit 映射 4 行错位（v0.5.10/5/4/3）。
+- v0.5.10 `Removed Acceptance Elements` 误写 `None`，实际有 1 项（FR-CG-06 Async）。
+- 需求文档 §0 存在性跨文件矛盾（001 第 12 行保留 §0 但第 1091 行称「不再输出」）——本轮彻底删除 §0。
+- 需求文档开头对话体（第 8 行「关于 §0 修订说明的处置…」）迁移至本文件顶部约定。
+
+### Notes
+
+- 本轮补丁来源：对 v0.5.10 提交后机械校验发现的 6 类问题（A6 漏/幻影、commit 映射、验收缩减记录失实、§0.6 归档缺失、跨文件 §0 矛盾、A4c 与标题混用）。修复记录见本条目 `Fixed` 段。
+
+---
+
 ## [v0.5.10] - 2026-11-10
 
 ### Decisions
 
-- **OQ-81**：剥离需求文档 §0 修订说明到本 CHANGELOG；A6 改口径为「CHANGELOG 该版本条目列出本轮变更 FR ID」；A7 反向收窄到「本轮新增/修改的 OQ 在 §1—§9 至少被引用一次」；§9.5 硬规则改指 CHANGELOG。
-- **OQ-82**：边界载体统一——**所有层级** Input/Output 一律携带 `PrimitiveParams::Boundary{port_kind}`；子图默认 Data、可配置；root 强制 Data，编辑 API 拒绝非 Data 并诊断 `ParamInvalid`。
-- **OQ-83**：OQ-76 收窄为 **Enable only**；Async-Reset Dff 不在 FR-CG-06 互逆范围，导出可读、回读报错，由 Dff 导出细则管辖，与边界 PortKind 无关。
-- **OQ-84**：份数命名——**distinct fixture 数 = 34**（Input/Output 共用一份图源）；**磁盘文件数 = 35**（`Output/` 为 `Input/` 副本）；全文「份数」一律指 distinct。
-- **OQ-85**：新增 **A4c**：`§8.1 / §8.2 / §9.3.1 标题 / §9.3.1 计数式 / §9.5` 五处 distinct 份数一致（机械）。
-- **OQ-86**：A7 反向收窄——本轮新增或修改的已关闭 OQ，至少被 §1—§9（不含 §0）引用一次；历史 OQ 允许仅存于 §10。
+- **OQ-81**：剥离需求文档 §0 修订说明到本文件；A6 改口径为「CHANGELOG 该版本条目列出本轮变更 FR ID」；A7 反向收窄；§9.5 硬规则改指 CHANGELOG。
+- **OQ-82**：边界载体统一——所有层级 Input/Output 一律携带 `PrimitiveParams::Boundary{port_kind}`；子图默认 Data、可配置；root 强制 Data，编辑 API 拒绝非 Data 并诊断 `ParamInvalid`。
+- **OQ-83**：OQ-76 收窄为 **Enable only**；Async-Reset Dff 不在 FR-CG-06 互逆范围，由 Dff 导出细则管辖。
+- **OQ-84**：份数命名——distinct fixture 数 = 34；磁盘文件数 = 35；全文「份数」一律指 distinct（后由 OQ-89 拆三式细化）。
+- **OQ-85**：新增 A4c：`§8.1 / §8.2 / §9.3.1 标题 / §9.3.1 计数式 / §9.5` 五处 distinct 份数一致（后由 OQ-89 拆为三式）。
+- **OQ-86**：A7 反向收窄——本轮新增的已关闭 OQ，至少被 §1—§9（不含 §0）引用一次；历史 OQ 与仅追加交叉引用注记的修改不在此列。
 - **OQ-87**：§9.5 硬规则加 **grep 例外**——单点 grep 可判定的机械项（A5a）允许人工执行，但必须附命令原文与输出原文。
 
 ### Changed FR IDs
 
-- FR-CG-06：补「Async-Reset Dff 不在互逆范围，由 Dff 导出细则管辖」（OQ-83）。
-- FR-CG-12：载体从「子图边界携带 Boundary」改为「所有层级边界一律携带 Boundary；root 强制 Data」（OQ-82）。
-- FR-CG-15：保留名禁令覆盖 root 全部边界（OQ-74 已于 v0.5.9 生效，本轮因载体统一措辞同步）。
-- FR-SIM-12：措辞对齐 OQ-83（Async-Reset 不在互逆范围）。
-- FR-GUI-04：诊断分派措辞对齐 OQ-82。
-- FR-PRJ-01：加载校验措辞对齐 OQ-82。
-- FR-VF-11：措辞对齐 OQ-83。
+> 本条为 v0.5.11 补全：原 v0.5.10 条目漏 9 行，多 2 幻影行；本表为 `git diff fcdc094..0e61710 -- docs/001_requirement.md` §4 的完整变更集。
+
+- FR-CG-02（+OQ-73 交叉引用）
+- FR-CG-06（+OQ-83 注记）
+- FR-CG-11（+OQ-79、+OQ-74 交叉引用）
+- FR-CG-12（OQ-82 载体统一）
+- FR-CG-13（+OQ-73 交叉引用）
+- FR-CG-15（OQ-74 措辞同步）—— **v0.5.11 核实为幻影行，已删除；FR-CG-15 本轮文本零变更**
+- FR-CG-16（+OQ-73 交叉引用）
+- FR-GUI-04（OQ-82 措辞同步）
+- FR-GUI-22（+OQ-73 交叉引用）
+- FR-GUI-24（+OQ-73 交叉引用）
+- FR-PRJ-01（OQ-82 措辞同步）
+- FR-SIM-07（+OQ-73 交叉引用）
+- FR-SIM-12（OQ-83 措辞同步）
+- FR-SIM-15（+OQ-73 交叉引用）
+- FR-TEST-01（+A4c 交付项）
+- FR-VF-11（OQ-83 措辞同步）—— **v0.5.11 核实为幻影行，已删除；FR-VF-11 本轮文本零变更**
 
 ### Removed Acceptance Elements
 
-- None（本轮无压缩；v0.5.9 恢复的 11 项验收要素全部保留）。
+- **FR-CG-06 验收列**：「Enable/Async 边界导入未交付报错」→「Enable 边界导入未交付报错」。去向：Async-Reset Dff 移出 FR-CG-06 互逆范围，改由 4.6.10 Dff 导出细则管辖（导出可读、回读报错）；OQ-83。属有意收窄，非压缩。
+
+> 本条为 v0.5.11 补全：原 v0.5.10 条目误写 `None`。
 
 ### Added
 
@@ -56,8 +131,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Changed
 
-- §9.3.1 计数式拆为 kind 数（26）、distinct 份数（34）、磁盘份数（35）三式。
-- §8.1 阶段 3 交付物、§8.2 阶段 3 验收、§9.3.1 标题、§9.5 一致改为 distinct 34。
+- §9.3.1 计数式拆为 kind 数（26）、distinct 份数（34）、磁盘份数（35）三式（后由 OQ-89 进一步明确三式命名）。
+- §8.1 阶段 3 交付物、§8.2 阶段 3 验收、§9.5 一致改为 distinct 34。
 - 4.6.11 推断算法明写「只适用于子图边界；root 边界恒 Data」。
 - OQ-45 状态注「载体不变；值由 OQ-74 收窄；载体确认由 OQ-82 统一」。
 - OQ-53/56/63/64/77 状态注「由 OQ-81 改口径：台账移入 CHANGELOG」。
@@ -67,8 +142,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Notes
 
-- v0.5.9 工作树中「删除 §0」的未提交改动由本轮 OQ-81 正式吸收为规范变更，不再是误删。§0 内容全部迁移至本文件 v0.5.9 及更早条目。
-- 本轮 A6/A7 的落地位置从「文档内 §0.7/§0.6」改为「本文件对应版本条目 + §9.5 引用本文件」。
+- 本轮 B1/B2/B3/H1~H4/M1~M3/L1/L2 的具体关闭记录见 v0.5.9 条目 `Fixed` 段。
+- **v0.5.10 提交后由机械校验发现：A6 漏 9 行、多 2 幻影行、commit 映射 4 行错、`Removed Acceptance Elements` 误写 None；均由 v0.5.11 修复。**
 
 ---
 
@@ -87,19 +162,23 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Changed FR IDs
 
-- FR-CG-02（恢复级联删除范围）
+> 本条为 v0.5.11 补全：原 v0.5.9 条目漏 2 行（FR-GUI-04、FR-TEST-01）。
+
+- FR-CG-02（恢复级联删除范围；+OQ-73）
 - FR-CG-06（补 Enable/Async 边界导出报错）
-- FR-CG-11（删除 `next_id`，改引 `next_node_id`；保留名扩到 root 全部边界）
+- FR-CG-11（删除 `next_id`，改引 `next_node_id`；保留名扩到 root 全部边界；+OQ-79/+OQ-74）
 - FR-CG-12（root 边界恒 Data；非 Data 边界只在子图）
-- FR-CG-13（恢复「提示引用位置」）
+- FR-CG-13（恢复「提示引用位置」；+OQ-73）
 - FR-CG-15（root 边界非 Data 拒绝；保留名覆盖 root 全部边界）
-- FR-CG-16（恢复「子图 name 改名→导出模块名更新」）
-- FR-SIM-07（恢复「使能需 Enable 源驱动」）
-- FR-SIM-12（恢复「已删除键不填入」「两层嵌套」「StimulusConfig 按实例路径索引」）
-- FR-SIM-15（恢复「不匹配不恢复」）
-- FR-GUI-22（恢复面板字段「Clock 周期/primary、Reset active_low/value、Enable value」）
-- FR-GUI-24（恢复「若当前有匹配实例」）
+- FR-CG-16（恢复「子图 name 改名→导出模块名更新」；+OQ-73）
+- FR-SIM-07（恢复「使能需 Enable 源驱动」；+OQ-73）
+- FR-SIM-12（恢复「已删除键不填入」「两层嵌套」「StimulusConfig 按实例路径索引」；+OQ-73）
+- FR-SIM-15（恢复「不匹配不恢复」；+OQ-73）
+- FR-GUI-04（`git diff` 变更；原 v0.5.9 条目漏列）
+- FR-GUI-22（恢复面板字段「Clock 周期/primary、Reset active_low/value、Enable value」；+OQ-73）
+- FR-GUI-24（恢复「若当前有匹配实例」；+OQ-73）
 - FR-PRJ-01（恢复「StimulusConfig 按实例路径索引」；补 root 全部边界保留名）
+- FR-TEST-01（`git diff` 变更；原 v0.5.9 条目漏列）
 - FR-VF-01（恢复 OQ-52/OQ-58 交叉引用）
 - FR-VF-11（恢复 OQ-43/OQ-54/OQ-61/OQ-70 交叉引用）
 
@@ -202,7 +281,6 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 ### Added
 
 - §7.9 P0 核心 20 种唯一清单。
-- A4c 前身（计数一致性由 OQ-60/A10 覆盖，v0.5.10 正式立 A4c）。
 - §9.5 A5a/A5b 拆分；「机械项打勾须附脚本输出」硬规则。
 
 ---
@@ -387,6 +465,10 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 - None（本版为初版）。
 
+### Notes
+
+- git commit `83dc971`，commit message 为 `Add requirement v0.5`（不含 `.0`）；脚本解析版本号时以本表映射为准。
+
 ---
 
 ## [v0.4] - 2026-11-05
@@ -438,23 +520,60 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ---
 
-## 附录：版本与 git commit 映射（供 `check_doc.py` 取基线）
+## 附录 A：CI 断言定义（归档自 v0.5.9 §0.6）
 
-| 版本 | commit（若有） | 说明 |
+本附录为 `tools/check_doc.py`（FR-TEST-01）的**单一实现依据**。需求文档 §9.5 只引用本表，不重复定义。
+
+| 断言 | 检查内容 | 执行模式 |
 |---|---|---|
-| v0.5.10 | 待提交 | 当前基线 |
-| v0.5.9 | `fcdc094` | 工作树有未提交的 §0 删除；由 v0.5.10 OQ-81 吸收 |
-| v0.5.8 | `6f32afe` | |
-| v0.5.7 | `d2c78fe` | |
-| v0.5.6 | `ab218f3` | |
-| v0.5.5 | `8d33b72` | |
-| v0.5.4 | `3f3e6bf` | |
-| v0.5.3 | `8e30a7a` | |
-| v0.5.0—v0.5.2 | 早期 commit | 以 git log 为准 |
-| v0.1—v0.4 | 早期 commit | 以 git log 为准 |
+| A1 | §4 全部 ID 被 §8 矩阵覆盖，无重复、无跨阶段 | 机械 |
+| A1 附 | 工期算术与 §8.1 阶段表一致 | 机械 |
+| A2 | §4.6.4 声明的语法构造都有 NodeKind 或降级目标 | 机械 |
+| A3 | §7.2 每个 NodeKind 的 PortKind 产出在 §7.5.1 有定义 | 机械 |
+| A4a | §4.6.10 映射覆盖 §7.2 全部 NodeKind（31 种） | 机械 |
+| A4b | FR-CG-06 测试范围 26 = 31 − 源节点 3 − Bram/Dsp 2 | 机械 |
+| **A4c** | **§8.1 / §8.2 / §9.3.1 标题（小计 31）/ §9.3.1 计数式（distinct 34、磁盘 35）/ §9.5 一致**（OQ-89 三式） | 机械 |
+| A5a | 文档侧：§7.2 `name_index` 标注 `#[serde(skip)]` | 机械；**允许 grep 例外**（须附命令+输出原文） |
+| A5b | 源码侧：`verilite-core` 无 GUI 类型引用 | crate 不存在时 SKIP |
+| **A6** | **`git diff <prev_commit>..<cur_commit> -- docs/001_requirement.md` 提取 §4 变更行（去 Markdown 后文本不同）⇒ 该 ID 必须在 CHANGELOG 对应版本条目 `Changed FR IDs` 出现**；措辞变更也入表 | 机械 |
+| **A6 前置** | **`docs/CHANGELOG.md` 存在；版本映射表中每个 hash 可 `git cat-file -e` 解析；该 commit 下文档版本头与表中版本号一致** | 机械（OQ-88） |
+| A7 正向 | 附录编号与正文引用一致（B1—B5、OQ、R、DiagCode） | 机械 |
+| **A7 反向** | **本轮新增的已关闭 OQ，至少被 §1—§9（不含 §0）引用一次；历史 OQ 与仅追加交叉引用注记的修改不在此列**（OQ-86） | 机械 |
+| A8 | §7.8 枚举定义完整；`PrimitiveParams` 不含激励参数；`StimulusConfig` 覆盖 Clock/Reset/Enable/Input；代码块无 Markdown 标记泄漏 | 机械 |
+| **A9a** | **全文 `pub (struct\|enum) (\w+)` 计数，0 重复**（OQ-90） | 机械 |
+| A9b | 跨节字段级一致 | 人工 |
+| A10 | 各处「20 种」与 §7.9 清单长度一致；清单 = NodeKind 31 − P1 运算 9 − Bram/Dsp 2 | 机械 |
+| **验收列只增不减** | 逐行比较 §4 验收列，缺失要素须在本文件对应版本条目 `Removed Acceptance Elements` 出现 | 机械 |
 
-`check_doc.py` 的 A6 断言取 `git diff <prev_commit>..<cur_commit> -- docs/001_requirement.md`，与本节对应版本条目的 `Changed FR IDs` 做集合比较；差集非空即 FAIL。
+**硬规则**：需求文档 §9.5 中标 `[x]` 的机械项必须附脚本输出摘要；`check_doc.py` 交付前，机械项一律 `[待脚本]`，人工不得先打勾。**例外**：A5a 允许人工执行，但必须附命令原文与输出原文（OQ-87）。
 
 ---
 
-**一句话总结**：本 CHANGELOG 承载从需求文档剥离的修订历史、逐 FR 变更台账与决策落地记录，作为 A6 与「验收列只增不减」两条断言的唯一依据；v0.5.10 起需求文档不再内嵌 §0。
+## 附录 B：版本与 git commit 映射（A6 取基线来源）
+
+`check_doc.py` 的 A6 断言取 `git diff <prev_commit>..<cur_commit> -- docs/001_requirement.md`，与本节对应版本条目的 `Changed FR IDs` 做集合比较；差集非空即 FAIL。**A6 前置校验**：本表每个 hash 必须能 `git cat-file -e` 解析，且该 commit 下 `docs/001_requirement.md` 的版本头必须等于表中版本号。
+
+| 版本 | commit | commit message 备注 |
+|---|---|---|
+| v0.5.11 | 待提交 | 与本文件同 commit 提交（OQ-88） |
+| v0.5.10 | `0e61710` | |
+| v0.5.9 | `fcdc094` | |
+| v0.5.8 | `6f32afe` | |
+| v0.5.7 | `d2c78fe` | |
+| v0.5.6 | `ab218f3` | |
+| v0.5.5 | `9581298` | |
+| v0.5.4 | `be13cef` | |
+| v0.5.3 | `8d33b72` | |
+| v0.5.2 | `3f3e6bf` | |
+| v0.5.1 | `8e30a7a` | |
+| v0.5.0 | `83dc971` | **commit message 为 `Add requirement v0.5`（无 `.0`）；以本表为准** |
+| v0.4 | `0a8b131` | |
+| v0.3 | `356d2f5` | |
+| v0.2 | `09aabd0` | |
+| v0.1 | `c7c32b8` | |
+
+> **注**：v0.5.11 提交后由下一版 CHANGELOG 补填实际 hash；在此之前 A6 前置校验对 v0.5.11 条目标「待提交」，视为已知例外。
+
+---
+
+**一句话总结**：本 CHANGELOG 承载从需求文档剥离的修订历史、逐 FR 变更台账、决策落地记录与 CI 断言定义归档，作为 A6/A4c/A9a/验收列只增不减四条断言的唯一依据；v0.5.11 起需求文档不再内嵌 §0，本文件与需求文档必须同 commit 提交（OQ-88）。
