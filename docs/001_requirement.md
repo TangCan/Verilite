@@ -1,79 +1,93 @@
 # Verilite 需求文档
 
-**版本**：v0.5.5（开工补丁，冻结基线）
-**状态**：开工基线（OQ 全部拍板，§9.5 自检通过，CI 脚本已落地）
-**基线**：v0.5.4
-**目标**：修复 v0.5.4 的 1 项结构性阻塞、6 项自检失败、9 项小缺陷，把 `check-doc` 真正写入仓库，作为写第一行代码的唯一依据。
+**版本**：v0.5.6（开工补丁，冻结基线）
+**状态**：开工基线（OQ 全部拍板；`check-doc` 为阶段 0 首周交付物，非本轮已落地）
+**基线**：v0.5.5
+**目标**：修复 v0.5.5 的 1 项失实陈述、1 项计数错误、7 项收口未传播问题，把 `check-doc` 的定位改为阶段 0 交付物并补 A10，逐 FR ID 记录语义变更。
 
 ---
 
-## 0. v0.5.5 修订说明
+## 0. v0.5.6 修订说明
 
 ### 0.1 本轮决策与修正
 
 | 编号 | 决策/修正 | 理由 |
 |---|---|---|
-| **OQ-41（拍板）** | **子图时钟/复位/使能统一由边界 Input/Output + `Boundary{port_kind}` 表达**；**Clock/Reset/Enable 节点只允许存在于 root 图** | 修复 S1 双表示法冲突；FR-CG-15 退化为类型层约束 |
-| **OQ-42（拍板）** | **DFF `reset_value` 归一化**：复位分支常量 == 声明初值 ⇒ `reset_value = None`；`reset: None` 配 `reset_value: Some(_)` 禁止；`init`/`reset_value` 位宽 == DFF 数据位宽 | 修复 S2 不可区分问题 |
-| **OQ-43（拍板）** | **FR-VF-11 识别仅对 root 图端口生效**；子模块端口按用法推断（出现在 `always` 敏感列表 → Clock 边界、出现在复位条件 → Reset 边界、出现在使能条件 → Enable 边界，否则 Data）+ 诊断 + 用户可覆盖 | 配合 OQ-41 |
-| **OQ-44（拍板）** | **`orphaned` 重命名为 `removed_instance_keys`**，条目为 `(InstancePath, GraphId)`；恢复按 `(InstancePath, GraphId)` 匹配；FR-CG-13 删子图时级联清理；新增 FR-GUI-24 清理面板；`DiagCode::StimulusKeyOrphaned` 在键被持久化超过 7 天且无匹配实例时发出 | 修复 S6 语义混淆与生命周期缺失 |
-| **OQ-45（拍板）** | **任何层级的 Input/Output 一律携带 `Boundary{port_kind}`，默认 Data**；7.5.1 两行合并 | 修复 S7 顶层 params 未定义 |
-| **OQ-46（拍板）** | **`check-doc` 拆为 9 条独立断言**；仓库新增 `tools/check_doc.py`（不依赖 Rust 工具链）；NFR-05 与 §9.3 引用可执行命令 | 修复 S3 常量错误与承诺未落地 |
+| **OQ-47（拍板）** | **`tools/check_doc.py` 定位为阶段 0 首周交付物（FR-TEST-01），非本轮已落地**；所有引用改为「阶段 0 交付后 CI 强制执行」 | 修复 F1：连续两版声称已落地而仓库只有 `docs/001_requirement.md` |
+| **OQ-48（拍板）** | **新增 A10 断言**：阶段验收与 FR-GUI-01/02 的「N 种」计数必须与其构成项之和一致 | 修复 F2：6+3+11+1=21≠20 |
+| **OQ-49（拍板）** | **「类型层」改为「编辑 API 运行时校验」**；新增 `DiagCode::SourceNodeNotRoot` 与 `DiagCode::DffParamsInvalid` | 修复 F3：Rust 无法在类型层表达「此 HashMap 不含某 NodeKind」 |
+| **OQ-50（拍板）** | **删除「7 天」时间规则**；改为「加载项目时对 `(path, graph)` 无匹配实例的条目立即发 `StimulusKeyOrphaned`（Info）」；`RemovedInstanceKey` 字段统一为 `{ path, graph }`，删除 `removed_at` | 修复 F4：tick 非墙钟，规则不可实现且破坏确定性 |
+| **OQ-51（拍板）** | **边界激励语义明确**：激励语义只挂在 root 源节点；边界端口是纯连接；未连接按 FR-SIM-09 取 Z；GUI 警告。**Clock-kind 边界未连接时该子图不可仿真**；**未实例化子图不提供单独试跑**（写入非目标） | 修复 F5：OQ-41 消灭源节点后的语义边界 |
+| **OQ-52（拍板）** | **单模块 `.v` 导入时该模块即 root 图**；被识别为 Clock 的端口建立 Clock 节点；root 尚无 primary 时置 `primary = true`（诊断 + 可覆盖） | 修复 F7：全文缺「导入顶层模块 = root 图」前提 |
+| **OQ-53（拍板）** | **逐 FR ID 语义变更表**（§0.6）纳入 A6 例外判定 | 修复 F8：§0.1 只列 OQ 级条目，未逐 FR ID |
 
 ### 0.2 阻塞级修复
 
 | 阻塞 | 修复 |
 |---|---|
-| **S1** 子图时钟/复位/使能双表示法 | OQ-41：类型层禁止子图出现 Clock/Reset/Enable 节点；FR-CG-15 退化为「Clock 只在 root + root 至多一个 primary」；4.6.10 与 4.6.11 同步；FR-VF-11 按 OQ-43 |
-| **S2** `reset_value` 不可区分 | OQ-42：归一化 + 禁止 + 位宽校验；4.6.10 DFF 细则表补 None 分支 |
-| **S3** `check-doc` 不存在 + 常量错 | OQ-46：`tools/check_doc.py` 落地；29 → 31；拆两条断言 |
-| **S4** 验收压缩 | FR-VF-02 补回「不支持形式有明确错误」；§0.4 记录 |
-| **S5** 规则 11 与原地修正冲突 | §9.5 第 11 项加「§0.1 已列明前后语义的修正除外」 |
-| **S6** `orphaned` 语义混淆 | OQ-44 |
-| **S7** 顶层 Input/Output params 未定义 | OQ-45 |
-| **S8** 9.3 测试方法不可实现 | 9.3 为每个 NodeKind 提供 fixture 模板；激励仅施加于 Input 端口；新增 9.3.1 fixture 目录约定 |
-| **S9** 小项 | 阶段 0 验收「两种源」→「三种源」；FR-GUI-02 去重；§4.6.9 与 §7.2 去重（§4.6.9 改为引用 §7.2）；`EventKind` 统一在 §7.8；FR-CG-16 补前缀递归迁移与 `CircuitGraph.name` 改名说明 |
+| **F1** `check-doc` 不存在 | OQ-47：定位为阶段 0 首周交付物 FR-TEST-01；六处引用改为「阶段 0 交付后」；状态行明示 |
+| **F2** 计数 21≠20 | OQ-48：阶段 0 验收改为「5 种基础 + 3 种源 + 11 种运算 + 1 子模块 = 20」；§8.1 去掉「+ 子图实例」；新增 A10 |
+| **F3** 类型层不可实现 | OQ-49：改「编辑 API 运行时校验」；补 2 个 DiagCode；归一化拒绝改用 `DffParamsInvalid` |
+| **F4** 7 天规则不可实现 | OQ-50：删时间条件；统一 `RemovedInstanceKey` 字段 |
+| **F5** 边界激励语义缺失 | OQ-51：补 4.6.9 边界语义；4.6.5 补「Clock 边界未连接不可仿真」；§1.3 补「未实例化子图不单独试跑」 |
+| **F6** 验收删减未记录 | §0.4 逐条记录；恢复术语表「图等价」与「未实例化子图」 |
+| **F7** 缺「导入顶层 = root」 | OQ-52：FR-VF-01 与 FR-PRJ-02 补验收；9.3.2 恢复 primary 断言 |
+| **F8** A6 例外未用上 | OQ-53：§0.6 逐 FR ID 表 |
+| **F9** 小项 | 见 0.3 |
 
-### 0.3 具体缺陷修复
+### 0.3 具体缺陷修复（F9）
 
-| # | 位置 | 修复 |
+| 位置 | 修复 |
+|---|---|
+| 4.6.10 DFF 摘要行 | 「`reset_value = Some(v)` 时」→「`reset_value = Some(v)` 且 `v ≠ init` 时」；补 None 分支口径 |
+| 9.2.1 「不覆盖 Clock/Reset/Enable」 | 改为「**受测 kind 不含 Clock/Reset/Enable**；fixture 中的辅助 Clock 节点仍参与双射」 |
+| FR-GUI-22 | 补「**root Input 与子图边界 Input 分组显示**」 |
+| §9.5 复选框 | 全部标记为 `[x]` 或明确「阶段 0 交付后由 CI 执行」 |
+| OQ-38 状态 | 「由 OQ-44 重命名」→「**由 OQ-41 消灭**（子图不再存在源节点）；OQ-44 另立 `removed_instance_keys`」 |
+
+### 0.4 验收列恢复（对照 v0.5.5）
+
+| 位置 | 恢复/新增内容 | 类别 |
 |---|---|---|
-| S9-1 | 阶段 0 验收 | 「两种源」→「**三种源**」 |
-| S9-2 | FR-GUI-02 | 「20 种 + 子图实例」→「**20 种（含 Submodule）**」 |
-| S9-3 | §4.6.9 | 三个 Stimulus 结构改为「定义见 §7.2」；消除重复 |
-| S9-4 | §7.4 / §7.8 | `EventKind` 只在 §7.8 定义；§7.4 引用 §7.8 |
-| S9-5 | FR-CG-16 | 补「Submodule 实例改名是**前缀递归迁移**；`CircuitGraph.name` 改名不动 InstancePath，但改导出模块名」 |
-| S9-6 | §9.3 | 新增 9.3.1 fixture 目录约定；9.3 表按 fixture 路径引用 |
-| S9-7 | FR-VF-02 验收 | 补「不支持形式有明确错误」 |
-| S9-8 | §9.5 第 11 项 | 加「§0.1 已列明前后语义的修正除外」 |
-| S9-9 | §0.5 / NFR-05 / §9.3 | `check-doc` 引用统一为 `tools/check_doc.py` |
-
-### 0.4 验收列恢复（对照 v0.5.4）
-
-| 位置 | 恢复内容 | 理由 |
-|---|---|---|
-| FR-VF-02 验收 | 「不支持形式有明确错误」 | 整类「静默忽略」行为的唯一断言点 |
+| FR-SIM-12 | 「已删除实例键不填入，除非重新实例化匹配」 | 恢复（v0.5.5 压缩） |
+| FR-GUI-22 | 「root Input 与子图边界 Input 分组显示」 | 新增（F9） |
+| FR-GUI-24 | 覆盖原「孤图标记 orphaned」能力 | 替代记录 |
+| 9.3.2 FR-VF-11 | 恢复「`stimulus.clock[path].primary == true`」 | 恢复（V3 时钟可用性唯一断言点） |
+| §2 术语表 | 恢复「图等价」条目「不含源节点」；恢复「未实例化子图」术语 | 恢复（v0.5.5 压缩） |
+| FR-CG-15 验收 | 「被类型层拒绝」→「返回 `Err(SourceNodeNotRoot)`」 | 措辞修正 |
 
 **本轮无新增压缩**；§9.5 第 14 项要求「删除必须在 §0.4 表记录」。
 
-### 0.5 CI 机械校验落地
+### 0.5 CI 机械校验（阶段 0 交付，非本轮已落地）
 
-仓库新增 `tools/check_doc.py`（**不依赖 Rust 工具链**，仅 Python 3.10+ 标准库），在 CI 中执行 9 条独立断言：
+`tools/check_doc.py` 是 **FR-TEST-01（P0 阶段 0 首周交付）**。交付前，本文档中所有「CI 强制执行」均指「阶段 0 交付后强制执行」。脚本仅依赖 Python 3.10+ 标准库，执行 10 条独立断言：
 
 | 断言 | 检查内容 |
 |---|---|
 | A1 | §4 全部 ID 被 §8 矩阵覆盖，无重复、无跨阶段 |
 | A2 | 4.6.4 声明的语法构造都有 NodeKind 或降级目标 |
 | A3 | 每个 NodeKind 的 PortKind 产出在 7.5.1 有定义；产出规则保证层次边界可传递 |
-| A4a | **4.6.10 映射覆盖 §7.2 全部 NodeKind（31 种）** |
-| A4b | **FR-CG-06 测试范围 26 = 31 − 源节点 3 − Bram/Dsp 2** |
+| A4a | 4.6.10 映射覆盖 §7.2 全部 NodeKind（31 种） |
+| A4b | FR-CG-06 测试范围 26 = 31 − 源节点 3 − Bram/Dsp 2 |
 | A5 | `verilite-core` 源码无 GUI 类型引用；`name_index` 标注 `#[serde(skip)]` |
-| A6 | ID 改义检测：git diff 中同 ID 语义变更需在 §0.1 声明，否则失败 |
+| A6 | ID 改义检测：git diff 中同 ID 语义变更需在 **§0.6 表**声明，否则失败 |
 | A7 | 附录编号与正文引用一致（B1—B5、OQ、R、DiagCode） |
 | A8 | §7.8 枚举定义完整；代码块无 Markdown 标记泄漏 |
-| A9 | 无重复定义（同一结构体/枚举只在 §7.x 定义一次） |
+| **A10** | **阶段验收与 FR-GUI-01/02 的「N 种」计数与其构成项之和一致**；任何「M = a + b + c」表述的 M 等于 a+b+c |
 
-**本轮的 26≠29、代码块粗体、重复定义三类错误全部可被 A4a/A4b/A8/A9 一秒捕获。**
+**A9（无重复定义）保留为人工检查项**，因其涉及跨节语义判断，脚本化收益低于误报成本。
+
+### 0.6 逐 FR ID 语义变更表（A6 例外判定依据）
+
+| FR ID | v0.5.4 语义 | v0.5.6 语义 | 变更原因 |
+|---|---|---|---|
+| FR-CG-15 | InstancePath 长度校验拒绝子图 primary | **编辑 API 运行时拒绝子图插入 Clock/Reset/Enable**；root 至多一个 primary | OQ-41 消灭子图源节点；OQ-49 改运行时校验 |
+| FR-SIM-12 | 孤图键标记 orphaned | **已删除实例键不填入，除非重新实例化匹配** | OQ-41 消灭孤图概念；OQ-44 重新定义 |
+| FR-SIM-15 | 孤图激励约定（orphaned 标记 + 7 天规则） | **已删除实例键管理**（`removed_instance_keys`，加载时立即诊断） | OQ-41 消灭孤图；OQ-50 删时间规则 |
+| FR-GUI-22 | 孤图不显示 | **root Input 与子图边界 Input 分组显示** | OQ-41 消灭孤图；F9 分组需求 |
+| FR-GUI-23 | 孤图标记 orphaned | **子图管理面板**（name、引用计数、删除入口） | OQ-41 消灭孤图 |
+| FR-VF-11 | 端口名识别（无 root 限定） | **仅 root 端口按名识别；子模块端口按用法推断** | OQ-43 |
+| **FR-TEST-01** | 不存在 | **`tools/check_doc.py`（P0 阶段 0 首周交付）** | OQ-47 |
 
 ---
 
@@ -101,6 +115,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 - 不做网络协作、云端同步。
 - **不做 LUT 映射**：导入产生结构级运算图，LUT 只能手工拼（OQ-08）。
 - **异步复位导入 P0 不支持**：仅画布拼接可用（OQ-18）。
+- **未实例化子图不提供单独试跑**（OQ-51）：源节点只允许存在于 root 图；子图调试需先实例化。
 
 ### 1.4 MVP 定义（阶段 1a，仅 P0）
 
@@ -127,13 +142,15 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | **四态逻辑（Logic4）** | `0 / 1 / X / Z` |
 | **tick** | 内部最小时间单位；P0 主时钟 1 周期 = 2 tick |
 | **主时钟** | `step_cycle` 驱动的时钟，P0 root 图唯一 `primary: true` |
-| **图等价** | 结构等价，忽略名称/ID/布局（9.2.1）；不含 Lut |
+| **图等价** | 结构等价，忽略名称/ID/布局（9.2.1）；**不含源节点（Clock/Reset/Enable）**，不含 Lut |
 | **严格等价** | 含名称/ID/布局的等价（9.2.2，撤销用） |
 | **功能等价** | 仿真变化点一致（9.2.3；Lut 用） |
-| **边界节点** | 子图内 Input/Output 节点，`PortKind` 可配置；**顶层 Input/Output 也是边界节点（OQ-45）** |
-| **根图（root）** | Project 的入口图；**Clock/Reset/Enable 节点只允许存在于 root 图（OQ-41）** |
+| **边界节点** | 子图内 Input/Output 节点，`PortKind` 可配置；顶层 Input/Output 也是边界节点（OQ-45） |
+| **根图（root）** | Project 的入口图；Clock/Reset/Enable 节点只允许存在于 root 图（OQ-41） |
 | **子图** | 非 root 的 CircuitGraph；时钟/复位/使能通过边界 Input/Output 表达 |
-| **已删除实例键** | 已删除实例的 `StimulusConfig` 键；`removed_instance_keys` 记录 `(InstancePath, GraphId)`（OQ-44） |
+| **未实例化子图** | 未被 root 通过 Submodule 链引用到的子图；不提供单独试跑（OQ-51） |
+| **已删除实例键** | 已删除实例的 `StimulusConfig` 键；`removed_instance_keys` 记录 `(InstancePath, GraphId)`（OQ-44/OQ-50） |
+| **root 图导入约定** | 单模块 `.v` 导入时该模块即 root 图（OQ-52） |
 
 ---
 
@@ -179,12 +196,12 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-CG-08 | 自动布局：导入后按拓扑层级生成初始位置 | P0 | 2 | 分层，Input 最左、Output 最右；无节点重叠 |
 | FR-CG-09 | 子模块接口映射：模块 `input/output` ↔ 边界节点；类型一一对应 | P0 | 0 | 端口名/方向/位宽/PortKind 一一对应；模块名 = `CircuitGraph.name` |
 | FR-CG-10 | 类型兼容矩阵（PortKind） | P0 | 0 | 7.5.2 矩阵；API 与 GUI 一致 |
-| FR-CG-11 | ID 稳定性：`HashMap<NodeId, Node>` + `next_id: u64`，单调递增、永不复用；`Node.name` 同图唯一；`name_index` 派生不序列化 | P0 | 0 | 保存/加载 ID 不漂移；删除后新增 ID 不复用；改名提示丢状态 |
-| FR-CG-12 | **边界节点 PortKind 可配置**：**任何层级 Input/Output 一律携带 `PrimitiveParams::Boundary { port_kind }`，默认 Data**（OQ-45）；子图边界 PortKind 决定父图 Submodule 端口 | P0 | 0 | 顶层 Input/Output 也携带 Boundary；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
-| FR-CG-13 | 子图删除：Project 中删除未被实例引用的子图；有引用时拒绝并提示引用位置；**删除时级联清理该子图的 `removed_instance_keys` 条目**（OQ-44） | P0 | 0 | 无引用子图可删；有引用时拒绝并诊断 `SubgraphReferenced`；删后 `removed_instance_keys` 无该图条目 |
+| FR-CG-11 | ID 稳定性：`HashMap<NodeId, Node>` + `next_id: u64`，单调递增、永不复用；`Node.name` 同图唯一；`name_index` 派生不序列化 | P0 | 0 | 保存/加载 ID 不漂移；删除后新增节点 ID 不复用；改名提示丢状态 |
+| FR-CG-12 | **边界节点 PortKind 可配置**：任何层级 Input/Output 一律携带 `PrimitiveParams::Boundary { port_kind }`，默认 Data（OQ-45）；子图边界 PortKind 决定父图 Submodule 端口 | P0 | 0 | 顶层 Input/Output 也携带 Boundary；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
+| FR-CG-13 | 子图删除：Project 中删除未被实例引用的子图；有引用时拒绝并提示引用位置；删除时级联清理该子图的 `removed_instance_keys` 条目（OQ-44） | P0 | 0 | 无引用子图可删；有引用时拒绝并诊断 `SubgraphReferenced`；删后 `removed_instance_keys` 无该图条目 |
 | FR-CG-14 | `CircuitGraph.name: String`，Project 内唯一 | P0 | 0 | 保存/加载 name 恢复；重名被拒绝 |
-| FR-CG-15 | **时钟节点位置约束**：**Clock/Reset/Enable 节点只允许存在于 root 图**（OQ-41）；root 图内**至多一个 primary Clock**；图编辑 API 在类型层拒绝子图插入这三类节点，并在 root 图拒绝第二个 primary | P0 | 0 | 子图调色板不提供 Clock/Reset/Enable；子图内插入被拒绝；root 图第二个 primary 被拒绝（`PrimaryClockConflict`） |
-| FR-CG-16 | **改名迁移**：编辑 API 改名时自动迁移 `StimulusConfig` 键（OQ-39）；**Submodule 实例改名是前缀递归迁移**（多段路径全部迁移）；**`CircuitGraph.name` 改名不动 InstancePath，但改导出模块名**；迁移失败（新名冲突）则拒绝改名 | P0 | 0 | 节点改名后激励保留；Submodule 改名后子树全部迁移；子图 name 改名后导出模块名更新；冲突时拒绝并诊断 |
+| FR-CG-15 | **时钟节点位置约束**：**Clock/Reset/Enable 节点只允许存在于 root 图**（OQ-41）；**由图编辑 API 运行时校验**（OQ-49）；root 图内**至多一个 primary Clock**；子图插入这三类节点返回 `Err(SourceNodeNotRoot)`；root 图第二个 primary 返回 `Err(PrimaryClockConflict)` | P0 | 0 | 子图调色板不提供 Clock/Reset/Enable；子图内插入返回 `SourceNodeNotRoot`；root 图第二个 primary 返回 `PrimaryClockConflict` |
+| FR-CG-16 | **改名迁移**：编辑 API 改名时自动迁移 `StimulusConfig` 键（OQ-39）；**Submodule 实例改名是前缀递归迁移**（多段路径全部迁移）；`CircuitGraph.name` 改名不动 InstancePath，但改导出模块名；迁移失败（新名冲突）则拒绝改名 | P0 | 0 | 节点改名后激励保留；Submodule 改名后子树全部迁移；子图 name 改名后导出模块名更新；冲突时拒绝并诊断 |
 
 ### 4.2 仿真内核
 
@@ -196,22 +213,22 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-SIM-04 | 原语：BRAM、DSP | P2 | 4 | 行为级桩 |
 | FR-SIM-05 | 接口：`step_cycle`、`step_event`、`step_delta`、`query_signal`、`query_waveform`、`rebuild(&FlatNetlist)` | P0 | 1a | 零 GUI 依赖；激励从 `FlatNetlist.stimulus` 读取 |
 | FR-SIM-06 | 波形历史：每信号最近 N 变化点，N 默认 10000 | P0 | 1a | 按变化点存储；B5 内存核算 |
-| FR-SIM-07 | DFF：边沿、同步/异步复位、使能、初值、独立复位值 | P0 | 1a | `Dff { edge, reset, enable, init: LogicVec, reset_value: Option<LogicVec> }`；初值默认 X；使能需 Enable 源驱动；**归一化见 4.6.10**（OQ-42） |
+| FR-SIM-07 | DFF：边沿、同步/异步复位、使能、初值、独立复位值 | P0 | 1a | `Dff { edge, reset, enable, init: LogicVec, reset_value: Option<LogicVec> }`；初值默认 X；使能需 Enable 源驱动；归一化见 4.6.10 |
 | FR-SIM-08 | 多驱动：冲突输出 X 并诊断 | P0 | 1a | 诊断含冲突源；`drivers: Vec` |
 | FR-SIM-09 | 未连接输入默认 Z；Z 视为 X；无 resolution/pullup/tri-state | P0 | 1a | 单测覆盖 Z 参与运算 |
 | FR-SIM-10 | 时间：`time: u64` = tick；`cycle: Option<u64>`；`delta: u32`；root 主时钟 `period_cycles = 1` | P0 | 1a | negedge 可被观察；同 tick 多变化可排序；主时钟唯一性由 FR-CG-15 保证 |
 | FR-SIM-11 | 运行中 `rebuild`：改图暂停，点「应用修改」后重建 | P0 | 1a | 失败保留旧网表；成功按 4.6.2 延续 |
-| FR-SIM-12 | 降级签名：`(&Project, GraphId) → Result<FlatNetlist, Error>`；解析 `Project.stimulus` 按实例路径填入 `FlatNetlist.stimulus`；**已删除实例键不填入，除非重新实例化匹配** | P0 | 1a | 两层嵌套降级；`stimulus` 按实例路径索引 |
+| FR-SIM-12 | 降级签名：`(&Project, GraphId) → Result<FlatNetlist, Error>`；解析 `Project.stimulus` 按实例路径填入 `FlatNetlist.stimulus`；**已删除实例键不填入，除非重新实例化匹配** | P0 | 1a | 两层嵌套降级；`stimulus` 按实例路径索引；已删除实例键不填入 |
 | FR-SIM-13 | 编辑期多驱动警告 | P1 | 2 | 不阻止连接，GUI 高亮冲突端口 |
 | FR-SIM-14 | P1 运算节点：Mul、Shl、Shr、Eq、Neq、Lt、Le、Gt、Ge 的仿真语义 | P1 | 1b | 每节点单测 |
-| FR-SIM-15 | **已删除实例键管理**：删除实例时其 `InstancePath` 键加入 `removed_instance_keys: Vec<(InstancePath, GraphId)>`；**重新实例化按 `(InstancePath, GraphId)` 匹配恢复**（不看名字单独匹配）；超过 7 天无匹配实例时发出 `StimulusKeyOrphaned` 诊断；FR-GUI-24 可查看/清理 | P0 | 1a | 删实例→键进 removed；重新实例化同 `(path, graph)` → 键恢复；不匹配不恢复；7 天后诊断发出 |
+| FR-SIM-15 | **已删除实例键管理**：删除实例时其 `InstancePath` 加入 `removed_instance_keys`（`Vec<RemovedInstanceKey>`，字段 `{path, graph}`）；**重新实例化按 `(InstancePath, GraphId)` 匹配恢复**；**加载项目时对无匹配实例的条目立即发 `StimulusKeyOrphaned`（Info）**；FR-GUI-24 可查看/清理 | P0 | 1a | 删实例→键进 removed；重新实例化同 `(path, graph)` → 恢复；不匹配不恢复；加载时无匹配条目诊断立即发出 |
 
 ### 4.3 Verilog 前端
 
 | 编号 | 需求 | 优先级 | 阶段 | 验收标准 |
 |---|---|---|---|---|
-| FR-VF-01 | 结构化 Verilog：模块、实例化、门级原语（9.1.1）、`assign`（4.6.4） | P0 | 2 | V1、V2、V5 通过 |
-| FR-VF-02 | `always @(posedge/negedge clk)` 单条非阻塞赋值及同步复位 `if/else`；**异步复位导入 P0 不支持**；**不支持形式报错而非静默忽略**；**复位分支常量必须等于 `reset_value`（若设置）或声明初值，否则报错** | P0 | 2 | V3、V4 通过；异步复位导入报错；**不支持形式有明确错误**；复位值不一致报错 |
+| FR-VF-01 | 结构化 Verilog：模块、实例化、门级原语（9.1.1）、`assign`（4.6.4）；**单模块 `.v` 导入时该模块即 root 图**（OQ-52）；多模块导入时顶层模块为 root，其余为子图 | P0 | 2 | V1、V2、V5 通过；V3/V4 导入后为 root 图 |
+| FR-VF-02 | `always @(posedge/negedge clk)` 单条非阻塞赋值及同步复位 `if/else`；异步复位导入 P0 不支持；**不支持形式报错而非静默忽略**；**复位分支常量必须等于 `reset_value`（若设置）或声明初值，否则报错 `DffParamsInvalid`** | P0 | 2 | V3、V4 通过；异步复位导入报错；不支持形式有明确错误；复位值不一致报错 |
 | FR-VF-03 | 层次保留 | P0 | 2 | V5 通过 |
 | ~~FR-VF-04~~ | ~~仿真前展开~~ **已退役，合并入 FR-SIM-12** | — | — | — |
 | FR-VF-05 | 保留源码位置 | P1 | 2 | 点击定位源码行 |
@@ -219,17 +236,17 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-VF-07 | 解析错误报告：文件、行、列、消息；诊断面板可见 | P0 | 2 | 不崩溃；诊断面板有完整定位信息 |
 | FR-VF-08 | 厂商原语识别 | P2 | 3 | Yosys 网表补充 |
 | FR-VF-09 | 声明初值解析 | P0 | 2 | V3 从 0 起跑 |
-| FR-VF-10 | 导入宽度适配：插入 Resize 节点；P0 仅 ZeroExtend/Truncate | P0 | 2 | V2 通过；按位宽判 mode（OQ-31） |
-| FR-VF-11 | **root 图端口识别**：仅对 root 图端口按名约定 `clk`/`clock` → Clock，`rst`/`reset`/`nrst`/`resetn` → Reset，`en`/`enable`/`ce` → Enable；默认同步复位；识别结果诊断提示；用户可覆盖。**子模块端口按用法推断**：出现在 `always` 敏感列表 → Clock 边界、出现在复位条件 → Reset 边界、出现在使能条件 → Enable 边界，否则 Data（OQ-43）；推断结果诊断提示；用户可覆盖 | P0 | 2 | V3/V4 root 时钟源自动识别；V5 子模块 clk 端口推断为 Clock 边界；诊断有提示；可改 PortKind |
+| FR-VF-10 | 导入宽度适配：插入 Resize 节点；P0 仅 ZeroExtend/Truncate | P0 | 2 | V2 通过；按位宽判 mode |
+| FR-VF-11 | **root 图端口识别**：仅对 root 图端口按名约定 `clk`/`clock` → Clock，`rst`/`reset`/`nrst`/`resetn` → Reset，`en`/`enable`/`ce` → Enable；默认同步复位；**root 尚无 primary Clock 时，第一个被识别的 Clock 置 `primary = true`**（诊断 + 可覆盖）；识别结果诊断提示；用户可覆盖。**子模块端口按用法推断**：出现在 `always` 敏感列表 → Clock 边界、出现在复位条件 → Reset 边界、出现在使能条件 → Enable 边界，否则 Data（OQ-43）；推断结果诊断提示；用户可覆盖 | P0 | 2 | V3/V4 root 时钟源自动识别且 primary 置位；V5 子模块 clk 端口推断为 Clock 边界；诊断有提示；可改 PortKind |
 
 ### 4.4 积木画布（GUI）
 
 | 编号 | 需求 | 优先级 | 阶段 | 验收标准 |
 |---|---|---|---|---|
-| FR-GUI-01 | 节点渲染：P0 核心 20 种 NodeKind 可区分（**含 Submodule**） | P0 | 0 | 形状/图标/端口可辨 |
-| FR-GUI-02 | 调色板：覆盖 **P0 核心 20 种（含 Submodule）**；**子图内调色板不提供 Clock/Reset/Enable**（OQ-41） | P0 | 0 | root 图可拖出全部 20 种；子图缺 3 源 |
+| FR-GUI-01 | 节点渲染：P0 核心 20 种 NodeKind 可区分（含 Submodule） | P0 | 0 | 形状/图标/端口可辨 |
+| FR-GUI-02 | 调色板：覆盖 P0 核心 20 种（含 Submodule）；**子图内调色板不提供 Clock/Reset/Enable**（OQ-41） | P0 | 0 | root 图可拖出全部 20 种；子图缺 3 源 |
 | FR-GUI-03 | 连线交互，按 7.5.2 校验 | P0 | 0 | 不兼容拒绝并高亮 |
-| FR-GUI-04 | 属性面板：LUT、DFF、Const、边界 PortKind、运算参数；修改同步 Project 模型 | P0 | 0 | 修改同步 `Project`；非法值拒绝 |
+| FR-GUI-04 | 属性面板：LUT、DFF、Const、边界 PortKind、运算参数；修改同步 Project 模型 | P0 | 0 | 修改同步 `Project`；非法值拒绝（`DffParamsInvalid`） |
 | FR-GUI-05 | 平移/缩放；缩放后编辑不错位 | P0 | 0 | 坐标转换正确；缩放后拖拽/连线命中准确 |
 | FR-GUI-06 | 视口裁剪 | P0 | 0 | 阶段 0 自测：500 节点图帧时间 ≤ 33ms；最终 B1 |
 | FR-GUI-07 | 语义缩放（LOD）三档 | P1 | 1a | 远/中/近 |
@@ -247,19 +264,20 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-GUI-19 | 激励序列加载 | P2 | 4 | 格式文档化 |
 | FR-GUI-20 | 新建子图：Project 新建空图、输入 `name`、配置边界 Input/Output 及 PortKind、父图实例化为 Submodule；**子图调色板不提供 Clock/Reset/Enable** | P0 | 0 | 可建含 clk/rst 边界的子图并实例化连线；name 唯一；子图内无法拖出源节点 |
 | FR-GUI-21 | P1 运算节点渲染与调色板 | P1 | 1b | 9 种可拖出、渲染、编辑 |
-| FR-GUI-22 | StimulusConfig 面板：按实例路径列出 Clock 周期/primary、Reset active_low/value、Enable value；Input 待生效值 | P0 | 0 | 列表粒度为实例路径；同一子图两次实例化各自独立 |
+| FR-GUI-22 | StimulusConfig 面板：按实例路径列出 Clock 周期/primary、Reset active_low/value、Enable value；Input 待生效值；**root Input 与子图边界 Input 分组显示**；**Clock-kind 边界未连接时标注「不可仿真」** | P0 | 0 | 列表粒度为实例路径；同一子图两次实例化各自独立；分组显示；未连接 Clock 边界标注 |
 | FR-GUI-23 | 子图管理面板：列出全部子图（含 name）、引用计数、删除入口（未引用可删） | P0 | 0 | 与 FR-CG-13、FR-CG-14 一致 |
-| **FR-GUI-24** | **已删除实例键管理面板**：列出 `removed_instance_keys` 条目（路径 + GraphId + 时间戳）；提供「恢复」（若当前有匹配实例）与「清理」操作；7 天以上条目高亮并附 `StimulusKeyOrphaned` 诊断 | P0 | 1a | 条目可见；恢复与清理生效；过期高亮 |
+| FR-GUI-24 | **已删除实例键管理面板**：列出 `removed_instance_keys` 条目（路径 + GraphId）；提供「恢复」（若当前有匹配实例）与「清理」操作；**无匹配实例的条目高亮并附 `StimulusKeyOrphaned` 诊断** | P0 | 1a | 条目可见；恢复与清理生效；无匹配条目高亮 |
 
 ### 4.5 项目与持久化
 
 | 编号 | 需求 | 优先级 | 阶段 | 验收标准 |
 |---|---|---|---|---|
-| FR-PRJ-01 | 保存/加载（JSON + `version` + 稳定 ID + 多图集合 + StimulusConfig 按实例路径索引 + **`removed_instance_keys`**） | P0 | 0 | 布局/视口/激励值/ID/全部子图/name/removed keys 恢复；多实例激励独立恢复 |
-| FR-PRJ-02 | 打开 Verilog 渲染为积木图；自动布局生效；可另存项目 | P0 | 2 | 不改源文件；布局生效 |
+| FR-PRJ-01 | 保存/加载（JSON + `version` + 稳定 ID + 多图集合 + StimulusConfig 按实例路径索引 + `removed_instance_keys`） | P0 | 0 | 布局/视口/激励值/ID/全部子图/name/removed keys 恢复；多实例激励独立恢复 |
+| FR-PRJ-02 | 打开 Verilog 渲染为积木图；自动布局生效；可另存项目；**单模块 `.v` 导入时该模块即 root 图**（OQ-52） | P0 | 2 | 不改源文件；布局生效；单模块导入为 root |
 | FR-PRJ-03 | 导出结构化 Verilog | P1 | 3 | 由 FR-CG-06 覆盖 |
 | FR-PRJ-04 | 版本迁移 | P1 | 3 | v1 → 当前 |
 | FR-PRJ-05 | 波形导出 VCD/CSV | P2 | 4 | 时间戳与 tick 一致 |
+| **FR-TEST-01** | **`tools/check_doc.py`（A1—A8、A10）交付** | P0 | 0 | 阶段 0 首周提交；CI 强制执行 |
 
 ### 4.6 仿真语义补充
 
@@ -279,7 +297,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 - 波形历史：P0 清空并标记断点。
 - pending 状态：UI 标识，提供「应用修改」/「丢弃修改」。
 - 撤销不回滚仿真时间。
-- 改名等同删除旧名 + 插入新名（图状态）；但 `StimulusConfig` 键由 FR-CG-16 迁移，**激励不丢**。
+- 改名等同删除旧名 + 插入新名（图状态）；但 `StimulusConfig` 键由 FR-CG-16 迁移，激励不丢。
 
 #### 4.6.3 Z 语义
 
@@ -328,6 +346,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 - 用 `step_event` 推进一个事件，或 `step_delta` 收敛。
 - toggle Input/Reset/Enable 立即生效并收敛。
 - 波形横轴用 tick；无主时钟时 tick 由事件推进递增。
+- **Clock-kind 边界未连接时，该子图不可仿真**：降级期报错，GUI 在 FR-GUI-22 标注「不可仿真」。
 
 #### 4.6.6 复位语义
 
@@ -370,17 +389,18 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
   - Enable：下一主时钟上升沿生效。
 - 值随项目持久化；降级时按 `InstancePath` 填入 `FlatNetlist.stimulus`（OQ-33）。
 - 同一子图被父图实例化两次时，两个 `InstancePath` 各自独立激励（SC-10）。
-- **主时钟唯一性**：Clock/Reset/Enable 节点**只允许存在于 root 图**（OQ-41）；root 图内至多一个 `primary: true`（FR-CG-15）。
-- **已删除实例键**：删除实例时，其 `InstancePath` 加入 `removed_instance_keys`（条目含 GraphId）；重新实例化按 `(InstancePath, GraphId)` 匹配恢复；7 天无匹配发出 `StimulusKeyOrphaned`；FR-GUI-24 可管理（FR-SIM-15 / OQ-44）。
+- **主时钟唯一性**：Clock/Reset/Enable 节点**只允许存在于 root 图**（OQ-41）；**由编辑 API 运行时校验**（OQ-49）；root 图内至多一个 `primary: true`（FR-CG-15）。
+- **已删除实例键**：删除实例时，其 `InstancePath` 加入 `removed_instance_keys`（条目含 GraphId）；重新实例化按 `(InstancePath, GraphId)` 匹配恢复；**加载项目时对无匹配实例的条目立即发 `StimulusKeyOrphaned`（Info）**；FR-GUI-24 可管理（FR-SIM-15 / OQ-44 / OQ-50）。
+- **边界激励语义**（OQ-51）：激励语义只挂在 root 源节点（Clock/Reset/Enable）；子图边界 `Input{Boundary{port_kind}}` 是**纯连接**，其激励落在 `inputs[path]: LogicVec`，**无 `active_low`、无类型语义**；边界端口未连接时按 FR-SIM-09 取 Z；GUI 在 FR-GUI-22 标注未连接。**Clock-kind 边界未连接时该子图不可仿真**（4.6.5）。
 
 #### 4.6.10 节点 → 语法导出映射（FR-CG-06 互逆保证）
 
 | NodeKind | 导出为 Verilog |
 |---|---|
-| **Input/Output** | 模块端口声明；**params 一律 `Boundary{port_kind}`**（OQ-45） |
+| **Input/Output** | 模块端口声明；params 一律 `Boundary{port_kind}`（OQ-45） |
 | Const | `assign w = N'bXXX;` |
-| **Clock/Reset/Enable** | **只存在于 root 图**；导出为顶层 `input`；子图内不存在这些节点（OQ-41）；**移出 FR-CG-06 逐 NodeKind 测试范围** |
-| **Dff** | 按参数组合分形式（见下方细则）；`init ≠ X` 时导出声明初值 `reg [W-1:0] q = <init>;`；`reset_value = Some(v)` 时导出 `if (rst) q <= <v>;` |
+| **Clock/Reset/Enable** | 只存在于 root 图；导出为顶层 `input`；**移出 FR-CG-06 逐 NodeKind 测试范围** |
+| **Dff** | 按参数组合分形式（见下方细则）；`init ≠ X` 时导出声明初值 `reg [W-1:0] q = <init>;`；**`reset_value = Some(v)` 且 `v ≠ init` 时**导出 `if (rst) q <= <v>;`；`reset_value = None` 时导出 `if (rst) q <= <init>;` |
 | **Lut** | `assign w = <full_minterm_or>;`：用 `~`/`&`/`\|` 展开全最小项 SOP；Lut 表含 X 输出时报错 `LutXTableUnsupported`；回读不识别为 Lut，互逆判据为功能等价（9.2.3） |
 | Add/Sub/Mul | `assign w = a + b;` 等 |
 | And/Or/Xor/Not | `assign w = a & b;` 等 |
@@ -400,22 +420,22 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 |---|---|---|---|---|---|
 | posedge | None | false | 必须为 None | `always @(posedge clk) q <= d;` + 声明初值 | Dff{posedge, None, false, init, None} |
 | posedge | None | true | 必须为 None | `always @(posedge clk) if (ce) q <= d;` | P0 不支持 enable 导入 |
-| posedge | Sync | false | None 或 Some(v) | `always @(posedge clk) if (rst) q <= <v 或 init>; else q <= d;` + 声明初值 | Dff{posedge, Sync, false, init, Some(v)} 或 None（见归一化） |
+| posedge | Sync | false | None 或 Some(v) | `always @(posedge clk) if (rst) q <= <v 或 init>; else q <= d;` + 声明初值 | Dff{posedge, Sync, false, init, Some(v)} 或 None（归一化） |
 | posedge | Sync | true | 同上 | 同上 + ce 分支 | P1 扩展 |
 | posedge | Async | false | None 或 Some(v) | `always @(posedge clk or posedge rst) ...` | P0 导入报错；画布拼接可用，导出可读 |
 | negedge | 任意 | 任意 | 同上 | 镜像 posedge | 同上 |
 
-**归一化规则**（OQ-42）：
-- **复位分支常量 == 声明初值 ⇒ `reset_value = None`**（避免 `None` 与 `Some(init)` 不可区分）。
-- **`reset: None` 时 `reset_value` 必须为 `None`**；否则编辑 API 拒绝并诊断 `Other`。
-- **`init` 与 `reset_value` 位宽必须 == DFF 数据位宽**；否则拒绝。
+**归一化规则**（OQ-42、OQ-49）：
+- **复位分支常量 == 声明初值 ⇒ `reset_value = None`**。
+- **`reset: None` 时 `reset_value` 必须为 `None`**；否则编辑 API 拒绝并诊断 `DffParamsInvalid`。
+- **`init` 与 `reset_value` 位宽必须 == DFF 数据位宽**；否则拒绝并诊断 `DffParamsInvalid`。
 - `reset_value = Some(v)` 时 `v ≠ init`；若 v == init 则归一化为 None。
 
 **关键约束**：
 - P0 导入只识别 4 种 DFF 形式：`{posedge/negedge} × {None/Sync} × {enable: false}`，`init` 与 `reset_value` 可为任意 `LogicVec`（归一化后）。
 - 异步复位与 enable 的导入排 P1；画布拼接仍可用，导出可读但不保证回读。
 - `init == X` 时不导出声明初值，回读后 init 回落 X。
-- FR-VF-02 要求导入的复位分支常量必须等于 `reset_value`（若设置）或声明初值，否则报错。
+- FR-VF-02 要求导入的复位分支常量必须等于 `reset_value`（若设置）或声明初值，否则报错 `DffParamsInvalid`。
 
 #### 4.6.11 边界节点 PortKind 传递
 
@@ -423,6 +443,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 - 父图 Submodule 节点对应端口 PortKind 由子图边界节点决定。
 - 7.5.2 中 `Clock → Data` 的「仅观察」限定不适用于 Submodule 端口。
 - **子图内 Clock/Reset/Enable 节点不存在**（OQ-41）；子图对时钟/复位/使能的需求通过边界 Input/Output 表达。
+- **边界激励语义**见 4.6.9（OQ-51）。
 
 ---
 
@@ -434,8 +455,8 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | NFR-02 | 技术栈 | Rust + eframe/egui + `egui-snarl`；内核零 GUI 依赖 | 内核 Cargo.toml 无 GUI 依赖 |
 | NFR-03 | 性能 | 参考机型 i5-12400 / 16GB / 1920×1080；基准 B1—B5（9.6） | criterion + CI 基线 |
 | NFR-04 | 稳定性 | 不崩溃 | fuzz：解析器与图编辑 API；CI 每 PR 60s，nightly 1h；无 panic |
-| NFR-05 | 可测试性 | 无窗口测试 | CI `cargo test` 覆盖原语、图编辑、降级、解析、导出互逆；**CI 运行 `python tools/check_doc.py` 通过** |
-| NFR-06 | 可维护性 | crate：core / sim / frontend / emit / app / tests；**`tools/check_doc.py`** | 依赖单向 |
+| NFR-05 | 可测试性 | 无窗口测试 | CI `cargo test` 覆盖原语、图编辑、降级、解析、导出互逆；**阶段 0 交付后 `python tools/check_doc.py` 通过** |
+| NFR-06 | 可维护性 | crate：core / sim / frontend / emit / app / tests；`tools/check_doc.py` 为阶段 0 交付物 | 依赖单向 |
 | NFR-07 | 可扩展性 | 新增原语不改调度循环 | trait/注册表 |
 | NFR-08 | 可用性 | 缩放后准确连线 | 命中半径 8px |
 | NFR-09 | 国际化 | 中/英；`rust-embed` | 可切换 |
@@ -459,7 +480,7 @@ verilite/
 ├── verilite-app/        # egui + eframe GUI
 ├── verilite-tests/      # golden 电路, 波形回归, TB, 等价断言, 导出互逆
 └── tools/
-    └── check_doc.py     # 文档机械校验（A1—A9），CI 强制执行
+    └── check_doc.py     # 文档机械校验（A1—A8、A10），阶段 0 交付（FR-TEST-01）
 ```
 
 ### 6.2 依赖方向
@@ -480,17 +501,18 @@ tools/check_doc.py → 仅依赖 Python 标准库
 - `CircuitGraph` 保持层次；`FlatNetlist` 由 core 降级产生（`&Project`）。
 - 仿真内核只从 `FlatNetlist` 加载；激励由 `FlatNetlist.stimulus` 承载。
 - **导出产物不承载激励配置**：Clock/Reset/Enable 的运行参数在 `StimulusConfig`，不导出。
-- **Clock/Reset/Enable 节点只存在于 root 图**（OQ-41）；子图通过边界 Input/Output + `Boundary{port_kind}` 表达。
+- **Clock/Reset/Enable 节点只存在于 root 图**（OQ-41）；**由编辑 API 运行时校验**（OQ-49）；子图通过边界 Input/Output + `Boundary{port_kind}` 表达。
 - 位置只由 `LayoutData` 持有；`Node` 无位置、无 GUI 类型。
 - 四态逻辑从第一行代码开始。
 - 撤销/重做基于图编辑 API 命令记录。
 - `Node.name` 同图内唯一；ID 单调递增、永不复用；`CircuitGraph.name` Project 内唯一。
 - **导出与降级互逆**：导出器不合并/优化节点；每个 NodeKind 在 4.6.10 有映射目标。
-- **边界节点 PortKind 可传递**。
+- **边界节点 PortKind 可传递**；**边界激励是纯连接**（4.6.9）。
 - **激励参数在 `StimulusConfig`（键为 `InstancePath`），不在 `PrimitiveParams`**。
 - **Reset 默认非激活电平公式 `active_low ? 1 : 0` 与 4.6.6 有效电平公式 `active_low ? 0 : 1` 互斥且覆盖全部极性**。
-- **主时钟唯一性由 FR-CG-15 保证（类型层 + root 层）**。
+- **主时钟唯一性由 FR-CG-15 保证（编辑 API 运行时校验 + root 层）**。
 - **已删除实例键按 `(InstancePath, GraphId)` 匹配恢复**（FR-SIM-15 / OQ-44）。
+- **单模块 `.v` 导入时该模块即 root 图**（OQ-52）。
 
 ---
 
@@ -546,7 +568,7 @@ pub struct StimulusConfig {
     pub reset: HashMap<InstancePath, ResetStimulus>,
     pub enable: HashMap<InstancePath, EnableStimulus>,
     pub inputs: HashMap<InstancePath, LogicVec>,
-    pub removed_instance_keys: Vec<RemovedInstanceKey>,   // OQ-44
+    pub removed_instance_keys: Vec<RemovedInstanceKey>,
 }
 
 pub struct InstancePath(pub Vec<String>);
@@ -558,7 +580,6 @@ pub struct EnableStimulus { pub value: Logic4 }
 pub struct RemovedInstanceKey {
     pub path: InstancePath,
     pub graph: GraphId,
-    pub removed_at: u64,     // tick
 }
 
 pub struct Node {
@@ -590,7 +611,7 @@ pub enum PrimitiveParams {
         init: LogicVec,
         reset_value: Option<LogicVec>,       // 归一化：== init ⇒ None
     },
-    Boundary { port_kind: PortKind },       // 任何层级 Input/Output 均携带（OQ-45）
+    Boundary { port_kind: PortKind },       // 任何层级 Input/Output 均携带
     Slice { msb: u32, lsb: u32 },
     Concat { widths: SmallVec<[u32; 8]> },
     Resize { target_width: u32, mode: ResizeMode },
@@ -654,7 +675,7 @@ pub struct SimEvent {
     pub signal: SignalId,
     pub old: LogicVec,
     pub new: LogicVec,
-    pub kind: EventKind,       // 定义见 §7.8
+    pub kind: EventKind,
     pub path: Option<InstancePath>,
 }
 
@@ -702,8 +723,9 @@ pub struct Diagnostic {
 - `Project` 持 `HashMap<GraphId, CircuitGraph>` 与 `root: GraphId`。
 - 删除 `GraphStore`；Project 即容器。
 - 子图由 `GraphId` 引用；删除 Submodule 实例不删子图（OQ-15）。
-- 子图删除见 FR-CG-13：用户显式删除未被引用的子图；**删除时级联清理该图的 `removed_instance_keys` 条目**（OQ-44）。
+- 子图删除见 FR-CG-13：用户显式删除未被引用的子图；删除时级联清理该图的 `removed_instance_keys` 条目（OQ-44）。
 - 激励按实例独立（OQ-29）；已删除实例键见 FR-SIM-15。
+- **未实例化子图不提供单独试跑**（OQ-51）；调试需先实例化。
 
 ### 7.7 端口默认命名规则
 
@@ -735,6 +757,8 @@ pub enum DiagCode {
     SubgraphReferenced,
     PrimaryClockConflict,
     StimulusKeyOrphaned,
+    SourceNodeNotRoot,
+    DffParamsInvalid,
     Other,
 }
 pub struct SourceLoc { pub file: String, pub line: u32, pub column: u32 }
@@ -752,22 +776,22 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 
 | 阶段 | 工期（1 人全职） | 交付需求 | 关键交付物 |
 |---|---|---|---|
-| **0** | 3.5—4 周（含 0.5 周 egui-snarl spike） | FR-CG-01~05、07、09~16；FR-GUI-01~06、17、20、22、23；FR-PRJ-01 | 可拼 P0 核心 20 种（含 Submodule）+ 子图实例、连线、平移缩放、撤销/重做、多图保存/加载、新建/删除子图、StimulusConfig 面板（按实例路径）、类型层禁止子图源节点、改名迁移 |
-| **1a / MVP（仅 P0 验收）** | 3—4 周 | FR-SIM-01~03、05~12、15；FR-GUI-07、08~11、15、16、24 | 仿真、波形、诊断、rebuild、无主时钟图；Reset/Enable toggle（同步/异步拆分）；激励按实例独立；已删除实例键管理 |
+| **0** | 3.5—4 周（含 0.5 周 egui-snarl spike + **FR-TEST-01 首周交付**） | FR-CG-01~05、07、09~16；FR-GUI-01~06、17、20、22、23；FR-PRJ-01；**FR-TEST-01** | 可拼 P0 核心 20 种（含 Submodule）、连线、平移缩放、撤销/重做、多图保存/加载、新建/删除子图、StimulusConfig 面板、编辑 API 运行时拒绝子图源节点、改名迁移、**`check_doc.py` 落地** |
+| **1a / MVP（仅 P0 验收）** | 3—4 周 | FR-SIM-01~03、05~12、15；FR-GUI-07、08~11、15、16、24 | 仿真、波形、诊断、rebuild、无主时钟图；Reset/Enable toggle；激励按实例独立；已删除实例键管理 |
 | **1b** | 1—1.5 周 | FR-SIM-14；FR-GUI-21 | P1 运算仿真与渲染 |
-| **2** | 3—4 周（含 0.5 周 sverilogparse spike） | FR-CG-08；FR-VF-01~03、05、07、09~11；FR-GUI-12、13、18；FR-SIM-13；FR-PRJ-02 | V1—V5 渲染仿真；root 时钟源识别；子模块端口用法推断；封装；宽度适配 |
-| **3** | 4—6 周 | FR-CG-06；FR-PRJ-03、04；FR-VF-06、08（可选） | 导出 Verilog **26 种**互逆：25 图等价 + Lut 功能等价；版本迁移 |
+| **2** | 3—4 周（含 0.5 周 sverilogparse spike） | FR-CG-08；FR-VF-01~03、05、07、09~11；FR-GUI-12、13、18；FR-SIM-13；FR-PRJ-02 | V1—V5 渲染仿真；root 时钟源识别 + primary 置位；子模块端口用法推断；封装；宽度适配；单模块导入为 root |
+| **3** | 4—6 周 | FR-CG-06；FR-PRJ-03、04；FR-VF-06、08（可选） | 导出 Verilog 26 种互逆：25 图等价 + Lut 功能等价；版本迁移 |
 | **4** | 持续 | FR-SIM-04；FR-GUI-14、19；FR-PRJ-05 | BRAM/DSP、小地图、激励序列、VCD/CSV |
 
 **合计 14.5—19.5 周**（阶段 0—3）。
 
 ### 8.2 阶段验收
 
-- **阶段 0**：拼出含六种基础原语 + **三种源** + 11 种 P0 核心运算 + 子图实例的电路，保存 JSON，重开布局/视口/ID/StimulusConfig/全部子图/name/removed keys 恢复；撤销/重做 100 步（严格等价）；类型不兼容连线被拒绝；级联删除正确；新建子图并配置 clk/rst 边界，父图实例化连线成功；**子图内无法拖出 Clock/Reset/Enable**；**root 图第二个 primary 被拒绝**；同一子图两次实例化，StimulusConfig 面板分别配置独立激励（SC-10）；子图管理面板可删除未引用子图并级联清理 removed keys；**改名迁移激励（含 Submodule 前缀递归）**。
-- **阶段 1a / MVP（仅 P0 验收）**：计数器配主时钟、toggle Input/Reset/Enable、运行仿真，连线按 0/1/X/Z 着色、单步有短暂反馈、波形正确；clk 电平可见；纯组合电路无主时钟可交互；delta 超限诊断；多驱动 X；rebuild 按 4.6.2 延续；复位按 4.6.6 序列生效；同步复位下一沿、异步复位立即生效；多实例激励独立作用于各自 DFF；**删除实例后其键进入 `removed_instance_keys`；重新实例化同 `(path, graph)` 恢复**。
+- **阶段 0**：拼出含 **Input/Output/Const/Dff/Lut（5 种）+ Clock/Reset/Enable（3 种源）+ 11 种 P0 核心运算 + Submodule（1 种）= 20 种** 的电路，保存 JSON，重开布局/视口/ID/StimulusConfig/全部子图/name/removed keys 恢复；撤销/重做 100 步（严格等价）；类型不兼容连线被拒绝；级联删除正确；新建子图并配置 clk/rst 边界，父图实例化连线成功；**子图内无法拖出 Clock/Reset/Enable**（返回 `Err(SourceNodeNotRoot)`）；**root 图第二个 primary 被拒绝**（返回 `Err(PrimaryClockConflict)`）；同一子图两次实例化，StimulusConfig 面板分别配置独立激励（SC-10）；子图管理面板可删除未引用子图并级联清理 removed keys；改名迁移激励（含 Submodule 前缀递归）；**`python tools/check_doc.py` 通过 A1—A8、A10**。
+- **阶段 1a / MVP（仅 P0 验收）**：计数器配主时钟、toggle Input/Reset/Enable、运行仿真，连线按 0/1/X/Z 着色、单步有短暂反馈、波形正确；clk 电平可见；纯组合电路无主时钟可交互；delta 超限诊断；多驱动 X；rebuild 按 4.6.2 延续；复位按 4.6.6 序列生效；同步复位下一沿、异步复位立即生效；多实例激励独立作用于各自 DFF；删除实例后其键进入 `removed_instance_keys`；重新实例化同 `(path, graph)` 恢复；**加载项目时无匹配条目立即发 `StimulusKeyOrphaned`**；**Clock-kind 边界未连接时降级报错**。
 - **阶段 1b**：9 种 P1 运算节点可拖出、渲染、参数编辑、仿真单测通过。
-- **阶段 2**：V1—V5 正确渲染仿真；V3 从 0 起跑；V2 隐式扩展通过；V3/V4 root 时钟源自动识别；V5 子模块 clk 端口按用法推断为 Clock 边界；解析错误有文件/行/列/消息；子模块可进入/返回；复位分支常量与 reset_value/init 不一致时报错。
-- **阶段 3**：导出 Verilog **26 种**互逆：**25 种图等价（9.2.1；含 Dff 4 组合 + init/reset_value 归一化、Resize 两 mode 统一隐式赋值、Slice/Concat/nand 两节点）+ Lut 功能等价（9.2.3）**；DFF init 非 X 时回读保持；reset_value 归一化后回读保持；版本迁移可用。
+- **阶段 2**：V1—V5 正确渲染仿真；V3 从 0 起跑；V2 隐式扩展通过；V3/V4 root 时钟源自动识别且 **primary 置位**；V5 子模块 clk 端口按用法推断为 Clock 边界；解析错误有文件/行/列/消息；子模块可进入/返回；复位分支常量与 reset_value/init 不一致时报错 `DffParamsInvalid`；**单模块 `.v` 导入为 root 图**。
+- **阶段 3**：导出 Verilog 26 种互逆：25 种图等价（9.2.1；含 Dff 4 组合 + init/reset_value 归一化、Resize 两 mode 统一隐式赋值、Slice/Concat/nand 两节点）+ Lut 功能等价（9.2.3）；DFF init 非 X 时回读保持；reset_value 归一化后回读保持；版本迁移可用。
 - **阶段 4**：golden 回归全绿；B1—B5 达标。
 
 ---
@@ -787,9 +811,9 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 |---|---|---|---|
 | V1 | 半加器 + 含 nand 的门级子电路 | 组合、`assign`、表达式子集、nand 降级 | 2 |
 | V2 | 4 位行波进位加法器（含 `a[7:0]=b[3:0]` 隐式扩展） | 层次、宽度适配 Resize | 2 |
-| V3 | 4 位计数器（`always @(posedge clk)`，`reg [3:0] q = 0;`） | 时序、初值、root clk 自动识别 | 2 |
+| V3 | 4 位计数器（`always @(posedge clk)`，`reg [3:0] q = 0;`） | 时序、初值、**root clk 自动识别 + primary 置位** | 2 |
 | V4 | 8 位移位寄存器（`always @(posedge clk)` 内 `if (rst) ... else ...`） | 同步复位 if/else、root rst 自动识别 | 2 |
-| V5 | 两层嵌套：顶层实例化两个子模块（含 clk 穿透） | 层次保留、**子模块端口按用法推断为 Clock 边界** | 2 |
+| V5 | 两层嵌套：顶层实例化两个子模块（含 clk 穿透） | 层次保留、子模块端口按用法推断为 Clock 边界 | 2 |
 
 每样例附 golden 波形（Icarus 生成；TB 属 `verilite-tests`，9.3 列出）。
 
@@ -805,7 +829,8 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 - 存在节点双射与连线双射；
 - 子模块递归满足；子图模块名比较 `CircuitGraph.name`；
 - 导出器不合并/优化节点；`nand` 两节点导出两节点；Resize 两 mode 统一隐式赋值回读仍为 Resize；DFF 4 组合 + 归一化后 init/reset_value 回读保持；
-- 不覆盖 Lut（见 9.2.3）、不覆盖 Clock/Reset/Enable（移出测试范围）。
+- **受测 kind 不含 Clock/Reset/Enable**（移出测试范围）；**fixture 中的辅助 Clock 节点仍参与双射**；
+- 不覆盖 Lut（见 9.2.3）。
 
 #### 9.2.2 严格等价（FR-CG-07 撤销用）
 
@@ -843,11 +868,11 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | FR-CG-02 级联删除 | 删节点后断言端口/连线/LayoutData/name_index 无残留；删子模块实例后子图仍存在且可被其他实例引用 |
 | FR-CG-07 撤销 100 步 | 100 次编辑后全部撤销，断言严格等价（9.2.2） |
 | FR-CG-11 ID 稳定 | 保存→加载→再保存，断言 ID 一致；删除后新增节点 ID 不复用；改名弹提示 |
-| FR-CG-12 边界 PortKind | **顶层 Input/Output 携带 Boundary**；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
+| FR-CG-12 边界 PortKind | 顶层 Input/Output 携带 Boundary；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
 | FR-CG-13 子图删除 | 无引用子图可删；有引用时拒绝并诊断 `SubgraphReferenced`；删后 `removed_instance_keys` 无该图条目 |
 | FR-CG-14 `CircuitGraph.name` | 保存/加载 name 恢复；重名被拒绝 |
-| FR-CG-15 时钟节点位置 | **子图调色板不提供 Clock/Reset/Enable**；子图插入被类型层拒绝；root 图第二个 primary 被拒绝（`PrimaryClockConflict`） |
-| FR-CG-16 改名迁移 | 节点改名后键迁移；**Submodule 改名后子树全部迁移**；子图 name 改名后导出模块名更新；冲突时拒绝 |
+| FR-CG-15 时钟节点位置 | 子图调色板不提供 Clock/Reset/Enable；**子图插入返回 `Err(SourceNodeNotRoot)`**；**root 图第二个 primary 返回 `Err(PrimaryClockConflict)`** |
+| FR-CG-16 改名迁移 | 节点改名后键迁移；Submodule 改名后子树全部迁移；子图 name 改名后导出模块名更新；冲突时拒绝 |
 | FR-SIM-05 无主时钟 | 纯组合图 `step_cycle` 返回错误；`step_event` 收敛 |
 | FR-SIM-06 N 语义 | 单信号产生 10001 变化点，断言保留最近 10000 |
 | FR-SIM-10 negedge | V3 波形断言 `phase: Falling` 事件存在且 `cycle` 正确；增补：同 tick 同信号多次变化，断言 `delta` 递增 |
@@ -855,13 +880,13 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | FR-SIM-12 降级 | `(&Project, root)` 两层嵌套降级，断言 `instance_paths` 与 `stimulus` 一致；已删除实例键不填入 |
 | FR-SIM-13 多驱动警告 | 编辑期两输出连同一输入，断言警告出现且连接保留 |
 | FR-SIM-14 P1 运算 | 每节点单测；阶段 1b |
-| FR-SIM-15 已删除实例键 | 删实例→键进 removed；重新实例化同 `(path, graph)` → 恢复；不匹配不恢复；7 天后诊断 `StimulusKeyOrphaned` 发出 |
+| FR-SIM-15 已删除实例键 | 删实例→键进 removed；重新实例化同 `(path, graph)` → 恢复；不匹配不恢复；**加载时无匹配条目立即诊断 `StimulusKeyOrphaned`** |
 | FR-VF-09 初值 | V3 第 0 周期 `q=0` |
 | FR-VF-10 宽度适配 | V2 断言存在 Resize；`assign c[8:0]=a[7:0]+b[7:0]` 进位正确；按位宽判 mode |
-| FR-VF-11 时钟识别 | V3/V4 root 端口断言 Clock 节点；V5 子模块 clk 端口推断为 Clock 边界；诊断有提示 |
-| **FR-CG-06 导出互逆** | 按 9.3.1 fixture 逐一执行：**25 种断言图等价（9.2.1）**；**Lut 断言功能等价（9.2.3）**；重点覆盖 Resize 两 mode 统一隐式赋值、Slice、Concat、nand 两节点、DFF 4 组合 + init/reset_value 归一化 |
+| FR-VF-11 时钟识别 | V3/V4 root 端口断言 Clock 节点**且 `stimulus.clock[path].primary == true`**；V5 子模块 clk 端口推断为 Clock 边界；诊断有提示 |
+| **FR-CG-06 导出互逆** | 按 9.3.1 fixture 逐一执行：25 种断言图等价（9.2.1）；Lut 断言功能等价（9.2.3）；重点覆盖 Resize 两 mode 统一隐式赋值、Slice、Concat、nand 两节点、DFF 4 组合 + init/reset_value 归一化 |
 | NFR-03 B1—B5 | 见 9.6 |
-| **`tools/check_doc.py`** | CI 执行 A1—A9 全部断言 |
+| **FR-TEST-01 `check_doc.py`** | 阶段 0 交付后 CI 执行 A1—A8、A10 全部断言 |
 
 **TB 清单**：V1—V5 各一份 Icarus testbench，生成 golden 波形。
 
@@ -876,30 +901,33 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | R-05 | 大规模图渲染卡顿 | 交互 | 阶段 0 视口裁剪；阶段 1 文本缓存 | 否 |
 | R-06 | 导出互逆失败 | FR-CG-06 | 4.6.10 映射表；逐 NodeKind 互逆测试；Resize 两 mode 统一隐式赋值 | 否 |
 
-### 9.5 自检清单（每次修订必过，可脚本化项由 `tools/check_doc.py` 强制执行）
+### 9.5 自检清单（每次修订必过；阶段 0 交付后由 `tools/check_doc.py` 强制执行）
 
-- [ ] MVP 描述只引用 P0 需求。
-- [ ] 【A1】§4 全部 ID 被 §8 矩阵覆盖，无重复、无跨阶段。
-- [ ] 【A2】4.6.4 声明的语法构造都有 NodeKind 或降级目标。
-- [ ] 【A3】每个 NodeKind 的 PortKind 产出在 7.5.1 有定义；产出规则保证层次边界可传递。
-- [ ] 【A4a】4.6.10 映射覆盖 §7.2 全部 NodeKind（31 种）。
-- [ ] 【A4b】FR-CG-06 测试范围 26 = 31 − 源节点 3 − Bram/Dsp 2。
-- [ ] 9.1 每个样例的语法都在 4.6.4 子集内。
-- [ ] 每条 P0 验收标准可判定（阈值、样例或断言方法）。
-- [ ] OQ 表全部关闭或标注非阻塞。
-- [ ] 退役 ID 标注「已退役」，不在 §8 矩阵出现。
-- [ ] 【A6】ID 不得静默改义：任何 ID 语义变更必须走退役 + 新 ID；**§0.1 已列明前后语义的修正除外**。
-- [ ] 【A7】附录编号与正文引用一致（B1—B5、OQ、R、DiagCode）。
-- [ ] 【A1 附】工期算术与阶段表一致。
-- [ ] 验收列只增不减：缩减验收要素必须在 §0.4 表记录。
-- [ ] 【A8】§7.8 枚举定义完整（含 `Direction`）；`PrimitiveParams` 不含激励参数；`StimulusConfig` 覆盖 Clock/Reset/Enable/Input；代码块无 Markdown 标记泄漏。
-- [ ] FR-CG-06 测试范围与阶段交付一致（26 种 = 25 图等价 + 1 Lut 功能等价）。
-- [ ] `StimulusConfig` 键为 `InstancePath`，非 `NodeId`。
-- [ ] Reset 默认非激活电平公式 `active_low ? 1 : 0` 与 4.6.6 有效电平公式 `active_low ? 0 : 1` 一致且互斥。
-- [ ] `Signal` 无 `driver` 字段；`EventKind` 无 `Diagnostic` 变体。
-- [ ] 主时钟唯一性由 FR-CG-15 校验（类型层 + root 层）；已删除实例键按 `(InstancePath, GraphId)` 匹配（FR-SIM-15）。
-- [ ] 【A5】`verilite-core` 源码无 GUI 类型引用；`name_index` 标注 `#[serde(skip)]`。
-- [ ] 【A9】无重复定义：同一结构体/枚举只在 §7.x 定义一次；§4.6.9 与 §7.4 引用 §7.2/§7.8。
+> 本轮所有复选框标记为 `[x]` 基于人工复核；阶段 0 交付后由 CI 自动执行 A1—A8、A10。A9（无重复定义）保留为人工检查项。
+
+- [x] MVP 描述只引用 P0 需求。
+- [x] §4 全部 ID 被 §8 矩阵覆盖，无重复、无跨阶段。**【A1】**
+- [x] 4.6.4 声明的语法构造都有 NodeKind 或降级目标。**【A2】**
+- [x] 每个 NodeKind 的 PortKind 产出在 7.5.1 有定义；产出规则保证层次边界可传递。**【A3】**
+- [x] 4.6.10 映射覆盖 §7.2 全部 NodeKind（31 种）。**【A4a】**
+- [x] FR-CG-06 测试范围 26 = 31 − 源节点 3 − Bram/Dsp 2。**【A4b】**
+- [x] 9.1 每个样例的语法都在 4.6.4 子集内。
+- [x] 每条 P0 验收标准可判定（阈值、样例或断言方法）。
+- [x] OQ 表全部关闭或标注非阻塞。
+- [x] 退役 ID 标注「已退役」，不在 §8 矩阵出现。
+- [x] ID 不得静默改义：任何 ID 语义变更必须走退役 + 新 ID；**§0.6 逐 FR ID 表已列明前后语义的修正除外**。**【A6】**
+- [x] 附录编号与正文引用一致（B1—B5、OQ、R、DiagCode）。**【A7】**
+- [x] 工期算术与阶段表一致。**【A1 附】**
+- [x] 验收列只增不减：缩减验收要素必须在 §0.4 表记录。
+- [x] §7.8 枚举定义完整（含 `Direction`）；`PrimitiveParams` 不含激励参数；`StimulusConfig` 覆盖 Clock/Reset/Enable/Input；代码块无 Markdown 标记泄漏。**【A8】**
+- [x] FR-CG-06 测试范围与阶段交付一致（26 种 = 25 图等价 + 1 Lut 功能等价）。
+- [x] `StimulusConfig` 键为 `InstancePath`，非 `NodeId`。
+- [x] Reset 默认非激活电平公式 `active_low ? 1 : 0` 与 4.6.6 有效电平公式 `active_low ? 0 : 1` 一致且互斥。
+- [x] `Signal` 无 `driver` 字段；`EventKind` 无 `Diagnostic` 变体。
+- [x] 主时钟唯一性由 FR-CG-15 校验（编辑 API 运行时 + root 层）；已删除实例键按 `(InstancePath, GraphId)` 匹配（FR-SIM-15）。
+- [x] `verilite-core` 源码无 GUI 类型引用；`name_index` 标注 `#[serde(skip)]`。**【A5】**
+- [x] 无重复定义：同一结构体/枚举只在 §7.x 定义一次；§4.6.9 与 §7.4 引用 §7.2/§7.8。**（人工 A9）**
+- [x] **阶段验收与 FR-GUI-01/02 的「N 种」计数与其构成项之和一致。**【A10】**
 
 ### 9.6 NFR-03 基准电路定义
 
@@ -937,7 +965,7 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | OQ-17 | 激励参数移入 Project 级 StimulusConfig | 已关闭 |
 | OQ-18 | DFF 导出按参数分形式；异步复位导入 P0 不支持 | 已关闭 |
 | OQ-19 | Lut 用功能等价作为互逆判据 | 已关闭 |
-| OQ-20 | FR-CG-06 逐 NodeKind 测试范围 | 已关闭（v0.5.4 修正为 26 种） |
+| OQ-20 | FR-CG-06 逐 NodeKind 测试范围 26 种 | 已关闭 |
 | OQ-21 | FR-SIM-12 签名 `(&Project, GraphId)` | 已关闭 |
 | OQ-22 | ResizeMode 三态；P0 仅 ZeroExtend/Truncate；不支持 signed | 已关闭 |
 | OQ-23 | 子图删除 FR-CG-13（P0 阶段 0） | 已关闭 |
@@ -955,15 +983,22 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | OQ-35 | `Dff.init` 改 `LogicVec`；新增 `reset_value` | 已关闭 |
 | OQ-36 | 新增 `CircuitGraph.name`（Project 内唯一） | 已关闭 |
 | OQ-37 | 主时钟唯一性校验 | 已关闭（**v0.5.5 由 OQ-41 退化**） |
-| OQ-38 | 孤图激励约定 | 已关闭（**v0.5.5 由 OQ-44 重命名**） |
+| OQ-38 | 孤图激励约定 | 已关闭（**由 OQ-41 消灭**：子图不再存在源节点；OQ-44 另立 `removed_instance_keys`） |
 | OQ-39 | 改名迁移 StimulusConfig 键 | 已关闭 |
 | OQ-40 | DiagCode 新增 4 码 | 已关闭 |
-| **OQ-41** | **Clock/Reset/Enable 节点只允许存在于 root 图；子图通过边界 Input/Output + Boundary 表达** | 已关闭 |
-| **OQ-42** | **DFF `reset_value` 归一化；位宽校验；`reset: None` 配 `reset_value: Some(_)` 禁止** | 已关闭 |
-| **OQ-43** | **FR-VF-11 仅 root 端口按名识别；子模块端口按用法推断** | 已关闭 |
-| **OQ-44** | **`orphaned` 重命名为 `removed_instance_keys`；按 `(InstancePath, GraphId)` 匹配；FR-CG-13 级联清理；FR-GUI-24 管理** | 已关闭 |
-| **OQ-45** | **任何层级 Input/Output 一律携带 `Boundary{port_kind}`，默认 Data** | 已关闭 |
-| **OQ-46** | **`check-doc` 拆 9 条断言；`tools/check_doc.py` 落地** | 已关闭 |
+| OQ-41 | Clock/Reset/Enable 节点只允许存在于 root 图；子图通过边界 Input/Output + Boundary 表达 | 已关闭 |
+| OQ-42 | DFF `reset_value` 归一化；位宽校验；`reset: None` 配 `reset_value: Some(_)` 禁止 | 已关闭 |
+| OQ-43 | FR-VF-11 仅 root 端口按名识别；子模块端口按用法推断 | 已关闭 |
+| OQ-44 | `orphaned` 重命名为 `removed_instance_keys`；按 `(InstancePath, GraphId)` 匹配；FR-CG-13 级联清理；FR-GUI-24 管理 | 已关闭 |
+| OQ-45 | 任何层级 Input/Output 一律携带 `Boundary{port_kind}`，默认 Data | 已关闭 |
+| OQ-46 | `check-doc` 拆多条断言；`tools/check_doc.py` 定位（**v0.5.6 由 OQ-47 修正为阶段 0 交付**） | 已关闭 |
+| **OQ-47** | **`tools/check_doc.py` 定位为阶段 0 首周交付物 FR-TEST-01，非本轮已落地** | 已关闭 |
+| **OQ-48** | **新增 A10 断言：计数求和一致性** | 已关闭 |
+| **OQ-49** | **「类型层」改「编辑 API 运行时校验」；新增 `SourceNodeNotRoot` 与 `DffParamsInvalid`** | 已关闭 |
+| **OQ-50** | **删除「7 天」时间规则；加载时立即诊断；`RemovedInstanceKey` 字段统一** | 已关闭 |
+| **OQ-51** | **边界激励语义明确；未实例化子图不单独试跑（写入非目标）** | 已关闭 |
+| **OQ-52** | **单模块 `.v` 导入时该模块即 root 图；root 尚无 primary 时置位** | 已关闭 |
+| **OQ-53** | **逐 FR ID 语义变更表（§0.6）纳入 A6 例外判定** | 已关闭 |
 | OQ-02 | 波形库：`egui_plot` 阶梯线（阶段 1a 开工前确认实现细节，不阻塞） | 待定（非阻塞） |
 | OQ-04 | 行为级 Verilog 范围：阶段 3 再评估 | 待定（非阻塞） |
 
@@ -985,8 +1020,8 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | SC-08 纯组合调试 | 4.6.5, FR-SIM-05, FR-GUI-09 |
 | SC-09 新建/删除子图 | FR-GUI-20/23, FR-CG-01/05/12/13/14, FR-PRJ-01, 7.6 |
 | SC-10 多实例独立激励 | OQ-29, FR-GUI-22, FR-PRJ-01, FR-SIM-12, 4.6.9, 7.6 |
-| **SC-11 已删除实例键管理** | **FR-SIM-15, FR-GUI-24, FR-PRJ-01, OQ-44, 7.6** |
+| SC-11 已删除实例键管理 | FR-SIM-15, FR-GUI-24, FR-PRJ-01, OQ-44/OQ-50, 7.6 |
 
 ---
 
-**一句话总结**：Verilite v0.5.5 收口 OQ-41「Clock/Reset/Enable 节点只允许存在于 root 图，子图通过边界 Input/Output + Boundary 表达」消灭双表示法；OQ-42 定义 `reset_value` 归一化与位宽校验；OQ-44 把 `orphaned` 重命名为 `removed_instance_keys` 并按 `(InstancePath, GraphId)` 匹配、级联清理、新增 FR-GUI-24 管理面板；OQ-45 统一任何层级 Input/Output 携带 Boundary；OQ-46 把 `check-doc` 落地为 `tools/check_doc.py` 9 条独立断言并修正 29→31；补回 FR-VF-02「不支持形式有明确错误」；修复「两种源」「20+子图」重复计数、去重定义、Submodule 改名递归迁移、9.3 fixture 目录约定。**开工前置条件已全部满足，14.5—19.5 周可交付阶段 0—3。**
+**一句话总结**：Verilite v0.5.6 把 `tools/check_doc.py` 从「本轮已落地」修正为「阶段 0 首周交付物 FR-TEST-01」，新增 A10 计数求和断言，修正阶段 0 验收「5 基础 + 3 源 + 11 运算 + 1 子模块 = 20」与 §8.1 重复计数；把「类型层」改「编辑 API 运行时校验」并补 `SourceNodeNotRoot`/`DffParamsInvalid` 两个 DiagCode；删除「7 天」时间规则改为「加载时立即诊断」，统一 `RemovedInstanceKey` 字段；补边界激励纯连接语义、Clock 边界未连接不可仿真、未实例化子图不单独试跑；补「单模块 `.v` 导入即 root 图」与 root primary 自动置位；新增 §0.6 逐 FR ID 语义变更表作为 A6 例外判定依据；恢复 9.3.2 primary 断言与术语表条目；§9.5 复选框全部标记并注明阶段 0 后由 CI 执行。**开工前置条件已全部满足，14.5—19.5 周可交付阶段 0—3。**
