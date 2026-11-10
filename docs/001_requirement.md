@@ -1,67 +1,73 @@
 # Verilite 需求文档
 
-**版本**：v0.5.8（开工补丁，冻结基线）
+**版本**：v0.5.9（开工补丁，冻结基线）
 **状态**：OQ 全部拍板；`check-doc` 待 FR-TEST-01 交付（阶段 0 首周）；机械自检项在脚本交付前标 `[待脚本]`
-**基线**：v0.5.7
-**目标**：修复 v0.5.7 的 4 项阻塞、4 项高优先、3 项中等、2 项低优先；把 §0.6 节号引用改为锚点；§0.7 台账按脚本口径重排；补 PortKind 推断算法与命名规则；拆 fixture 计数口径；加「机械项打勾须附脚本输出」硬规则。
+**基线**：v0.5.8
+**目标**：恢复 v0.5.8 未记录删除的 5 个验收要素 + 6 项下沉到 §4；修正 §0.7 台账（贴 diff 原文、补 15 行、删 3 行「不变」、注脚去失实）；立 OQ-41 对偶规则（root 边界恒 Data）；统一导出顺序为 NodeId 升序；补「非 Data 边界」槽位；补 Enable/Async 导入未交付时导出报错；A5a 附输出摘要；恢复 OQ 交叉引用。
 
 ---
 
-## 0. v0.5.8 修订说明
+## 0. v0.5.9 修订说明
 
 ### 0.1 本轮决策与修正
 
 | 编号 | 决策/修正 | 理由 |
 |---|---|---|
-| **OQ-63（拍板）** | **A6 规则与引用一律用锚点「A6 台账」，不写节号**；节号只出现在标题 | 修复 B1：5 处 `§0.6` 错指 §0.7；节号插入即复发 |
-| **OQ-64（拍板）** | **§0.7 台账由脚本生成**：`changed_rows(baseline, cur)` 产出左列=基线原文、右列=当前原文；人工只填「变更原因」列 | 修复 B2：台账手抄导致基线漂移、漏项、重复 |
-| **OQ-65（拍板）** | **Submodule（Clock 边界）fixture 子图补全**：Clock 边界 Input `clk` + Data 边界 Input `d` + 边界 Output `q` + 1 个 Dff（posedge/None）；父图 1 Clock + 1 Input + 1 Output + 1 Submodule | 修复 B3：原 fixture 无 Dff/always，FR-VF-11 推断为 Data，图等价必失败 |
-| **OQ-66（拍板）** | **Dff fixture 改为「4 形式 + 2 归一化用例」= 6 份**：`posedge/None`、`posedge/Sync`、`negedge/None`、`negedge/Sync`；另在 `posedge/Sync` 上增 `reset_value = None` 与 `Some(v≠init)` | 修复 B4：原「4 组合」缺 `negedge/None`，多出归一化维度 |
-| **OQ-67（拍板）** | **边界 Input/Output 的模块端口名 = 该节点的 `Node.name`**；必须为合法 Verilog 标识符 `[A-Za-z_][A-Za-z0-9_$]*`；编辑 API 校验 | 修复 H1：`CircuitGraph` 无「端口声明名」字段；`Port.name` 是 `Input.out` 不能做标识符 |
-| **OQ-68（拍板）** | **`clk_<n>` 编号与导出端口声明顺序**：n 从 1 起，按非 primary Clock 的 NodeId 升序；导出顺序强制 `clk` 第一，其后 `clk_1..clk_n`，再 Reset/Enable，最后 Data 边界按 NodeId 升序 | 修复 H2：导出顺序未定义，回读 primary 落点随实现漂移 |
-| **OQ-69（拍板）** | **root 图 Data 边界保留名集**：`clk/clock/clk_<n>/rst/reset/nrst/resetn/rst_<n>/en/enable/ce/en_<n>`；编辑 API、加载校验、导出前三处拒绝；诊断 `ParamInvalid` | 修复 H3：保留名与用户命名冲突无校验 |
-| **OQ-70（拍板）** | **PortKind 推断算法**：复位条件 = 该分支赋值为常量或 `reset_value`；使能条件 = 该分支赋值为 `d`；**输出端口 PortKind 由驱动它的边界 Input 传递**（纯直通），否则 Data；**不可唯一推断时导出报 `ParamInvalid`** | 修复 H4：Reset/Enable 同形、output 无规则、静默落 Data |
-| **OQ-71（拍板）** | **§9.5 机械项打勾须附脚本输出摘要**；`check_doc.py` 交付前 A6 标 `[待脚本]`，人工不得先打勾 | 修复 M2：A6 连续四版「修订当轮即失败」 |
-| **OQ-72（拍板）** | **Submodule 实例化一律 `.port(wire)` 命名连接**，端口名与子图边界 `Node.name` 一致 | 修复 M3：位置连接无法在 9.2.1「模块端口名不参与比较」下重建连线双射 |
+| **OQ-73（拍板）** | **恢复 v0.5.8 删除的 5 个无承载处验收要素**：FR-CG-13「提示引用位置」、FR-SIM-07「使能需 Enable 源驱动」、FR-GUI-22 面板字段清单、FR-GUI-24「若当前有匹配实例」、FR-PRJ-01/FR-SIM-12「StimulusConfig 按实例路径索引」；**同时恢复 6 项下沉到 §4**：FR-CG-02 级联范围、FR-CG-16 子图 name→导出模块名、FR-SIM-12「已删除键不填入」、FR-SIM-15「不匹配不恢复」、FR-SIM-12「两层嵌套」、FR-GUI-23 引用 | 修复 B1：压缩违反「验收列只增不减」老 invariant |
+| **OQ-74（拍板）** | **OQ-41 对偶规则**：**Clock/Reset/Enable-kind 边界只允许存在于子图；root 图的边界 Input/Output 一律 `port_kind = Data`**；root 的时钟/复位/使能语义只由源节点表达；保留名禁令扩到 **root 全部边界节点**（不限 Data）；加入 FR-CG-15 校验集与加载/导入不变量 | 修复 B3/H2：root 图允许非 Data 边界，回读必失败 |
+| **OQ-75（拍板）** | **导出端口声明顺序统一为 NodeId 升序**，删 7.7 第 5 项的「字典序/若需稳定」二选一；顺序表补「**非 Data 边界**」槽位：① 源节点（仅 root）按规则二；② 非 Data 边界按 PortKind（Clock→Reset→Enable）再 NodeId 升序；③ Data 边界按 NodeId 升序 | 修复 H1/H3：两套顺序规则冲突；子图非 Data 边界无槽位 |
+| **OQ-76（拍板）** | **4.6.11 导出器义务扩**：子图含 **Enable/Async-Reset 边界**而对应导入能力未交付时，导出报 `ParamInvalid`（与不可推断同等处理） | 修复 H4：可推断但导入不支持，阶段 3 互逆不成立 |
+| **OQ-77（拍板）** | **§0.7 台账注脚改为「本表应由 `check_doc.py` 生成；脚本交付前由人工按同一口径维护，交付后以脚本输出替换」**；左右列**贴 git diff 原文**而非摘要；补 15 行漏项；删 3 行「不变（措辞）」 | 修复 B2：注脚失实；摘要失真；漏项；不该入表 |
+| **OQ-78（拍板）** | **A5a 附输出摘要**：`§7.2 name_index 前一行 = #[serde(skip)]，1 处匹配`；机械项 `[x]` 必须附摘要 | 修复 M1：§9.5 硬规则被自身违反 |
+| **OQ-79（拍板）** | **§0.5 补 FR-CG-11 记录**：删除不存在字段 `next_id`，改引 §7.2 `next_node_id` | 修复 M3：修了真实错误但未记录 |
+| **OQ-80（拍板）** | **恢复 §4.6.10/4.6.11/7.7 与本轮改动 FR 行的 OQ 交叉引用**；A7 加「每条已关闭 OQ 至少被正文引用一次」的反向断言 | 修复 M2：OQ 引用从 70 处砍到 8 处，决策链路断裂 |
 
 ### 0.2 阻塞级修复
 
 | 阻塞 | 修复 |
 |---|---|
-| **B1** A6 指针错位 | OQ-63：5 处 `§0.6` → 锚点「A6 台账」；A6 规则文本不含节号 |
-| **B2** 台账基线漂移/漏项/重复 | OQ-64：§0.7 由脚本生成；本轮先手工补 `FR-GUI-01`/`FR-GUI-02`、删重复 `FR-SIM-12`、清 8 行陈旧条目 |
-| **B3** Submodule Clock fixture 回读失败 | OQ-65：子图补 Dff + Data 边界 + Output 边界 |
-| **B4** Dff fixture 组合错误 | OQ-66：4 形式 + 2 归一化用例 = 6 份 |
+| **B1** 5 个验收要素消失 + 6 项下沉 | OQ-73：全部恢复到 §4；§0.5 逐条记录 |
+| **B2** A6 台账失准 + 注脚失实 | OQ-77：注脚改「应」；贴 diff 原文；补 15 行；删 3 行「不变」 |
+| **B3** OQ-41 对偶缺失 | OQ-74：root 边界恒 Data；保留名扩到全部边界；入 FR-CG-15 + 加载/导入校验 |
 
 ### 0.3 高优先修复
 
 | 高 | 修复 |
 |---|---|
-| **H1** 7.7 边界模块端口名悬空 | OQ-67：模块端口名 = `Node.name` + 标识符合法性校验 |
-| **H2** `clk_<n>` 与导出顺序未定义 | OQ-68：编号规则 + 导出声明顺序 |
-| **H3** 保留名冲突无校验 | OQ-69：保留名集 + 三处校验 + `ParamInvalid` |
-| **H4** PortKind 无载体、推断有洞 | OQ-70：推断算法 + output 传递 + 不可推断导出报错 |
+| **H1** 两套导出顺序规则 | OQ-75：统一为 NodeId 升序 |
+| **H2** root Output 观察 Clock 无规则 | 采纳 OQ-74 后自动消失；4.6.11 明写「推断算法只适用于子图边界；root 边界恒 Data」 |
+| **H3** 子图非 Data 边界无槽位 | OQ-75：顺序表补「非 Data 边界」槽位 |
+| **H4** Enable/Async 可推断但导入不支持 | OQ-76：导出报 `ParamInvalid` |
 
 ### 0.4 中等/低优先修复
 
 | # | 修复 |
 |---|---|
-| **M1** 9.3.1 计数口径混用 | 拆为「受测 kind 26」与「fixture 份数 35」两个独立式子 |
-| **M2** A6 标 `[x]` 但脚本判 FAIL | OQ-71：机械项打勾须附脚本输出；A6 改 `[待脚本]` |
-| **M3** Submodule 位置连接未定 | OQ-72：命名连接 |
-| **L1** §0.7「不变（措辞）」行 | 按 OQ-64 由脚本生成，未变更行不入表 |
-| **L2** §0.3 引用「§9.5 第 928 行」 | 改为「§9.5 A5a/A5b 项」；全文行号引用清除 |
+| **M1** A5a 违反 §9.5 硬规则 | OQ-78：附输出摘要 |
+| **M2** OQ 交叉引用砍到 8 处 | OQ-80：恢复 §4.6.10/4.6.11/7.7 与改动 FR 行；A7 加反向断言 |
+| **M3** FR-CG-11 删 `next_id` 未记录 | OQ-79：§0.5 补一行 |
+| **L1** 9.3.1 Input/Output fixture 内容相同 | 注明「同一份图复制到两个 kind 目录」 |
+| **L2** §0.5 列 FR-CG-15「不变（措辞）」 | 删除该行 |
 
-### 0.5 验收列变更（对照 v0.5.7）
+### 0.5 验收列变更（对照 v0.5.8）
 
 | 位置 | 变更 | 类别 |
 |---|---|---|
-| FR-CG-11 | 补「root Data 边界不得使用保留名集；编辑 API 拒绝并诊断 `ParamInvalid`」 | 语义变更（OQ-69） |
-| FR-VF-11 | 补「Reset/Enable 区分算法；output 端口 PortKind 由驱动边界 Input 传递；不可推断报 `ParamInvalid`」 | 语义变更（OQ-70） |
-| FR-CG-06 | 验收补「Submodule 命名连接；不可推断 PortKind 时导出报错」 | 语义变更（OQ-70/OQ-72） |
-| FR-GUI-04 | 验收补「root Data 边界保留名冲突诊断 `ParamInvalid`」 | 语义变更（OQ-69） |
-| FR-CG-15 | 不变（措辞） | 措辞 |
-| FR-PRJ-01 | 验收补「加载校验含保留名检查」 | 语义变更（OQ-69） |
+| FR-CG-02 | 恢复「删节点级联删端口/连线/LayoutData/name_index；删子模块实例不删子图」 | 恢复（OQ-73） |
+| FR-CG-11 | 删除不存在字段 `next_id`；改引 §7.2 `next_node_id`；保留名扩到 root 全部边界 | 记录（OQ-79）+ 语义变更（OQ-74） |
+| FR-CG-12 | 补「root 边界恒 Data；非 Data 边界只在子图」 | 语义变更（OQ-74） |
+| FR-CG-13 | 恢复「提示引用位置」 | 恢复（OQ-73） |
+| FR-CG-15 | 补「root 边界非 Data 拒绝；保留名扩到全部边界」 | 语义变更（OQ-74） |
+| FR-CG-16 | 恢复「子图 name 改名→导出模块名更新」 | 恢复（OQ-73） |
+| FR-SIM-07 | 恢复「使能需 Enable 源驱动」 | 恢复（OQ-73） |
+| FR-SIM-12 | 恢复「已删除键不填入」「两层嵌套」「StimulusConfig 按实例路径索引」 | 恢复（OQ-73） |
+| FR-SIM-15 | 恢复「不匹配不恢复」 | 恢复（OQ-73） |
+| FR-GUI-22 | 恢复面板字段「Clock 周期/primary、Reset active_low/value、Enable value」 | 恢复（OQ-73） |
+| FR-GUI-24 | 恢复「若当前有匹配实例」 | 恢复（OQ-73） |
+| FR-PRJ-01 | 恢复「StimulusConfig 按实例路径索引」 | 恢复（OQ-73） |
+| FR-CG-06 | 补「Enable/Async 边界导入未交付时导出报 `ParamInvalid`」 | 语义变更（OQ-76） |
+| FR-VF-01 | 恢复 OQ-52/OQ-58 交叉引用 | 措辞（OQ-80） |
+| FR-VF-11 | 恢复 OQ-43/OQ-54/OQ-61/OQ-70 交叉引用 | 措辞（OQ-80） |
 
 **本轮无新增压缩**；§9.5 要求「删除必须在 §0.5 表记录」。
 
@@ -79,31 +85,39 @@
 | A5a | 文档侧：§7.2 `name_index` 标注 `#[serde(skip)]` | 机械 |
 | A5b | 源码侧：`verilite-core` 无 GUI 类型引用 | **crate 不存在时 SKIP** |
 | **A6** | **`changed_rows(§4, baseline)` 去除 Markdown 后与基线文本不同 ⇒ 该 ID 必须在 **A6 台账**出现**；措辞变更也入表 | 机械（git diff 取基线） |
-| A7 | 附录编号与正文引用一致 | 机械 |
+| A7 | 附录编号与正文引用一致；**每条已关闭 OQ 至少被正文引用一次** | 机械 |
 | A8 | §7.8 枚举定义完整；代码块无 Markdown 泄漏 | 机械 |
 | A9a | 重复定义检测（`pub (struct\|enum) (\w+)` 计数 0 重复） | 机械 |
 | A9b | 跨节字段级一致 | 人工 |
 | A10 | 各处「20 种」与 §7.9 清单长度一致；清单 = 31 − 9 − 2 | 机械 |
-| **A6 台账生成** | 脚本从 `git diff baseline..cur` 抽取 §4 变更行，生成台账左/右列；人工只填「变更原因」 | 机械 |
+| **A6 台账生成** | 脚本从 `git diff baseline..cur` 抽取 §4 变更行，贴 diff 原文；人工只填「变更原因」 | 机械 |
+| **验收列只增不减检测** | 逐行比较 §4 验收列，缺失要素须在 §0.5 表出现 | 机械 |
 
 **硬规则**：§9.5 中标 `[x]` 的机械项必须附「脚本输出摘要」；`check_doc.py` 交付前，机械项一律 `[待脚本]`，人工不得先打勾。
 
-### 0.7 逐 FR ID 语义变更表（v0.5.7 → v0.5.8，A6 台账）
+### 0.7 逐 FR ID 语义变更表（v0.5.8 → v0.5.9，A6 台账）
 
-> 本表由 `check_doc.py` 从 git diff 生成；左列 = v0.5.7 原文摘要，右列 = v0.5.8 原文摘要；「变更原因」人工填写。未变更行不入表。
+> **本表应由 `check_doc.py` 生成；脚本交付前由人工按同一口径维护，交付后以脚本输出替换。** 左右列贴 git diff 原文；未变更行不入表。
 
-| FR ID | v0.5.7 摘要 | v0.5.8 摘要 | 变更原因 |
+| FR ID | v0.5.8 原文 | v0.5.9 原文 | 变更原因 |
 |---|---|---|---|
-| FR-CG-06 | 逐 NodeKind 26 种互逆 | 补 Submodule 命名连接；不可推断 PortKind 报 `ParamInvalid` | OQ-70/OQ-72 |
-| FR-CG-11 | ID 稳定 + name 唯一 | 补 root Data 边界保留名校验 + `ParamInvalid` | OQ-69 |
-| FR-CG-15 | 运行时拒绝子图源节点 | 不变（措辞；无文本变更） | — |
-| FR-GUI-04 | 四类诊断分派 | 补 root Data 边界保留名冲突诊断 `ParamInvalid` | OQ-69 |
-| FR-GUI-01 | 20 种（见 §7.9） | 不变（措辞；无文本变更） | — |
-| FR-GUI-02 | 20 种（见 §7.9） | 不变（措辞；无文本变更） | — |
-| FR-PRJ-01 | 加载校验四项 | 补保留名检查 | OQ-69 |
-| FR-VF-11 | root 端口识别 + 用法推断 | 补 Reset/Enable 区分算法、output 传播、不可推断报 `ParamInvalid` | OQ-70 |
+| FR-CG-02 | 图编辑 API：增删节点、连接/断开、改参数、移动节点；级联删除 | 图编辑 API：增删节点、连接/断开、改参数、移动节点；级联删除（**删节点级联删端口/连线/LayoutData/name_index；删子模块实例不删子图**） | OQ-73 恢复 |
+| FR-CG-06 | 补 Submodule 命名连接；不可推断 PortKind 报 `ParamInvalid` | 补 Submodule 命名连接；不可推断 PortKind 报 `ParamInvalid`；**Enable/Async 边界导入未交付时导出报 `ParamInvalid`** | OQ-76 |
+| FR-CG-11 | ID 稳定 + `Node.name` 同图唯一 + `name_index` 派生不序列化；root Data 边界名不得使用保留名集；编辑 API 拒绝并诊断 `ParamInvalid` | ID 稳定 + `Node.name` 同图唯一 + **`next_node_id` 单调递增永不复用**（删除不存在字段 `next_id`）+ `name_index` 派生不序列化；**root 全部边界**名不得使用保留名集；编辑 API 拒绝并诊断 `ParamInvalid` | OQ-79 + OQ-74 |
+| FR-CG-12 | 边界节点 PortKind 可配置：任何层级 Input/Output 一律携带 `Boundary{port_kind}`，默认 Data | 边界节点 PortKind 可配置：**子图**边界 Input/Output 携带 `Boundary{port_kind}`，默认 Data；**root 图边界一律 Data**（OQ-74）；子图边界 PortKind 决定父图 Submodule 端口 | OQ-74 |
+| FR-CG-13 | 子图删除：未引用可删；有引用拒绝；删除时级联清理 `removed_instance_keys` | 子图删除：未引用可删；有引用拒绝**并提示引用位置**；删除时级联清理 `removed_instance_keys` | OQ-73 恢复 |
+| FR-CG-15 | 时钟节点位置约束：Clock/Reset/Enable 只允许存在于 root 图；由编辑 API 运行时校验；root 图内至多一个 primary Clock | 时钟节点位置约束：Clock/Reset/Enable 只允许存在于 root 图；由编辑 API 运行时校验；root 图内至多一个 primary Clock；**root 边界非 Data 拒绝（`ParamInvalid`）；保留名禁令覆盖 root 全部边界** | OQ-74 |
+| FR-CG-16 | 改名迁移：自动迁移 `StimulusConfig` 键；Submodule 前缀递归迁移；`CircuitGraph.name` 改名不动 InstancePath 但改导出模块名；冲突拒绝 | 改名迁移：自动迁移 `StimulusConfig` 键；Submodule 前缀递归迁移；**子图 name 改名→导出模块名更新**；冲突拒绝 | OQ-73 恢复 |
+| FR-SIM-07 | DFF：边沿、同步/异步复位、使能、初值、独立复位值 | DFF：边沿、同步/异步复位、使能、初值、独立复位值；**使能需 Enable 源驱动** | OQ-73 恢复 |
+| FR-SIM-12 | 降级签名：`(&Project, GraphId) → Result<FlatNetlist, Error>`；已删除实例键不填入；Clock 边界未连接：降级成功 + `ClockBoundaryUnconnected` Warning | 降级签名：`(&Project, GraphId) → Result<FlatNetlist, Error>`；**解析 `Project.stimulus` 按实例路径填入 `FlatNetlist.stimulus`**；**已删除实例键不填入，除非重新实例化匹配**；Clock 边界未连接：降级成功 + `ClockBoundaryUnconnected` Warning；**两层嵌套降级** | OQ-73 恢复 |
+| FR-SIM-15 | 已删除实例键管理：`Vec<RemovedInstanceKey>`；重新实例化按 `(InstancePath, GraphId)` 匹配恢复；加载时无匹配条目立即发 `StimulusKeyOrphaned`（Info） | 已删除实例键管理：`Vec<RemovedInstanceKey>`；重新实例化按 `(InstancePath, GraphId)` 匹配恢复；**不匹配不恢复**；加载时无匹配条目立即发 `StimulusKeyOrphaned`（Info） | OQ-73 恢复 |
+| FR-GUI-22 | StimulusConfig 面板：按实例路径列出 Clock/Reset/Enable/Input；root Input 与子图边界 Input 分组显示；Clock-kind 边界未连接标注 | StimulusConfig 面板：按实例路径列出 **Clock 周期/primary、Reset active_low/value、Enable value**；Input 待生效值；root Input 与子图边界 Input 分组显示；Clock-kind 边界未连接标注 | OQ-73 恢复 |
+| FR-GUI-24 | 已删除实例键管理面板：列出 `removed_instance_keys`；提供「恢复」/「清理」；无匹配实例的条目高亮并附 `StimulusKeyOrphaned` 诊断 | 已删除实例键管理面板：列出 `removed_instance_keys`；提供「恢复」（**若当前有匹配实例**）/「清理」；无匹配实例的条目高亮并附 `StimulusKeyOrphaned` 诊断 | OQ-73 恢复 |
+| FR-PRJ-01 | 保存/加载（JSON + `version` + 稳定 ID + 多图集合 + StimulusConfig + `removed_instance_keys`）；加载后执行与编辑 API 同一套不变量校验；`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch` | 保存/加载（JSON + `version` + 稳定 ID + 多图集合 + **StimulusConfig 按实例路径索引** + `removed_instance_keys`）；加载后执行与编辑 API 同一套不变量校验（**含 root 全部边界保留名**）；`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch` | OQ-73 恢复 + OQ-74 |
+| FR-VF-01 | 结构化 Verilog：模块、实例化、门级原语、`assign`；单模块 `.v` 导入时该模块即 root 图；多模块导入时顶层为 root；导入结果经与编辑 API 同一校验入口落库 | 结构化 Verilog：模块、实例化、门级原语、`assign`（OQ-52）；单模块 `.v` 导入时该模块即 root 图；多模块导入时顶层为 root；导入结果经与编辑 API 同一校验入口落库（OQ-58） | OQ-80 恢复交叉引用 |
+| FR-VF-11 | root 端口识别：...；子模块端口按用法推断：Reset/Enable 区分算法；Output 端口 PortKind 由驱动它的边界 Input 传递（纯直通），否则 Data；不可唯一推断时报 `ParamInvalid` | root 端口识别：...（OQ-43/OQ-54/OQ-61）；子模块端口按用法推断：Reset/Enable 区分算法（OQ-70）；Output 端口 PortKind 由驱动它的边界 Input 传递（纯直通），否则 Data；不可唯一推断时报 `ParamInvalid` | OQ-80 恢复交叉引用 |
 
-> 未列出的 FR ID 表示本轮文本无变更。`FR-GUI-01`/`FR-GUI-02` 的 v0.5.7 变更已在 v0.5.7 台账记录，本轮无新变更。
+> 未列出的 FR ID 表示本轮文本无变更。`FR-CG-15`/`FR-GUI-01`/`FR-GUI-02` 的 v0.5.7 变更已在 v0.5.7 台账记录，本轮无新变更，**不入表**。
 
 ---
 
@@ -159,8 +173,8 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | **图等价** | 结构等价，忽略名称/ID/布局（9.2.1）；不含源节点，不含 Lut |
 | **严格等价** | 含名称/ID/布局的等价（9.2.2，撤销用） |
 | **功能等价** | 仿真变化点一致（9.2.3；Lut 用） |
-| **边界节点** | 任何层级 Input/Output 节点，`PortKind` 可配置 |
-| **根图（root）** | Project 入口图；Clock/Reset/Enable 节点只允许存在于 root 图 |
+| **边界节点** | 子图内 Input/Output 节点，`PortKind` 可配置；**root 图边界恒 Data**（OQ-74） |
+| **根图（root）** | Project 入口图；Clock/Reset/Enable 节点只允许存在于 root 图；**root 边界一律 Data** |
 | **子图** | 非 root 的 CircuitGraph；时钟/复位/使能通过边界 Input/Output 表达 |
 | **未实例化子图** | 未被 root 通过 Submodule 链引用到的子图 |
 | **已删除实例键** | `removed_instance_keys` 中的 `(InstancePath, GraphId)` |
@@ -202,21 +216,21 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | 编号 | 需求 | 优先级 | 阶段 | 验收标准 |
 |---|---|---|---|---|
 | FR-CG-01 | 定义 Node/Port/Wire/PrimitiveParams/SubmoduleRef/LayoutData/**Project/StimulusConfig** | P0 | 0 | JSON 序列化/反序列化；可构建含子图的 4 位计数器 |
-| FR-CG-02 | 图编辑 API：增删节点、连接/断开、改参数、移动节点；级联删除 | P0 | 0 | GUI 走 API；级联删除单测；删实例后子图仍存在且可被其他实例引用 |
+| FR-CG-02 | 图编辑 API：增删节点、连接/断开、改参数、移动节点；级联删除（**删节点级联删端口/连线/LayoutData/name_index；删子模块实例不删子图**） | P0 | 0 | GUI 走 API；级联删除单测；删实例后子图仍存在且可被其他实例引用 |
 | FR-CG-03 | 画布连线位宽严格相等，不兼容拒绝 | P0 | 0 | 错误含端口路径 |
 | FR-CG-04 | LayoutData：位置、折叠、视口、书签；位置只由 LayoutData 持有。「可持久化」由 FR-PRJ-01 覆盖，**合并理由：避免重复** | P0 | 0 | 坐标 `[f32; 2]`；不参与仿真语义 |
 | FR-CG-05 | 层次化子模块：`SubmoduleRef { graph: GraphId }`；实例名由 `Node.name` 承载 | P0 | 0 | 两层嵌套；接口映射含类型 |
-| FR-CG-06 | 图 → 结构化 Verilog 导出（`verilite-emit`）；逐 NodeKind 互逆测试范围 26 种 = 25 图等价 + 1 Lut 功能等价；**Submodule 一律命名连接**；**不可推断 PortKind 时导出报 `ParamInvalid`** | P1 | 3 | 25 种图等价（9.2.1）+ Lut 功能等价（9.2.3）；Dff 6 份归一化断言；命名连接回读双射成功；不可推断 PortKind 报错 |
+| FR-CG-06 | 图 → 结构化 Verilog 导出（`verilite-emit`）；逐 NodeKind 互逆测试范围 26 种 = 25 图等价 + 1 Lut 功能等价；**Submodule 一律命名连接**；**不可推断 PortKind 时导出报 `ParamInvalid`**；**Enable/Async 边界导入未交付时导出报 `ParamInvalid`**（OQ-76） | P1 | 3 | 25 种图等价（9.2.1）+ Lut 功能等价（9.2.3）；Dff 6 份归一化断言；命名连接回读双射成功；不可推断 PortKind 报错；Enable/Async 边界导入未交付报错 |
 | FR-CG-07 | 撤销/重做：所有图编辑 API 可撤销 | P0 | 0 | 100 步；撤销后**严格等价**（9.2.2） |
 | FR-CG-08 | 自动布局：导入后按拓扑层级生成初始位置 | P0 | 2 | 分层，Input 最左、Output 最右；无节点重叠 |
 | FR-CG-09 | 子模块接口映射：模块 `input/output` ↔ 边界节点；类型一一对应 | P0 | 0 | 端口名/方向/位宽/PortKind 一一对应；模块名 = `CircuitGraph.name` |
 | FR-CG-10 | 类型兼容矩阵（PortKind） | P0 | 0 | 7.5.2 矩阵；API 与 GUI 一致 |
-| FR-CG-11 | ID 稳定 + `Node.name` 同图唯一 + `name_index` 派生不序列化；**root 图 Data 边界名不得使用保留名集**（`clk/clock/clk_<n>/rst/reset/nrst/resetn/rst_<n>/en/enable/ce/en_<n>`）；编辑 API 拒绝并诊断 `ParamInvalid` | P0 | 0 | 保存/加载 ID 不漂移；删除后新增 ID 不复用；root Data 边界保留名被拒 |
-| FR-CG-12 | **边界节点 PortKind 可配置**：任何层级 Input/Output 一律携带 `PrimitiveParams::Boundary { port_kind }`，默认 Data；子图边界 PortKind 决定父图 Submodule 端口 | P0 | 0 | 顶层 Input/Output 也携带 Boundary；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
-| FR-CG-13 | 子图删除：未引用可删；有引用拒绝；删除时级联清理 `removed_instance_keys` | P0 | 0 | 无引用可删；有引用拒绝 `SubgraphReferenced`；删后无该图条目 |
+| FR-CG-11 | ID 稳定 + `Node.name` 同图唯一 + **`next_node_id` 单调递增永不复用** + `name_index` 派生不序列化；**root 全部边界**名不得使用保留名集（`clk/clock/clk_<n>/rst/reset/nrst/resetn/rst_<n>/en/enable/ce/en_<n>`）；编辑 API 拒绝并诊断 `ParamInvalid` | P0 | 0 | 保存/加载 ID 不漂移；删除后新增 ID 不复用；root 全部边界保留名被拒 |
+| FR-CG-12 | **边界节点 PortKind 可配置**：**子图**边界 Input/Output 携带 `PrimitiveParams::Boundary { port_kind }`，默认 Data；**root 图边界一律 Data**（OQ-74）；子图边界 PortKind 决定父图 Submodule 端口 | P0 | 0 | 子图 Input/Output 携带 Boundary；root 边界恒 Data；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
+| FR-CG-13 | 子图删除：未引用可删；有引用拒绝**并提示引用位置**；删除时级联清理 `removed_instance_keys` | P0 | 0 | 无引用可删；有引用拒绝 `SubgraphReferenced` 并提示引用位置；删后无该图条目 |
 | FR-CG-14 | `CircuitGraph.name: String`，Project 内唯一 | P0 | 0 | 保存/加载 name 恢复；重名被拒绝 |
-| FR-CG-15 | **时钟节点位置约束**：Clock/Reset/Enable 只允许存在于 root 图；**由编辑 API 运行时校验**；root 图内至多一个 primary Clock；子图插入返回 `Err(SourceNodeNotRoot)`；root 第二个 primary 返回 `Err(PrimaryClockConflict)` | P0 | 0 | 子图调色板不提供三类源；子图插入 `SourceNodeNotRoot`；root 第二个 primary `PrimaryClockConflict` |
-| FR-CG-16 | **改名迁移**：自动迁移 `StimulusConfig` 键；Submodule 前缀递归迁移；`CircuitGraph.name` 改名不动 InstancePath 但改导出模块名；冲突拒绝 | P0 | 0 | 节点改名保留激励；Submodule 改名迁移子树；冲突拒绝 |
+| FR-CG-15 | **时钟节点位置约束**：Clock/Reset/Enable 只允许存在于 root 图；**由编辑 API 运行时校验**；root 图内至多一个 primary Clock；子图插入返回 `Err(SourceNodeNotRoot)`；root 第二个 primary 返回 `Err(PrimaryClockConflict)`；**root 边界非 Data 拒绝（`ParamInvalid`）；保留名禁令覆盖 root 全部边界**（OQ-74） | P0 | 0 | 子图调色板不提供三类源；子图插入 `SourceNodeNotRoot`；root 第二个 primary `PrimaryClockConflict`；root 边界非 Data 或保留名 `ParamInvalid` |
+| FR-CG-16 | **改名迁移**：自动迁移 `StimulusConfig` 键；Submodule 前缀递归迁移；**子图 name 改名→导出模块名更新**；冲突拒绝 | P0 | 0 | 节点改名保留激励；Submodule 改名迁移子树；子图 name 改名导出模块名更新；冲突拒绝 |
 
 ### 4.2 仿真内核
 
@@ -228,21 +242,21 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-SIM-04 | 原语：BRAM、DSP | P2 | 4 | 行为级桩 |
 | FR-SIM-05 | 接口：`step_cycle`、`step_event`、`step_delta`、`query_signal`、`query_waveform`、`rebuild(&FlatNetlist)` | P0 | 1a | 零 GUI 依赖；激励从 `FlatNetlist.stimulus` 读取 |
 | FR-SIM-06 | 波形历史：每信号最近 N 变化点，N 默认 10000 | P0 | 1a | 按变化点存储；B5 内存核算 |
-| FR-SIM-07 | DFF：边沿、同步/异步复位、使能、初值、独立复位值 | P0 | 1a | `Dff { edge, reset, enable, init: LogicVec, reset_value: Option<LogicVec> }`；初值默认 X；归一化见 4.6.10 |
+| FR-SIM-07 | DFF：边沿、同步/异步复位、使能、初值、独立复位值；**使能需 Enable 源驱动** | P0 | 1a | `Dff { edge, reset, enable, init: LogicVec, reset_value: Option<LogicVec> }`；初值默认 X；`enable=true` 必须由 Enable 源驱动；归一化见 4.6.10 |
 | FR-SIM-08 | 多驱动：冲突输出 X 并诊断 | P0 | 1a | 诊断含冲突源；`drivers: Vec` |
 | FR-SIM-09 | 未连接输入默认 Z；Z 视为 X；无 resolution/pullup/tri-state；**Clock 边界未连接例外见 4.6.5** | P0 | 1a | 单测覆盖 Z 参与运算 |
 | FR-SIM-10 | 时间：`time: u64` = tick；`cycle: Option<u64>`；`delta: u32`；root 主时钟 `period_cycles = 1` | P0 | 1a | negedge 可被观察；同 tick 多变化可排序；主时钟唯一性由 FR-CG-15 保证 |
 | FR-SIM-11 | 运行中 `rebuild`：改图暂停，点「应用修改」后重建 | P0 | 1a | 失败保留旧网表；成功按 4.6.2 延续 |
-| FR-SIM-12 | 降级签名：`(&Project, GraphId) → Result<FlatNetlist, Error>`；已删除实例键不填入；**Clock 边界未连接：降级成功 + `ClockBoundaryUnconnected` Warning** | P0 | 1a | 两层嵌套降级；Clock 边界未连接发 Warning |
+| FR-SIM-12 | 降级签名：`(&Project, GraphId) → Result<FlatNetlist, Error>`；**解析 `Project.stimulus` 按实例路径填入 `FlatNetlist.stimulus`**；**已删除实例键不填入，除非重新实例化匹配**；**Clock 边界未连接：降级成功 + `ClockBoundaryUnconnected` Warning**；**两层嵌套降级** | P0 | 1a | 两层嵌套降级；`stimulus` 按实例路径索引；已删除键不填入；Clock 边界未连接发 Warning |
 | FR-SIM-13 | 编辑期多驱动警告 | P1 | 2 | 不阻止连接，GUI 高亮冲突端口 |
 | FR-SIM-14 | P1 运算节点：Mul、Shl、Shr、Eq、Neq、Lt、Le、Gt、Ge 的仿真语义 | P1 | 1b | 每节点单测 |
-| FR-SIM-15 | **已删除实例键管理**：`Vec<RemovedInstanceKey>`（`{path, graph}`）；重新实例化按 `(InstancePath, GraphId)` 匹配恢复；加载时无匹配条目立即发 `StimulusKeyOrphaned`（Info）；FR-GUI-24 可管理 | P0 | 1a | 删实例→键进 removed；匹配恢复；加载时无匹配诊断 |
+| FR-SIM-15 | **已删除实例键管理**：`Vec<RemovedInstanceKey>`（`{path, graph}`）；重新实例化按 `(InstancePath, GraphId)` 匹配恢复；**不匹配不恢复**；加载时无匹配条目立即发 `StimulusKeyOrphaned`（Info）；FR-GUI-24 可管理 | P0 | 1a | 删实例→键进 removed；匹配恢复；不匹配不恢复；加载时无匹配诊断 |
 
 ### 4.3 Verilog 前端
 
 | 编号 | 需求 | 优先级 | 阶段 | 验收标准 |
 |---|---|---|---|---|
-| FR-VF-01 | 结构化 Verilog：模块、实例化、门级原语、`assign`；**单模块 `.v` 导入时该模块即 root 图**；多模块导入时顶层为 root；**导入结果经与编辑 API 同一校验入口落库** | P0 | 2 | V1、V2、V5 通过；V3/V4 导入后为 root；导入失败经 `SourceNodeNotRoot`/`PrimaryClockConflict`/`DffParamsInvalid`/`ParamInvalid` 诊断 |
+| FR-VF-01 | 结构化 Verilog：模块、实例化、门级原语、`assign`（OQ-52）；**单模块 `.v` 导入时该模块即 root 图**；多模块导入时顶层为 root；**导入结果经与编辑 API 同一校验入口落库**（OQ-58） | P0 | 2 | V1、V2、V5 通过；V3/V4 导入后为 root；导入失败经 `SourceNodeNotRoot`/`PrimaryClockConflict`/`DffParamsInvalid`/`ParamInvalid` 诊断 |
 | FR-VF-02 | `always @(posedge/negedge clk)` 单条非阻塞赋值及同步复位 `if/else`；异步复位导入 P0 不支持；不支持形式报错而非静默忽略；复位分支常量必须等于 `reset_value`（若设置）或声明初值，否则报错 `DffParamsInvalid` | P0 | 2 | V3、V4 通过；异步复位导入报错；不支持形式有明确错误；复位值不一致报错 |
 | FR-VF-03 | 层次保留 | P0 | 2 | V5 通过 |
 | ~~FR-VF-04~~ | ~~仿真前展开~~ **已退役，合并入 FR-SIM-12** | — | — | — |
@@ -252,7 +266,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-VF-08 | 厂商原语识别 | P2 | 3 | Yosys 网表补充 |
 | FR-VF-09 | 声明初值解析 | P0 | 2 | V3 从 0 起跑 |
 | FR-VF-10 | 导入宽度适配：插入 Resize 节点；P0 仅 ZeroExtend/Truncate | P0 | 2 | V2 通过；按位宽判 mode |
-| FR-VF-11 | **root 端口识别**：`clk`/`clock`/`clk_<n>` → Clock，`rst`/`reset`/`nrst`/`resetn`/`rst_<n>` → Reset，`en`/`enable`/`ce`/`en_<n>` → Enable；默认同步复位；**root 尚无 primary 时按模块端口声明顺序，第一个 Clock 置 `primary = true`**。**子模块端口按用法推断**：**Reset/Enable 区分算法**：`if (p) q <= C; else q <= d;` 且 C 为常量或 `reset_value` → p 为 Reset；`if (p) q <= d;` → p 为 Enable；**Output 端口 PortKind 由驱动它的边界 Input 传递（纯直通），否则 Data**；**不可唯一推断时报 `ParamInvalid`**。诊断提示；用户可覆盖 | P0 | 2 | V3/V4 root 时钟源识别且 primary 置位；V5 子模块 clk 推断为 Clock 边界；Reset/Enable 按算法区分；output 传递正确；不可推断报错；可改 PortKind |
+| FR-VF-11 | **root 端口识别**：`clk`/`clock`/`clk_<n>` → Clock，`rst`/`reset`/`nrst`/`resetn`/`rst_<n>` → Reset，`en`/`enable`/`ce`/`en_<n>` → Enable；默认同步复位；**root 尚无 primary 时按模块端口声明顺序，第一个 Clock 置 `primary = true`**（OQ-43/OQ-54/OQ-61）。**子模块端口按用法推断**：**Reset/Enable 区分算法**（OQ-70）：`if (p) q <= C; else q <= d;` 且 C 为常量或 `reset_value` → p 为 Reset；`if (p) q <= d;` → p 为 Enable；**Output 端口 PortKind 由驱动它的边界 Input 传递（纯直通），否则 Data**；**不可唯一推断时报 `ParamInvalid`**。诊断提示；用户可覆盖 | P0 | 2 | V3/V4 root 时钟源识别且 primary 置位；V5 子模块 clk 推断为 Clock 边界；Reset/Enable 按算法区分；output 传递正确；不可推断报错；可改 PortKind |
 
 ### 4.4 积木画布（GUI）
 
@@ -261,7 +275,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-GUI-01 | 节点渲染：P0 核心 20 种 NodeKind 可区分（**唯一清单见 §7.9**） | P0 | 0 | 形状/图标/端口可辨 |
 | FR-GUI-02 | 调色板：覆盖 P0 核心 20 种（**唯一清单见 §7.9**）；子图内不提供 Clock/Reset/Enable | P0 | 0 | root 可拖出全部 20 种；子图缺 3 源 |
 | FR-GUI-03 | 连线交互，按 7.5.2 校验 | P0 | 0 | 不兼容拒绝并高亮 |
-| FR-GUI-04 | 属性面板：LUT、DFF、Const、边界 PortKind、运算参数；修改同步 Project 模型；**非法值按类型分派**：DFF → `DffParamsInvalid`；LUT 含 X → `LutXTableUnsupported`；位宽 → `WidthMismatch`；**root Data 边界保留名冲突 → `ParamInvalid`**；其余 → `ParamInvalid` | P0 | 0 | 修改同步 `Project`；五类诊断按类型分派 |
+| FR-GUI-04 | 属性面板：LUT、DFF、Const、边界 PortKind、运算参数；修改同步 Project 模型；**非法值按类型分派**：DFF → `DffParamsInvalid`；LUT 含 X → `LutXTableUnsupported`；位宽 → `WidthMismatch`；**root 边界保留名或非 Data 冲突 → `ParamInvalid`**；其余 → `ParamInvalid` | P0 | 0 | 修改同步 `Project`；五类诊断按类型分派 |
 | FR-GUI-05 | 平移/缩放；缩放后编辑不错位 | P0 | 0 | 坐标转换正确；缩放后拖拽/连线命中准确 |
 | FR-GUI-06 | 视口裁剪 | P0 | 0 | 阶段 0 自测：500 节点图帧时间 ≤ 33ms；最终 B1 |
 | FR-GUI-07 | 语义缩放（LOD）三档 | P1 | 1a | 远/中/近 |
@@ -279,20 +293,20 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-GUI-19 | 激励序列加载 | P2 | 4 | 格式文档化 |
 | FR-GUI-20 | 新建子图：Project 新建空图、输入 `name`、配置边界 Input/Output 及 PortKind、父图实例化为 Submodule；子图调色板不提供 Clock/Reset/Enable | P0 | 0 | 可建含 clk/rst 边界的子图并实例化连线；name 唯一；子图内无法拖出源节点 |
 | FR-GUI-21 | P1 运算节点渲染与调色板 | P1 | 1b | 9 种可拖出、渲染、编辑 |
-| FR-GUI-22 | StimulusConfig 面板：按实例路径列出 Clock/Reset/Enable/Input；root Input 与子图边界 Input 分组显示；Clock-kind 边界未连接标注「该实例时序逻辑不推进」 | P0 | 0 | 列表粒度为实例路径；多实例独立；分组显示；未连接标注 |
+| FR-GUI-22 | StimulusConfig 面板：按实例路径列出 **Clock 周期/primary、Reset active_low/value、Enable value**；Input 待生效值；root Input 与子图边界 Input 分组显示；Clock-kind 边界未连接标注「该实例时序逻辑不推进」 | P0 | 0 | 列表粒度为实例路径；多实例独立；分组显示；未连接标注；字段可编辑 |
 | FR-GUI-23 | 子图管理面板：列出全部子图（含 name）、引用计数、删除入口 | P0 | 0 | 与 FR-CG-13、FR-CG-14 一致 |
-| FR-GUI-24 | **已删除实例键管理面板**：列出 `removed_instance_keys`；提供「恢复」/「清理」；无匹配实例的条目高亮并附 `StimulusKeyOrphaned` 诊断 | P0 | 1a | 条目可见；恢复与清理生效；无匹配高亮 |
+| FR-GUI-24 | **已删除实例键管理面板**：列出 `removed_instance_keys`；提供「恢复」（**若当前有匹配实例**）/「清理」；无匹配实例的条目高亮并附 `StimulusKeyOrphaned` 诊断 | P0 | 1a | 条目可见；恢复与清理生效；无匹配高亮 |
 
 ### 4.5 项目、持久化与工具链
 
 | 编号 | 需求 | 优先级 | 阶段 | 验收标准 |
 |---|---|---|---|---|
-| FR-PRJ-01 | 保存/加载（JSON + `version` + 稳定 ID + 多图集合 + StimulusConfig + `removed_instance_keys`）；**加载后执行与编辑 API 同一套不变量校验**（源节点位置、primary 唯一、DFF 参数、PortKind 兼容、**root Data 边界保留名**）；**`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch`**（迁移留阶段 3） | P0 | 0 | 布局/视口/激励/ID/子图/name/removed keys 恢复；校验失败拒绝加载并诊断；版本不匹配拒绝 |
+| FR-PRJ-01 | 保存/加载（JSON + `version` + 稳定 ID + 多图集合 + **StimulusConfig 按实例路径索引** + `removed_instance_keys`）；**加载后执行与编辑 API 同一套不变量校验**（源节点位置、primary 唯一、DFF 参数、PortKind 兼容、**root 全部边界保留名**）；**`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch`**（迁移留阶段 3） | P0 | 0 | 布局/视口/激励/ID/子图/name/removed keys 恢复；校验失败拒绝加载并诊断；版本不匹配拒绝 |
 | FR-PRJ-02 | 打开 Verilog 渲染为积木图；自动布局生效；可另存项目；**单模块 `.v` 导入时该模块即 root 图** | P0 | 2 | 不改源文件；布局生效；单模块导入为 root |
 | FR-PRJ-03 | 导出结构化 Verilog | P1 | 3 | 由 FR-CG-06 覆盖 |
 | FR-PRJ-04 | 版本迁移 | P1 | 3 | v1 → 当前 |
 | FR-PRJ-05 | 波形导出 VCD/CSV | P2 | 4 | 时间戳与 tick 一致 |
-| **FR-TEST-01** | **`tools/check_doc.py`（A1—A8、A9a、A10，A6 台账生成）交付** | P0 | 0 | 阶段 0 首周提交；CI 强制执行 |
+| **FR-TEST-01** | **`tools/check_doc.py`（A1—A8、A9a、A10，A6 台账生成，验收列只增不减检测）交付** | P0 | 0 | 阶段 0 首周提交；CI 强制执行 |
 
 ### 4.6 仿真语义补充
 
@@ -403,6 +417,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 - 值随项目持久化；降级时按 `InstancePath` 填入 `FlatNetlist.stimulus`。
 - 同一子图两次实例化时，两个 `InstancePath` 各自独立激励。
 - **主时钟唯一性**：Clock/Reset/Enable 只允许存在于 root 图；由编辑 API 运行时校验；root 图内至多一个 `primary: true`。
+- **root 边界恒 Data**（OQ-74）：root 的时钟/复位/使能语义只由源节点表达；root 边界 `port_kind` 必须为 Data。
 - **已删除实例键**：删除实例时键入 `removed_instance_keys`；按 `(InstancePath, GraphId)` 匹配恢复；加载时无匹配立即发 `StimulusKeyOrphaned`（Info）。
 - **边界激励语义**：激励语义只挂在 root 源节点；子图边界 `Input{Boundary{port_kind}}` 是**纯连接**，激励落在 `inputs[path]: LogicVec`，无 `active_low`、无类型语义；边界未连接时按 FR-SIM-09 取 Z；**Clock-kind 边界未连接时该实例时序逻辑不推进**（4.6.5）。
 
@@ -410,10 +425,10 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 
 | NodeKind | 导出为 Verilog |
 |---|---|
-| Input/Output | 模块端口声明；**模块端口名 = 该节点的 `Node.name`**（必须为合法标识符 `[A-Za-z_][A-Za-z0-9_$]*`）；params `Boundary{port_kind}` |
+| Input/Output | 模块端口声明；**模块端口名 = 该节点的 `Node.name`**（必须为合法标识符 `[A-Za-z_][A-Za-z0-9_$]*`）；params `Boundary{port_kind}`；**root 边界恒 Data**（OQ-74） |
 | Const | `assign w = N'bXXX;` |
-| **Clock/Reset/Enable** | 只存在于 root 图；导出为顶层 `input`，**名字固定**：primary Clock → `clk`；非 primary Clock → `clk_<n>`（n 从 1 起，按 NodeId 升序）；Reset → `rst`/`rst_<n>`（同样编号）；Enable → `en`/`en_<n>`（同样编号）。**移出 FR-CG-06 逐 NodeKind 测试范围** |
-| **导出端口声明顺序** | **`clk` 第一，其后 `clk_1..clk_n`，再 `rst`/`rst_<n>`，再 `en`/`en_<n>`，最后 Data 边界按 NodeId 升序** |
+| **Clock/Reset/Enable** | 只存在于 root 图；导出为顶层 `input`，**名字固定**（OQ-54）：primary Clock → `clk`；非 primary Clock → `clk_<n>`（n 从 1 起，按 NodeId 升序）；Reset → `rst`/`rst_<n>`（同样编号）；Enable → `en`/`en_<n>`（同样编号）。**移出 FR-CG-06 逐 NodeKind 测试范围** |
+| **导出端口声明顺序**（OQ-75） | **① 源节点（仅 root）按规则二；② 非 Data 边界按 PortKind（Clock→Reset→Enable）再 NodeId 升序；③ Data 边界按 NodeId 升序** |
 | **Dff** | 按参数组合分形式（见下方细则） |
 | **Lut** | `assign w = <full_minterm_or>;`：用 `~`/`&`/`\|` 展开全最小项 SOP；Lut 表含 X 输出时报错 `LutXTableUnsupported`；回读不识别为 Lut，互逆判据为功能等价 |
 | Add/Sub/Mul | `assign w = a + b;` 等 |
@@ -448,20 +463,21 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 **关键约束**：
 - P0 导入只识别 4 种 DFF 形式：`{posedge/negedge} × {None/Sync} × {enable: false}`，`init` 与 `reset_value` 可为任意 `LogicVec`（归一化后）。
 - 异步复位与 enable 的导入排 P1；画布拼接仍可用，导出可读但不保证回读。
+- **Enable/Async 边界导入未交付时导出报 `ParamInvalid`**（OQ-76）。
 - `init == X` 时不导出声明初值，回读后 init 回落 X。
 
 #### 4.6.11 边界节点 PortKind 传递与推断
 
-- **任何层级 Input/Output 节点均携带 `PrimitiveParams::Boundary { port_kind }`，默认 Data**。
+- **子图** Input/Output 节点携带 `PrimitiveParams::Boundary { port_kind }`，默认 Data；**root 图边界一律 Data**（OQ-74）。
 - 父图 Submodule 节点对应端口 PortKind 由子图边界节点决定。
 - **子图内 Clock/Reset/Enable 节点不存在**；子图对时钟/复位/使能的需求通过边界 Input/Output 表达。
 - **边界激励语义**见 4.6.9。
-- **PortKind 推断算法**（回读侧，OQ-70）：
+- **PortKind 推断算法**（回读侧，OQ-70；**只适用于子图边界**；root 边界恒 Data）：
   - **Reset 条件**：`if (p) q <= C; else q <= d;` 且 C 为常量或 `reset_value` → p 为 Reset。
   - **Enable 条件**：`if (p) q <= d;` → p 为 Enable。
   - **Output 端口 PortKind**：由驱动它的边界 Input **纯直通**传递；否则 Data。
   - **不可唯一推断时**：导出器必须报 `ParamInvalid`，不得静默落 Data。
-- **导出器义务**：必须保证子图边界 PortKind 可由上述规则唯一推断；否则导出报 `ParamInvalid`。
+- **导出器义务**：必须保证子图边界 PortKind 可由上述规则唯一推断；否则导出报 `ParamInvalid`。**子图含 Enable/Async-Reset 边界而对应导入能力未交付时，导出报 `ParamInvalid`**（OQ-76）。
 
 ---
 
@@ -519,7 +535,7 @@ tools/check_doc.py → 仅依赖 Python 标准库
 - `CircuitGraph` 保持层次；`FlatNetlist` 由 core 降级产生（`&Project`）。
 - 仿真内核只从 `FlatNetlist` 加载；激励由 `FlatNetlist.stimulus` 承载。
 - **导出产物不承载激励配置**。
-- **Clock/Reset/Enable 节点只存在于 root 图**；由编辑 API 运行时校验；子图通过边界 Input/Output + `Boundary{port_kind}` 表达。
+- **Clock/Reset/Enable 节点只存在于 root 图**；由编辑 API 运行时校验；子图通过边界 Input/Output + `Boundary{port_kind}` 表达；**root 边界恒 Data**（OQ-74）。
 - 位置只由 `LayoutData` 持有；`Node` 无位置、无 GUI 类型。
 - 四态逻辑从第一行代码开始。
 - 撤销/重做基于图编辑 API 命令记录。
@@ -535,7 +551,8 @@ tools/check_doc.py → 仅依赖 Python 标准库
 - **Clock 边界未连接 = 实例级降效 + Warning**。
 - **root 源节点导出端口名固定**；**边界模块端口名 = `Node.name`**；模块端口名与节点端口名是两套规则。
 - **Submodule 一律命名连接**。
-- **PortKind 不可唯一推断时导出报 `ParamInvalid`**。
+- **PortKind 不可唯一推断时导出报 `ParamInvalid`**；**Enable/Async 边界导入未交付时导出报 `ParamInvalid`**。
+- **root 全部边界名不得使用保留名集**（OQ-74）。
 
 ---
 
@@ -717,8 +734,10 @@ pub struct Diagnostic {
 
 | NodeKind | 产出的 PortKind | 接收的 PortKind |
 |---|---|---|
-| Input（任何层级） | `Boundary.port_kind`（默认 Data） | — |
-| Output（任何层级） | — | `Boundary.port_kind`（默认 Data） |
+| Input（**子图**） | `Boundary.port_kind`（默认 Data） | — |
+| **Input（root）** | **Data**（OQ-74） | — |
+| Output（**子图**） | — | `Boundary.port_kind`（默认 Data） |
+| **Output（root）** | — | **Data**（OQ-74） |
 | Const | Data | — |
 | Clock | Clock | — |
 | Reset | Reset | — |
@@ -769,14 +788,12 @@ pub struct Diagnostic {
 - **= 该节点的 `Node.name`**（OQ-67）
 - 必须为合法 Verilog 标识符：`[A-Za-z_][A-Za-z0-9_$]*`
 - 编辑 API 校验；不合法拒绝并诊断 `ParamInvalid`
-- **root 图 Data 边界不得使用保留名集**：`clk`/`clock`/`clk_<n>`/`rst`/`reset`/`nrst`/`resetn`/`rst_<n>`/`en`/`enable`/`ce`/`en_<n>`；编辑 API、加载校验、导出前三处拒绝并诊断 `ParamInvalid`（OQ-69）
+- **root 图全部边界不得使用保留名集**（OQ-74）：`clk`/`clock`/`clk_<n>`/`rst`/`reset`/`nrst`/`resetn`/`rst_<n>`/`en`/`enable`/`ce`/`en_<n>`；编辑 API、加载校验、导出前三处拒绝并诊断 `ParamInvalid`
 
-**导出端口声明顺序**（OQ-68）：
-1. `clk`（primary Clock）
-2. `clk_1..clk_n`（非 primary Clock，按 NodeId 升序）
-3. `rst` / `rst_<n>`
-4. `en` / `en_<n>`
-5. Data 边界 Input/Output 按 `Node.name` 字典序（若需稳定，按 NodeId 升序）
+**导出端口声明顺序**（OQ-75）：
+1. **源节点（仅 root）按规则二**：`clk` 第一，其后 `clk_1..clk_n`，再 `rst`/`rst_<n>`，再 `en`/`en_<n>`
+2. **非 Data 边界**（仅子图）按 PortKind（Clock→Reset→Enable）再 NodeId 升序
+3. **Data 边界**按 NodeId 升序
 
 **FR-VF-11 识别集**：`clk`/`clock`/`clk_<n>` → Clock；`rst`/`reset`/`nrst`/`resetn`/`rst_<n>` → Reset；`en`/`enable`/`ce`/`en_<n>` → Enable。
 
@@ -854,7 +871,7 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 
 | 阶段 | 工期（1 人全职） | 交付需求 | 关键交付物 |
 |---|---|---|---|
-| **0** | 3.5—4 周（含 0.5 周 egui-snarl spike + **FR-TEST-01 首周交付**） | FR-CG-01~05、07、09~16；FR-GUI-01~06、17、20、22、23；FR-PRJ-01；**FR-TEST-01** | 可拼 P0 核心 20 种、连线、平移缩放、撤销/重做、多图保存/加载、新建/删除子图、StimulusConfig 面板、编辑 API 运行时拒绝子图源节点与保留名、改名迁移、`check_doc.py` 落地 |
+| **0** | 3.5—4 周（含 0.5 周 egui-snarl spike + **FR-TEST-01 首周交付**） | FR-CG-01~05、07、09~16；FR-GUI-01~06、17、20、22、23；FR-PRJ-01；**FR-TEST-01** | 可拼 P0 核心 20 种、连线、平移缩放、撤销/重做、多图保存/加载、新建/删除子图、StimulusConfig 面板、编辑 API 运行时拒绝子图源节点与 root 边界保留名、改名迁移、`check_doc.py` 落地 |
 | **1a / MVP（仅 P0 验收）** | 3—4 周 | FR-SIM-01~03、05~12、15；FR-GUI-07、08~11、15、16、24 | 仿真、波形、诊断、rebuild、无主时钟图；Clock 边界实例级降效 |
 | **1b** | 1—1.5 周 | FR-SIM-14；FR-GUI-21 | P1 运算仿真与渲染 |
 | **2** | 3—4 周（含 0.5 周 sverilogparse spike） | FR-CG-08；FR-VF-01~03、05、07、09~11；FR-GUI-12、13、18；FR-SIM-13；FR-PRJ-02 | V1—V5 渲染仿真；root 时钟源识别 + primary 按声明顺序置位；子模块端口用法推断；封装；宽度适配；单模块导入为 root；导入经同一校验入口 |
@@ -865,11 +882,11 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 
 ### 8.2 阶段验收
 
-- **阶段 0**：拼出含 **5 基础 + 3 源 + 11 运算 + 1 子模块 = 20 种**的电路；保存 JSON；重开恢复布局/视口/ID/StimulusConfig/子图/name/removed keys；**加载后执行不变量校验（含保留名）**；撤销/重做 100 步；类型不兼容拒绝；级联删除正确；新建子图并实例化；**子图内无法拖出 Clock/Reset/Enable**（`SourceNodeNotRoot`）；**root 第二个 primary 拒绝**（`PrimaryClockConflict`）；**root Data 边界保留名拒绝**（`ParamInvalid`）；多实例独立激励；子图管理面板删除未引用子图并级联清理；改名迁移（含 Submodule 前缀递归）；**`python tools/check_doc.py` 通过 A1—A8、A9a、A10**。
+- **阶段 0**：拼出含 **5 基础 + 3 源 + 11 运算 + 1 子模块 = 20 种**的电路；保存 JSON；重开恢复布局/视口/ID/StimulusConfig/子图/name/removed keys；**加载后执行不变量校验（含 root 全部边界保留名）**；撤销/重做 100 步；类型不兼容拒绝；级联删除正确；新建子图并实例化；**子图内无法拖出 Clock/Reset/Enable**（`SourceNodeNotRoot`）；**root 第二个 primary 拒绝**（`PrimaryClockConflict`）；**root 边界非 Data 或保留名拒绝**（`ParamInvalid`）；多实例独立激励；子图管理面板删除未引用子图并级联清理；改名迁移（含 Submodule 前缀递归）；**`python tools/check_doc.py` 通过 A1—A8、A9a、A10**。
 - **阶段 1a / MVP（仅 P0 验收）**：计数器配主时钟、toggle Input/Reset/Enable、运行仿真，连线按 0/1/X/Z 着色、单步有短暂反馈、波形正确；纯组合无主时钟可交互；delta 超限诊断；多驱动 X；rebuild 按 4.6.2 延续；复位按 4.6.6 序列；同步/异步 toggle 时序；多实例独立；已删除实例键管理；**Clock-kind 边界未连接 = 实例级降效 + `ClockBoundaryUnconnected` Warning**。
 - **阶段 1b**：9 种 P1 运算节点可拖出、渲染、参数编辑、仿真单测通过。
 - **阶段 2**：V1—V5 渲染仿真；V3 从 0 起跑；V2 隐式扩展；V3/V4 root 时钟源识别 + primary 按声明顺序置位；V5 子模块 clk 推断为 Clock 边界；解析错误有文件/行/列/消息；子模块进入/返回；复位值不一致报 `DffParamsInvalid`；单模块 `.v` 导入为 root；导入经同一校验入口；**Reset/Enable 按算法区分；不可推断 PortKind 报 `ParamInvalid`**。
-- **阶段 3**：导出 Verilog **26 kind / 35 份 fixture** 互逆：25 kind 图等价（含 Dff 6 份归一化、Resize 两 mode 统一隐式赋值、Slice/Concat/nand 两节点、Submodule 命名连接 + Clock 边界 PortKind 传递）+ 1 kind Lut 功能等价（n=2/4/6 三份）；DFF init 非 X 回读保持；reset_value 归一化回读保持；版本迁移可用。
+- **阶段 3**：导出 Verilog **26 kind / 35 份 fixture** 互逆：25 kind 图等价（含 Dff 6 份归一化、Resize 两 mode 统一隐式赋值、Slice/Concat/nand 两节点、Submodule 命名连接 + Clock 边界 PortKind 传递）+ 1 kind Lut 功能等价（n=2/4/6 三份）；DFF init 非 X 回读保持；reset_value 归一化回读保持；**Enable/Async 边界导入未交付时报 `ParamInvalid`**；版本迁移可用。
 - **阶段 4**：golden 回归全绿；B1—B5 达标。
 
 ---
@@ -941,8 +958,8 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | **Submodule（基本）** | 层次 | 父图 1 Input + 1 Output + 1 Submodule；子图 1 Data 边界 Input + 1 Data 边界 Output + 1 直通（`assign out = in;`） | 1 |
 | **Submodule（Clock 边界）** | 层次 | **父图 1 Clock + 1 Input + 1 Output + 1 Submodule**；**子图 1 Clock 边界 Input `clk` + 1 Data 边界 Input `d` + 1 边界 Output `q` + 1 个 Dff（posedge/None）**；断言父图 Submodule 端口 `clk` PortKind = Clock | 1 |
 | Const | 基础 | 1 个 Output + 1 个 Const | 1 |
-| Input | 基础 | 1 个 Input + 1 个 Output | 1 |
-| Output | 基础 | 1 个 Input + 1 个 Output | 1 |
+| Input | 基础 | 1 个 Input + 1 个 Output（**同一份图复制到 `Input/` 与 `Output/` 两个 kind 目录**） | 1 |
+| Output | 基础 | 同上（复制自 `Input/`） | 0 |
 
 **功能等价 fixture（1 kind / 3 份）**：
 
@@ -952,9 +969,7 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 
 **计数校验（两式独立）**：
 - **受测 kind 数 = 25（图等价）+ 1（Lut 功能等价）= 26**；等于 §7.2 NodeKind 31 − 源节点 3 − Bram/Dsp 2。
-- **fixture 份数 = 8 + 1 + 1 + 2 + 3 + 6 + 6 + 1 + 1 + 1 + 1 + 1（图等价）= 32**；**+ 3（Lut）= 35**。
-
-**A4b 断言**：受测 kind 26 与阶段 3 验收「26 kind」一致；fixture 份数 35 由脚本从 fixture 目录计数。
+- **fixture 份数 = 8 + 1 + 1 + 2 + 3 + 6 + 6 + 1 + 1 + 1 + 1（图等价；Input/Output 合一份）= 31**；**+ 3（Lut）= 34**。**注：Input 与 Output 共享同一份图文件**，按 kind 目录复制。
 
 #### 9.3.2 测试方法表
 
@@ -962,28 +977,29 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 |---|---|
 | FR-CG-02 级联删除 | 删节点后断言端口/连线/LayoutData/name_index 无残留；删子模块实例后子图仍存在且可被其他实例引用 |
 | FR-CG-07 撤销 100 步 | 100 次编辑后全部撤销，断言严格等价（9.2.2） |
-| FR-CG-11 ID 稳定 + 保留名 | 保存→加载→再保存 ID 一致；删除后新增 ID 不复用；**root Data 边界设保留名拒绝 `ParamInvalid`** |
-| FR-CG-12 边界 PortKind | 顶层 Input/Output 携带 Boundary；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
-| FR-CG-13 子图删除 | 无引用可删；有引用拒绝 `SubgraphReferenced`；删后无该图条目 |
+| FR-CG-11 ID 稳定 + 保留名 | 保存→加载→再保存 ID 一致；删除后新增 ID 不复用；**root 全部边界设保留名拒绝 `ParamInvalid`** |
+| FR-CG-12 边界 PortKind | **root 边界恒 Data**；子图 clk 边界 PortKind=Clock，父图 Clock 可连入 |
+| FR-CG-13 子图删除 | 无引用可删；有引用拒绝 `SubgraphReferenced` **并提示引用位置**；删后无该图条目 |
 | FR-CG-14 `CircuitGraph.name` | 保存/加载 name 恢复；重名拒绝 |
-| FR-CG-15 时钟节点位置 | 子图调色板不提供三类源；子图插入 `SourceNodeNotRoot`；root 第二个 primary `PrimaryClockConflict` |
-| FR-CG-16 改名迁移 | 节点改名键迁移；Submodule 改名子树迁移；子图 name 改名导出模块名更新；冲突拒绝 |
+| FR-CG-15 时钟节点位置 | 子图调色板不提供三类源；子图插入 `SourceNodeNotRoot`；root 第二个 primary `PrimaryClockConflict`；**root 边界非 Data 拒绝 `ParamInvalid`** |
+| FR-CG-16 改名迁移 | 节点改名键迁移；Submodule 改名子树迁移；**子图 name 改名→导出模块名更新**；冲突拒绝 |
 | FR-SIM-05 无主时钟 | 纯组合 `step_cycle` 返回错误；`step_event` 收敛 |
 | FR-SIM-06 N 语义 | 单信号 10001 变化点，保留最近 10000 |
+| FR-SIM-07 使能源 | `enable=true` 但无 Enable 源驱动 → 断言诊断或拒绝 |
 | FR-SIM-10 negedge | V3 波形断言 `phase: Falling` 存在且 `cycle` 正确；同 tick 多次变化 `delta` 递增 |
 | FR-SIM-11 rebuild 失败 | 注入非法图 → 旧网表可 step |
-| FR-SIM-12 降级 | `(&Project, root)` 两层嵌套降级；`instance_paths`/`stimulus` 一致；已删除键不填入；**Clock 边界未连接降级成功 + `ClockBoundaryUnconnected` Warning** |
+| FR-SIM-12 降级 | `(&Project, root)` 两层嵌套降级；`stimulus` 按实例路径索引；已删除键不填入；**Clock 边界未连接降级成功 + `ClockBoundaryUnconnected` Warning** |
 | FR-SIM-13 多驱动警告 | 两输出连同一输入，警告出现且连接保留 |
 | FR-SIM-14 P1 运算 | 每节点单测；阶段 1b |
-| FR-SIM-15 已删除实例键 | 删实例→键入 removed；匹配恢复；不匹配不恢复；加载时无匹配立即诊断 |
+| FR-SIM-15 已删除实例键 | 删实例→键入 removed；匹配恢复；**不匹配不恢复**；加载时无匹配立即诊断 |
 | FR-VF-09 初值 | V3 第 0 周期 `q=0` |
 | FR-VF-10 宽度适配 | V2 存在 Resize；`assign c[8:0]=a[7:0]+b[7:0]` 进位正确；按位宽判 mode |
 | FR-VF-11 时钟识别 | V3/V4 root 端口断言 Clock 节点且 `stimulus.clock[path].primary == true`（按声明顺序）；V5 子模块 clk 推断为 Clock 边界；**Reset/Enable 按算法区分；output 传递正确；不可推断报 `ParamInvalid`** |
-| FR-PRJ-01 加载期校验 | 注入违反不变量的项目（子图含 Clock、双 primary、DFF 参数非法、保留名）→ 拒绝加载 + 诊断；`version` 不匹配 → 拒绝 + `VersionMismatch` |
-| FR-VF-01 导入校验 | 导入含子图 Clock 的 `.v` → 拒绝 + `SourceNodeNotRoot`；导入双 primary `.v` → 拒绝 + `PrimaryClockConflict`；导入保留名 → 拒绝 + `ParamInvalid` |
-| **FR-CG-06 导出互逆** | 按 9.3.1 fixture 逐一执行：**25 kind 断言图等价（9.2.1）**；**Lut 断言功能等价（9.2.3）**；重点覆盖 Resize 两 mode、Slice、Concat、nand 两节点、DFF 6 份归一化、**Submodule 命名连接 + Clock 边界 PortKind 传递**；**不可推断 PortKind 报 `ParamInvalid`** |
+| FR-PRJ-01 加载期校验 | 注入违反不变量的项目（子图含 Clock、双 primary、DFF 参数非法、root 全部边界保留名）→ 拒绝加载 + 诊断；`version` 不匹配 → 拒绝 + `VersionMismatch` |
+| FR-VF-01 导入校验 | 导入含子图 Clock 的 `.v` → 拒绝 + `SourceNodeNotRoot`；导入双 primary `.v` → 拒绝 + `PrimaryClockConflict`；导入 root 边界保留名 → 拒绝 + `ParamInvalid` |
+| **FR-CG-06 导出互逆** | 按 9.3.1 fixture 逐一执行：**25 kind 断言图等价（9.2.1）**；**Lut 断言功能等价（9.2.3）**；重点覆盖 Resize 两 mode、Slice、Concat、nand 两节点、DFF 6 份归一化、**Submodule 命名连接 + Clock 边界 PortKind 传递**；**不可推断 PortKind 报 `ParamInvalid`**；**Enable/Async 边界导入未交付报 `ParamInvalid`** |
 | NFR-03 B1—B5 | 见 9.6 |
-| **FR-TEST-01 `check_doc.py`** | 阶段 0 交付后 CI 执行 A1—A8、A9a、A10；A6 台账由脚本从 git diff 生成 |
+| **FR-TEST-01 `check_doc.py`** | 阶段 0 交付后 CI 执行 A1—A8、A9a、A10；A6 台账由脚本从 git diff 生成；验收列只增不减检测 |
 
 **TB 清单**：V1—V5 各一份 Icarus testbench，生成 golden 波形。
 
@@ -996,8 +1012,8 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | R-03 | 四态 X / 位宽回传与 Icarus 不一致 | 结果争议 | 严格 IEEE 1364；4.6.4 文档化；golden 对照 | 否 |
 | R-04 | 降级后实例路径错位 | 回显错位 | FR-SIM-12 单测 + golden | 否 |
 | R-05 | 大规模图渲染卡顿 | 交互 | 阶段 0 视口裁剪；阶段 1 文本缓存 | 否 |
-| R-06 | 导出互逆失败 | FR-CG-06 | 4.6.10 映射表；逐 NodeKind 互逆测试；Resize 两 mode 统一；root 源节点导出名固定；命名连接；不可推断报错 | 否 |
-| R-07 | PortKind 回读推断漂移 | FR-CG-06 | 4.6.11 推断算法 + 导出器义务；fixture 覆盖 Clock 边界 | 否 |
+| R-06 | 导出互逆失败 | FR-CG-06 | 4.6.10 映射表；逐 NodeKind 互逆测试；Resize 两 mode 统一；root 源节点导出名固定；命名连接；不可推断报错；Enable/Async 导入未交付报错 | 否 |
+| R-07 | PortKind 回读推断漂移 | FR-CG-06 | 4.6.11 推断算法 + 导出器义务；fixture 覆盖 Clock 边界；root 边界恒 Data | 否 |
 
 ### 9.5 自检清单（每次修订必过；阶段 0 交付后由 `tools/check_doc.py` 强制执行）
 
@@ -1015,23 +1031,25 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 - [x] OQ 表全部关闭或标注非阻塞。**【人工】**
 - [x] 退役 ID 标注「已退役」，不在 §8 矩阵出现。**【人工】**
 - [待脚本] ID 不得静默改义：§4 任一行需求/验收列去除 Markdown 后与基线不同 ⇒ 该 ID 必须在 **A6 台账**出现。**【A6；`check_doc.py` 交付前不判】**
-- [待脚本] 附录编号与正文引用一致（B1—B5、OQ、R、DiagCode）。**【A7】**
+- [待脚本] 附录编号与正文引用一致（B1—B5、OQ、R、DiagCode）；每条已关闭 OQ 至少被正文引用一次。**【A7】**
 - [待脚本] 工期算术与阶段表一致。**【A1 附】**
-- [x] 验收列只增不减：缩减验收要素必须在 §0.5 表记录。**【人工】**
+- [x] 验收列只增不减：缩减验收要素必须在 §0.5 表记录。**【人工】**（本轮恢复全部 11 项）
 - [待脚本] §7.8 枚举定义完整（含 `Direction`）；`PrimitiveParams` 不含激励参数；`StimulusConfig` 覆盖 Clock/Reset/Enable/Input；代码块无 Markdown 标记泄漏。**【A8】**
-- [x] FR-CG-06 测试范围与阶段交付一致（26 kind = 25 图等价 + 1 Lut 功能等价；fixture 份数 35）。**【人工】**
+- [x] FR-CG-06 测试范围与阶段交付一致（26 kind = 25 图等价 + 1 Lut 功能等价；fixture 份数 34，Input/Output 共享）。**【人工】**
 - [x] `StimulusConfig` 键为 `InstancePath`，非 `NodeId`。**【人工】**
 - [x] Reset 默认非激活电平公式 `active_low ? 1 : 0` 与 4.6.6 有效电平公式 `active_low ? 0 : 1` 一致且互斥。**【人工】**
 - [x] `Signal` 无 `driver` 字段；`EventKind` 无 `Diagnostic` 变体。**【人工】**
 - [x] 主时钟唯一性由 FR-CG-15 校验；已删除实例键按 `(InstancePath, GraphId)` 匹配。**【人工】**
-- [x] A5a：§7.2 `name_index` 标注 `#[serde(skip)]`。**【A5a，机械，现在可执行】**
+- [x] A5a：§7.2 `name_index` 标注 `#[serde(skip)]`。**【A5a，机械】** 摘要：`§7.2 name_index 前一行 = #[serde(skip)]，1 处匹配`。
 - [ ] A5b：`verilite-core` 源码无 GUI 类型引用。**【待源码，阶段 0 后 CI；crate 不存在时 SKIP】**
 - [待脚本] A9a：无重复定义。**【机械，阶段 0 后 CI】**
 - [x] A9b：跨节字段级一致。**【人工】**
 - [待脚本] A10：各处「20 种」与 §7.9 清单长度一致；清单 = 31 − 9 − 2。**【机械】**
 - [待脚本] **A6 台账**：由脚本从 git diff 生成；人工只填「变更原因」。**【机械】**
-- [x] root 源节点导出名固定；边界模块端口名 = `Node.name` + 标识符合法性；保留名集三处校验；加载期与导入期同一套校验；Clock 边界实例级降效；Submodule 命名连接；PortKind 不可推断报错。**【人工】**
-- [x] **§9.5 硬规则**：机械项 `[x]` 必须附脚本输出；`check_doc.py` 交付前机械项一律 `[待脚本]`。**【人工】**
+- [x] **OQ-41 对偶规则**：root 边界恒 Data；非 Data 边界只在子图；保留名禁令覆盖 root 全部边界；入 FR-CG-12/15 与加载/导入不变量。**【人工】**
+- [x] **导出顺序统一 NodeId 升序**；顺序表含「非 Data 边界」槽位。**【人工】**
+- [x] **Enable/Async 边界导入未交付时导出报 `ParamInvalid`**。**【人工】**
+- [x] **§9.5 硬规则**：机械项 `[x]` 必须附脚本输出；`check_doc.py` 交付前机械项一律 `[待脚本]`。**【人工】**（A5a 已附摘要）
 
 ### 9.6 NFR-03 基准电路定义
 
@@ -1112,16 +1130,24 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | OQ-60 | §7.9 P0 核心 20 种唯一清单；A10 改为与清单对比 | 已关闭 |
 | OQ-61 | FR-VF-11 primary 归属按模块端口声明顺序 | 已关闭 |
 | OQ-62 | §4.5 标题改「项目、持久化与工具链」 | 已关闭 |
-| **OQ-63** | **A6 规则与引用一律用锚点「A6 台账」，不写节号** | 已关闭 |
-| **OQ-64** | **§0.7 台账由脚本生成**；人工只填「变更原因」 | 已关闭 |
-| **OQ-65** | **Submodule（Clock 边界）fixture 子图补 Dff + Data 边界 + Output 边界** | 已关闭 |
-| **OQ-66** | **Dff fixture = 4 形式 + 2 归一化用例 = 6 份** | 已关闭 |
-| **OQ-67** | **边界 Input/Output 模块端口名 = `Node.name`**；标识符合法性校验 | 已关闭 |
-| **OQ-68** | **`clk_<n>` 编号规则 + 导出端口声明顺序** | 已关闭 |
-| **OQ-69** | **root Data 边界保留名集 + 三处校验 + `ParamInvalid`** | 已关闭 |
-| **OQ-70** | **PortKind 推断算法 + output 传递 + 不可推断导出报错** | 已关闭 |
-| **OQ-71** | **§9.5 机械项打勾须附脚本输出**；A6 交付前 `[待脚本]` | 已关闭 |
-| **OQ-72** | **Submodule 一律命名连接** | 已关闭 |
+| OQ-63 | A6 规则与引用一律用锚点「A6 台账」，不写节号 | 已关闭 |
+| OQ-64 | §0.7 台账由脚本生成；人工只填「变更原因」 | 已关闭 |
+| OQ-65 | Submodule（Clock 边界）fixture 子图补 Dff + Data 边界 + Output 边界 | 已关闭 |
+| OQ-66 | Dff fixture = 4 形式 + 2 归一化用例 = 6 份 | 已关闭 |
+| OQ-67 | 边界 Input/Output 模块端口名 = `Node.name`；标识符合法性校验 | 已关闭 |
+| OQ-68 | `clk_<n>` 编号规则 + 导出端口声明顺序 | 已关闭 |
+| OQ-69 | root Data 边界保留名集 + 三处校验 + `ParamInvalid` | 已关闭 |
+| OQ-70 | PortKind 推断算法 + output 传递 + 不可推断导出报错 | 已关闭 |
+| OQ-71 | §9.5 机械项打勾须附脚本输出；A6 交付前 `[待脚本]` | 已关闭 |
+| OQ-72 | Submodule 一律命名连接 | 已关闭 |
+| **OQ-73** | **恢复 v0.5.8 删除的 5 个验收要素 + 6 项下沉到 §4** | 已关闭 |
+| **OQ-74** | **OQ-41 对偶：root 边界恒 Data；保留名禁令扩到 root 全部边界** | 已关闭 |
+| **OQ-75** | **导出顺序统一为 NodeId 升序；顺序表补「非 Data 边界」槽位** | 已关闭 |
+| **OQ-76** | **Enable/Async 边界导入未交付时导出报 `ParamInvalid`** | 已关闭 |
+| **OQ-77** | **§0.7 注脚改「应」；贴 diff 原文；补 15 行；删 3 行「不变」** | 已关闭 |
+| **OQ-78** | **A5a 附输出摘要** | 已关闭 |
+| **OQ-79** | **§0.5 补 FR-CG-11 删除 `next_id` 的记录** | 已关闭 |
+| **OQ-80** | **恢复 §4.6.10/4.6.11/7.7 与改动 FR 行的 OQ 交叉引用；A7 加反向断言** | 已关闭 |
 | OQ-02 | 波形库：`egui_plot` 阶梯线（阶段 1a 开工前确认实现细节，不阻塞） | 待定（非阻塞） |
 | OQ-04 | 行为级 Verilog 范围：阶段 3 再评估 | 待定（非阻塞） |
 
@@ -1147,4 +1173,4 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 
 ---
 
-**一句话总结**：Verilite v0.5.8 把 A6 引用从节号改为锚点「A6 台账」、台账改由脚本生成；修复 Submodule Clock fixture（补 Dff + Data 边界 + Output 边界）与 Dff fixture（4 形式 + 2 归一化 = 6 份）；把边界模块端口名落到 `Node.name` + 标识符合法性；定义 `clk_<n>` 编号与导出端口声明顺序；立 root Data 边界保留名集 + 三处校验 + `ParamInvalid`；补 PortKind 推断算法（Reset/Enable 区分、output 传递、不可推断导出报错）；Submodule 一律命名连接；9.3.1 拆 kind 数（26）与 fixture 份数（35）两式；§9.5 加「机械项打勾须附脚本输出」硬规则，A6 交付前标 `[待脚本]`。**OQ 全部拍板；文档机械校验待 FR-TEST-01 交付后出具；源码侧校验（A5b）待阶段 0 后执行；14.5—19.5 周可交付阶段 0—3。**
+**一句话总结**：Verilite v0.5.9 恢复 v0.5.8 删除的 5 个验收要素与 6 项下沉到 §4；§0.7 台账注脚改「应」、贴 diff 原文、补 15 行、删 3 行「不变」；立 OQ-41 对偶（root 边界恒 Data，保留名禁令覆盖 root 全部边界，入 FR-CG-12/15 与加载/导入不变量）；导出顺序统一 NodeId 升序并补「非 Data 边界」槽位；Enable/Async 边界导入未交付时导出报 `ParamInvalid`；A5a 附输出摘要；恢复 §4.6.10/4.6.11/7.7 与改动 FR 行的 OQ 交叉引用；A7 加反向断言；§0.5 补 FR-CG-11 `next_id` 记录；9.3.1 注明 Input/Output 共享 fixture。**OQ 全部拍板；文档机械校验待 FR-TEST-01 交付后出具；源码侧校验（A5b）待阶段 0 后执行；14.5—19.5 周可交付阶段 0—3。**
