@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.4（与需求文档 v0.5.12 配套）
+**版本**：v0.5（与需求文档 v0.5.12 配套）
 **绑定需求版本**：v0.5.12
 **状态**：架构基线。对应阶段 0—3 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.12；`docs/CHANGELOG.md`。
@@ -160,7 +160,7 @@ tools/check_doc.py ──▶ 仅 Python 标准库
 |---|---|
 | `CircuitGraph` 是唯一真相 | 所有修改走 `GraphEditor`；`FlatNetlist` 是派生 |
 | 导出/降级互逆 | `verilite-emit` 与 `verilite-core::lower` 共享端口名规则（§7.4） |
-| 校验入口唯一 | `verilite-core::validate::check(&Project)`，被编辑、加载、导入共同调用 |
+| 校验入口唯一 | `verilite-core::validate`，被编辑、加载、导入共同调用 |
 | 激励与结构分离 | `StimulusConfig` 在 Project 级；`lower` 时按 `InstancePath` 填入 |
 | 主时钟唯一 | `GraphEditor` 运行时校验 + `validate` 复检 |
 | root 边界恒 Data | `GraphEditor` 拒绝非 Data；`validate` 复检 |
@@ -480,11 +480,11 @@ sequenceDiagram
     M->>M: 子模块端口按用法推断 PortKind
     M->>M: DFF 归一化；Resize 插入
     M-->>FE: Project
-    FE->>V: check(&Project)
-    V-->>FE: Ok / Vec<Diagnostic>
-    alt Ok
-        FE-->>App: Project
-    else 失败
+    FE->>V: check_all(&Project)
+    V-->>FE: Vec<Diagnostic>
+    alt 无 Error
+        FE-->>App: Project；诊断整体汇入 Sink
+    else 含 Error
         FE-->>App: ImportError::Validate(diagnostics)
     end
 ```
@@ -507,12 +507,12 @@ sequenceDiagram
     App->>E: 调用对应方法
     E->>E: 构造 Change（轻量）
     E->>V: check_incremental(&Project, &change)
-    alt 通过
+    alt 无 Error
         V-->>E: Ok
         E->>E: 构造 Command 并 apply + push（清 redo 栈）
         E->>E: *revision += 1
         E-->>App: Ok
-    else 失败
+    else 含 Error
         V-->>E: Err(Diagnostic)
         E-->>App: Err(EditError::Diagnostic)
     end
@@ -589,16 +589,17 @@ sequenceDiagram
         P-->>App: Err(LoadError::VersionMismatch)
     else 版本匹配
         P->>P: 一次性重建 name_index
-        P->>V: check(&Project)
-        alt 通过
-            P-->>App: Ok(Project)
-        else 失败
+        P->>V: check_all(&Project)
+        V-->>P: Vec<Diagnostic>
+        alt 无 Error
+            P-->>App: Ok(Project)；诊断整体汇入 Sink
+        else 含 Error
             P-->>App: Err(LoadError::InvalidProject(diagnostics))
         end
     end
 ```
 
-**关键决策**：加载后执行与编辑 API 同一套校验（OQ-58）；`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch`；`name_index` 加载后一次性重建。
+**关键决策**：加载后执行与编辑 API 同一套校验（OQ-58）；`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch`；`name_index` 加载后一次性重建；**仅当诊断含 `Severity::Error` 时拒绝加载**。
 
 ### 5.7 rebuild 路径
 
@@ -646,7 +647,7 @@ sequenceDiagram
 
 | crate | 公共模块 | 主要类型/函数 |
 |---|---|---|
-| `verilite-core` | `logic`、`graph`、`project`、`editor`、`validate`、`netlist`、`stimulus`、`layout`、`diag`、`naming`、`error` | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`GraphEditor`、`validate::check`、`FlatNetlist`、`lower_to_flat`、`clock_boundary_warnings`、`InstancePath`、`LayoutData`、`Diagnostic`、`naming`、`EditError`、`LoadError`、`LowerError` |
+| `verilite-core` | `logic`、`graph`、`project`、`editor`、`validate`、`netlist`、`stimulus`、`layout`、`diag`、`naming`、`error` | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`GraphEditor`、`validate::check`、`validate::check_all`、`validate::check_incremental`、`FlatNetlist`、`lower_to_flat`、`clock_boundary_warnings`、`InstancePath`、`LayoutData`、`Diagnostic`、`naming`、`EditError`、`LoadError`、`LowerError` |
 | `verilite-sim` | `sim`、`eval`、`schedule`、`history`、`error` | `Simulator`、`SimConfig`、`StepOutcome`、`StepError`、`SimInitError`、`RebuildError`、`WaveSlice`、`TimeCursor` |
 | `verilite-frontend` | `parse`、`elaborate`、`infer` | `import`、`ImportError`（`Ast`/`InferredPort` 阶段 2 定义） |
 | `verilite-emit` | `emit`、`naming` | `emit`、`EmitError` |
@@ -695,7 +696,7 @@ impl<'a> GraphEditor<'a> {
 - 每个方法先构造 `Change`（轻量），调用 `validate::check_incremental(&Project, &Change)`；通过后构造 `Command`、`apply`、`push`、`*revision += 1`；失败返回 `EditError::Diagnostic`。
 - **`undo`/`redo` 同样 `*revision += 1`**（否则撤销后 pending 不更新）。
 - `rename_node` 触发 `StimulusConfig` 键迁移（FR-CG-16）；Submodule 改名是前缀递归迁移。
-- `remove_node` 触发级联删除；对 Submodule 实例不删子图（OQ-15）。
+- `remove_node` 触发级联删除；对 Submodule 实例不删子图（OQ-15）；同时将该实例的 `InstancePath` 加入 `removed_instance_keys`（见 §7.1 `RemoveNode.added_removed_key`）。
 - `set_params` 对 `Dff` 执行归一化与位宽校验；不合法报 `DffParamsInvalid`。对 `Lut` 检查真值表是否含 X；含 X 报 `LutXTableUnsupported`。
 - `add_node` 对 `Clock/Reset/Enable` 在子图报 `SourceNodeNotRoot`；root 第二个 primary 报 `PrimaryClockConflict`；root 边界非 Data 或保留名报 `ParamInvalid`。
 - **无 `commit` 方法**：pending 由 `EditorHandle` 通过 `revision` 与 `applied_revision` 比较推导。
@@ -704,8 +705,15 @@ impl<'a> GraphEditor<'a> {
 
 ```rust
 pub mod validate {
+    // 全部诊断，不判定成败
+    pub fn check_all(project: &Project) -> Vec<Diagnostic>;
+
+    // 当且仅当存在 Severity::Error 时返回 Err；Err 的 Vec 携带本次全部诊断（含 Warning/Info）
     pub fn check(project: &Project) -> Result<(), Vec<Diagnostic>>;
+
+    // 仅 Severity::Error 构成 Err；Warning/Info 不构成失败
     pub fn check_incremental(project: &Project, change: &Change) -> Result<(), Diagnostic>;
+
     pub fn check_root_boundary(project: &Project, graph: GraphId, node: &Node) -> Result<(), Diagnostic>;
     pub fn check_submodule_port(project: &Project, parent: GraphId, node: &Node) -> Result<(), Diagnostic>;
 }
@@ -722,13 +730,20 @@ pub mod validate {
 | LUT 真值表含 X | `LutXTableUnsupported` | Error | 拒绝 |
 | DFF 参数归一化（init/reset_value/edge/enable） | `DffParamsInvalid` | Error | 拒绝 |
 | DFF init/reset_value 位宽 ≠ 数据位宽 | `DffParamsInvalid` | Error | 拒绝 |
-| DFF enable=true 但无 Enable 源驱动 | `ParamInvalid` | Error | 拒绝 |
+| DFF `enable=true` 但无 Enable 源驱动（阶段 1a） | `ParamInvalid` | Error | 拒绝 |
 | 连线位宽不匹配 | `WidthMismatch` | Error | 拒绝 |
 | `InstancePath` 含禁用字符或键冲突 | `ParamInvalid` | Error | 拒绝 |
 | `next_*_id` 单调递增 | `Other` | Error | 拒绝 |
 | `name` 图内唯一、`CircuitGraph.name` Project 内唯一 | `Other` | Error | 拒绝 |
 | 多驱动（编辑期，P1/阶段 2） | `MultiDriver` | Warning | 不阻止连接；GUI 高亮 |
 | `InstancePath` 与 `StimulusConfig` 一致性 | `StimulusKeyOrphaned` | Info | 不拒绝；加载时提示 |
+
+**语义**：
+
+- `check_all` 返回全部诊断（含 Warning/Info），**不判定成败**；加载与导入路径调它，把结果整体汇入 `DiagnosticSink`。
+- `check` = `check_all` 的 Error 过滤包装：**当且仅当存在 `Severity::Error` 时返回 `Err`**，`Err` 的 `Vec` 携带本次全部诊断（含 Warning/Info）；只有 Warning/Info 时返回 `Ok(())`。
+- `check_incremental` 同理：仅 `Severity::Error` 构成 `Err`；Warning/Info 不构成失败，由调用方另行收集（编辑路径经 `EditError::Diagnostic` 只回传 Error）。
+- 表中「处置」列的「拒绝」= 产生 Error；「不阻止连接」「不拒绝」= 只产生 Warning/Info，**不得进入 `Err` 判定**。
 
 #### 6.2.3 降级（`lower_to_flat` + `clock_boundary_warnings`）
 
@@ -955,7 +970,7 @@ impl EditorHandle {
 | `EditError` | `HistoryEmpty` | undo/redo 边界 | `Other` | Info |
 | `LoadError` | `Json` | JSON 解析失败 | `ParseError` | Error |
 | `LoadError` | `VersionMismatch` | 版本不匹配 | `VersionMismatch` | Error |
-| `LoadError` | `InvalidProject` | 加载校验失败 | 携带原 `DiagCode` | Error |
+| `LoadError` | `InvalidProject` | 加载校验失败（含 Error） | 携带原 `DiagCode` | Error |
 | `LowerError` | `UnknownGraph` | 引用不存在图 | `Other` | Error |
 | `LowerError` | `CycleDetected` | 层次成环 | `Other` | Error |
 | `LowerError` | `InvalidGraph` | 降级校验失败 | 携带原 `DiagCode` | Error |
@@ -1043,10 +1058,10 @@ impl DiagnosticSink {
 
 **Command 变体**：`AddNode`、`RemoveNode`、`RenameNode`、`SetParams`、`MoveNode`、`Connect`、`Disconnect`、`CreateSubgraph`、`DeleteSubgraph`、`InstantiateSubmodule`、`SetStimulus`。
 
-两个载重变体的字段形态：
+两个载重变体的字段形态（散文，不是可直接编译的 Rust）：
 
-```rust
-RemoveNode { graph, id, node_snapshot, removed_wires, removed_ports, removed_layout, removed_stimulus_keys }
+```text
+RemoveNode { graph, id, node_snapshot, removed_wires, removed_ports, removed_layout, removed_stimulus_keys, added_removed_key: Option<RemovedInstanceKey> }
 DeleteSubgraph { graph, graph_snapshot, removed_instance_keys }
 ```
 
@@ -1060,6 +1075,7 @@ DeleteSubgraph { graph, graph_snapshot, removed_instance_keys }
 - 被删除对象（节点、连线、端口、LayoutData、StimulusConfig 键、`removed_instance_keys` 条目）保存完整快照。
 - `RenameNode` 的 undo 反向迁移名称。
 - `DeleteSubgraph` 的 undo 恢复被级联清理的 `removed_instance_keys`（FR-CG-13）。
+- **`RemoveNode` 删除 Submodule 实例时新增的 `removed_instance_keys` 条目必须记录在 `added_removed_key`，undo 时移除（§7.8）；删除非 Submodule 节点时为 `None`。**
 
 **校验顺序**：构造 `Change` → `check_incremental(&Project, &Change)` → 通过则构造 `Command`、`apply`、`push`（清 redo 栈）、`*revision += 1`。
 
@@ -1224,7 +1240,7 @@ fn fill_stimulus(project, flat):
 
 **解析器选型**：D-02（阶段 2 开工前 spike 决定）。
 
-**映射流程**：`parse(source) → Ast`；`elaborate(Ast) → Project`（单模块即 root；端口识别；子模块推断；DFF 归一化；Resize 插入）；`validate(&Project)`。
+**映射流程**：`parse(source) → Ast`；`elaborate(Ast) → Project`（单模块即 root；端口识别；子模块推断；DFF 归一化；Resize 插入）；`validate`。
 
 **关键决策**：单模块 `.v` 即 root；**root 端口名识别集见需求 FR-VF-11**；root 尚无 primary 时按声明顺序置第一个 Clock 为 primary；子模块端口按用法推断（**算法见需求 §4.6.11**），不可唯一推断报 `ParamInvalid`；DFF 归一化 `reset_value == init ⇒ None`；Resize 插入按位宽判 mode。
 
@@ -1251,13 +1267,18 @@ fn fill_stimulus(project, flat):
 ```mermaid
 flowchart LR
     Edit["编辑 API"] --> V["validate::check_incremental / check"]
-    Load["Project::from_json"] --> V
-    Import["frontend::import"] --> V
+    Load["Project::from_json"] --> V["validate::check_all"]
+    Import["frontend::import"] --> V["validate::check_all"]
     V --> OK["Ok"]
-    V --> Err["Vec<Diagnostic>"]
+    V --> Err["含 Error ⇒ Err；否则 Ok + 诊断汇入 Sink"]
 ```
 
-**约束**：三个入口调用同一 `validate` 函数族；`check_incremental` 用于编辑 API 单次变更快速路径；加载与导入用 `check` 全量；加载后立即 `check`，失败拒绝加载；导入后立即 `check`，失败拒绝导入。
+**约束**：
+
+- 三个入口调用同一 `validate` 函数族。
+- 编辑 API 用 `check_incremental`（单次变更快速路径）；加载与导入用 `check_all`。
+- 加载后立即 `check_all`，诊断全部汇入 `DiagnosticSink`；**仅当含 `Severity::Error` 时拒绝加载**（`LoadError::InvalidProject`）。导入同理（`ImportError::Validate`）。
+- `check` 是 `check_all` 的 Error 过滤包装，供不依赖诊断汇入的调用点使用。
 
 ---
 
@@ -1315,6 +1336,8 @@ flowchart LR
 | `Other` | 兜底 | Error/Info |
 
 **`WidthMismatch` 生产者只保留 `core::validate`**：`EmitError` 无位宽变体；导出位宽问题归 `ParamInvalid`。
+
+**一致性约束（check_doc.py 可校验）**：§9.2 每个 `DiagCode` 的严重级，必须与 §6.2.2「处置」列、§7.9 的拒绝条件三处一致。
 
 ### 9.3 诊断生命周期
 
@@ -1452,7 +1475,7 @@ flowchart LR
 |---|---|
 | `core::logic` | 四态真值表、`LogicVec` 运算 |
 | `core::editor` | 增删改、级联删除、改名迁移、撤销/重做、`revision` 自增（含 undo/redo） |
-| `core::validate` | §6.2.2 全部校验项 |
+| `core::validate` | §6.2.2 全部校验项；`check_all` 不判定成败；`check` 仅 Error 失败；`StimulusKeyOrphaned` Info 不拒绝 |
 | `core::lower` | 两层嵌套、Clock 边界、多驱动、`removed_instance_keys`、`clock_boundary_warnings` |
 | `core::project` | 序列化/反序列化、确定性（同输入两次保存字节一致）、版本拒绝 |
 | `sim::eval` | 每原语求值、多驱动 X + Warning |
@@ -1495,7 +1518,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 
 | 交付 | 内容 |
 |---|---|
-| core 骨架 | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`StimulusConfig`、`LayoutData`、`GraphEditor`（`revision: &mut u64`）、`validate`、`Project::to_json/from_json`（§10.1.1 确定性序列化）、`CommandHistory`、`Change`、`EntityRef` |
+| core 骨架 | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`StimulusConfig`、`LayoutData`、`GraphEditor`（`revision: &mut u64`）、`validate`（`check_all`/`check`/`check_incremental`）、`Project::to_json/from_json`（§10.1.1 确定性序列化）、`CommandHistory`、`Change`、`EntityRef` |
 | GUI 骨架 | 积木画布（egui-snarl）、平移缩放、节点渲染、调色板、连线、撤销/重做、保存/加载 |
 | 子图 | 新建/删除子图、子图实例化、子图管理面板 |
 | 激励 | `StimulusConfig` 面板（按实例路径分组） |
@@ -1658,7 +1681,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.4 |
+| 本文档版本 | v0.5 |
 | **绑定需求版本**（头部独立行） | v0.5.12 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -1668,11 +1691,11 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 ### 16.3 OQ → 设计落点
 
-> 本表只列影响数据模型与接口的 OQ；选型类 OQ 见 §2.2。全文引用的 OQ 必须在表中有落点。
+> 本表穷尽全文引用的 OQ（当前 23 个）。选型类 OQ 的选型依据另见 §2.1 / §2.2。
 
 | OQ | 设计落点 |
 |---|---|
-| OQ-01 | §2.2、§10.1 |
+| OQ-01 | §2.1、§10.1 |
 | OQ-02 | §2.2、§7.7 波形视图 |
 | OQ-05 | §2.2、§7.7 |
 | OQ-15 | §6.2.1 `remove_node` |
@@ -1698,4 +1721,4 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.4 在 v0.3 基础上补齐 LUT 编辑期诊断（`LutXTableUnsupported` 在 `core::editor::set_params` 与 `core::validate` 有生产者）与 root 端口名识别指针（指需求 FR-VF-11 而非 §4.6.11）；修正 FR 追溯表行数（删退役 FR-VF-04 行，71 条现役 = 65 已落地 + 6 未落地）、断言现役集（统一为 A1—A8、A9a、A10、A4c，不用区间记法）、Async-Reset 回读的错误方向（由 `ImportError::Validate` 携带 `ParamInvalid`，不产生 `EmitError`）、OQ 落点（OQ-70 补 §6.5/§7.4，OQ-72 改 §3.4/§7.4）；钉死 `CommandHistory` 语义（push 清 redo 栈、超深丢 undo 队首、undo/redo 空栈返回 `HistoryEmpty`）与 `EditorHandle` 初值（`revision = applied_revision = 0`，`applied_snapshot = project.clone()`）；登记 `run_reset_sequence` 的设计侧扩展并标注需求侧缺口；新增 §16.3 OQ 追溯表并补全 6 行；`discard` 签名去 `-> ()`；`Change`/`Command` 关系补约束。阶段 0—3 合计 14.5—19.5 周。
+**一句话总结**：设计文档 v0.5 在 v0.4 基础上修复三项 S1（`validate` 补 `check_all` 并明确「仅 `Severity::Error` 构成失败」语义，加载/导入路径改用 `check_all`，避免含孤键的合法项目被拒绝）、两项 S2（§16.3 表头注改为单一表述；`RemoveNode` 补 `added_removed_key` 记录新增的 `removed_instance_keys` 条目，undo 时移除）、五项 S3（OQ-01 落点改 §2.1；Command 变体块改 `text` 围栏；DFF enable=true 行补「阶段 1a」标注；总结中 `§4.6.11` 补「需求」前缀；§16.3 补全 6 行并修正 OQ-70/72 落点）；新增 §6.2.2「语义」段、§9.2「一致性约束」（§9.2 严重级 / §6.2.2 处置 / §7.9 拒绝条件三处一致，可机械校验）；阶段 0—3 合计 14.5—19.5 周。
