@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.3（与需求文档 v0.5.12 配套）
+**版本**：v0.4（与需求文档 v0.5.12 配套）
 **绑定需求版本**：v0.5.12
 **状态**：架构基线。对应阶段 0—3 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.12；`docs/CHANGELOG.md`。
@@ -29,7 +29,7 @@
 
 - **裸 `§x.y`** 指本文档；**`需求 §x.y`** 指 `001_requirement.md`。
 - 引用需求条款、FR/NFR/OQ 编号时必须写「需求」前缀。
-- **断言编号（A1—A13）只在需求文档 §9.5 与 CHANGELOG 附录定义**；本文档引用时写「需求的 Ax」，不引入新编号，也不把评审清单的条目号当断言号。
+- **断言编号只在需求 §9.5 与 CHANGELOG 附录定义**（现役强制集逐字见需求 FR-TEST-01）；本文档引用时写「需求的 Ax」，不引入新编号，不使用 `A1—An` 区间记法，也不把评审清单的条目号当断言号。
 - 本文档不重定义需求侧「唯一定义处」的类型与枚举；设计侧仅补充「使用形态与差异说明」。
 
 ### 1.4 与需求文档的关系
@@ -299,6 +299,7 @@ pub struct RemovedInstanceKey {
 - 键为 `InstancePath`，按实例独立（OQ-29）。
 - 分隔符 `/`；节点名不得含 `/`、`[`、`]`，由 `validate` 拒绝（`ParamInvalid`）。
 - **`RemovedInstanceKey` 无时间戳**；加载时对无匹配实例条目立即诊断 `StimulusKeyOrphaned`（OQ-50）。
+- **同一子图被父图多次实例化时，各 `InstancePath` 独立激励**（SC-10，需求 §4.6.9）。
 - 序列化形态见 §10.1.1。
 
 ### 4.6 FlatNetlist
@@ -488,7 +489,7 @@ sequenceDiagram
     end
 ```
 
-**关键决策**：导入必须经过 `validate`，未通过不改动当前 `Project`（FR-VF-01）；单模块 `.v` 即 root；root 尚无 primary 时按声明顺序置第一个 Clock 为 primary（OQ-52、OQ-61）；子模块端口按用法推断，不可唯一推断时报 `ParamInvalid`（FR-VF-11、需求 §4.6.11）。
+**关键决策**：导入必须经过 `validate`，未通过不改动当前 `Project`（FR-VF-01）；单模块 `.v` 即 root；root 尚无 primary 时按声明顺序置第一个 Clock 为 primary（OQ-52、OQ-61）；**root 端口名识别集见需求 FR-VF-11**；子模块端口按用法推断，不可唯一推断时报 `ParamInvalid`（需求 §4.6.11）。
 
 ### 5.3 拼接编辑路径
 
@@ -508,7 +509,7 @@ sequenceDiagram
     E->>V: check_incremental(&Project, &change)
     alt 通过
         V-->>E: Ok
-        E->>E: 构造 Command 并 apply + push
+        E->>E: 构造 Command 并 apply + push（清 redo 栈）
         E->>E: *revision += 1
         E-->>App: Ok
     else 失败
@@ -650,7 +651,7 @@ sequenceDiagram
 | `verilite-frontend` | `parse`、`elaborate`、`infer` | `import`、`ImportError`（`Ast`/`InferredPort` 阶段 2 定义） |
 | `verilite-emit` | `emit`、`naming` | `emit`、`EmitError` |
 | `verilite-app` | `app`、`ui`、`bridge`、`error` | `VeriliteApp`、`SimHandle`、`EditorHandle`、`ApplyError` |
-| `tools/check_doc.py` | — | CLI（A1—A10 现役；A11/A12 待需求定义后启用） |
+| `tools/check_doc.py` | — | CLI（A1—A8、A9a、A10、A4c 现役；A11/A12/A13 待需求定义后启用） |
 
 ### 6.2 `verilite-core`
 
@@ -695,7 +696,7 @@ impl<'a> GraphEditor<'a> {
 - **`undo`/`redo` 同样 `*revision += 1`**（否则撤销后 pending 不更新）。
 - `rename_node` 触发 `StimulusConfig` 键迁移（FR-CG-16）；Submodule 改名是前缀递归迁移。
 - `remove_node` 触发级联删除；对 Submodule 实例不删子图（OQ-15）。
-- `set_params` 对 `Dff` 执行归一化与位宽校验；不合法报 `DffParamsInvalid`。
+- `set_params` 对 `Dff` 执行归一化与位宽校验；不合法报 `DffParamsInvalid`。对 `Lut` 检查真值表是否含 X；含 X 报 `LutXTableUnsupported`。
 - `add_node` 对 `Clock/Reset/Enable` 在子图报 `SourceNodeNotRoot`；root 第二个 primary 报 `PrimaryClockConflict`；root 边界非 Data 或保留名报 `ParamInvalid`。
 - **无 `commit` 方法**：pending 由 `EditorHandle` 通过 `revision` 与 `applied_revision` 比较推导。
 
@@ -718,8 +719,10 @@ pub mod validate {
 | root 边界名不得使用保留名集 | `ParamInvalid` | Error | 拒绝 |
 | Submodule 端口 PortKind 与子图边界一致（算法见需求 §4.6.11） | `ParamInvalid` | Error | 拒绝 |
 | 子图被引用时删除 | `SubgraphReferenced` | Error | 拒绝；诊断含引用位置 |
+| LUT 真值表含 X | `LutXTableUnsupported` | Error | 拒绝 |
 | DFF 参数归一化（init/reset_value/edge/enable） | `DffParamsInvalid` | Error | 拒绝 |
 | DFF init/reset_value 位宽 ≠ 数据位宽 | `DffParamsInvalid` | Error | 拒绝 |
+| DFF enable=true 但无 Enable 源驱动 | `ParamInvalid` | Error | 拒绝 |
 | 连线位宽不匹配 | `WidthMismatch` | Error | 拒绝 |
 | `InstancePath` 含禁用字符或键冲突 | `ParamInvalid` | Error | 拒绝 |
 | `next_*_id` 单调递增 | `Other` | Error | 拒绝 |
@@ -790,6 +793,15 @@ impl CommandHistory {
 }
 ```
 
+**语义**：
+
+- `push`：入 undo 队尾，**并清空 redo 栈**（新编辑使旧 redo 分支失效）；超 `max_depth` 时丢弃 **undo 队首**（最旧），不拒绝 push。
+- `undo`：弹 undo 队尾 → `cmd.undo(project)` → 压入 redo 队尾；空栈返回 `Err(EditError::HistoryEmpty)`。
+- `redo`：弹 redo 队尾 → `cmd.apply(project)` → 压回 undo 队尾；空栈返回 `Err(EditError::HistoryEmpty)`。
+- `len()`：返回 **undo 栈深度**（不含 redo）；`can_undo`/`can_redo` 即对应栈非空。
+- `clear()`：两栈皆清；由 `EditorHandle::discard` 调用。
+- `revision` 自增不在本类型内：由 `GraphEditor::undo/redo` 执行（§6.2.1）。
+
 ### 6.3 `verilite-sim`
 
 ```rust
@@ -844,6 +856,7 @@ pub struct WaveSlice<'a> {
 - `rebuild`：按 `InstancePath` 匹配旧状态；**匹配上的 DFF 保留状态；匹配不上初始化为 X；运算/LUT/Const 保持参数；Input 保留待生效值；Clock/Reset/Enable 从 `FlatNetlist.stimulus` 恢复**（需求 §4.6.2）。
 - `run_reset_sequence`：按需求 §4.6.6 五步执行；返回 `Result<StepOutcome, StepError>`，步骤 3/5 的推进**走带 delta_limit 计数的内部推进**，超限立即 `Err(DeltaLimitExceeded)` 并保留状态。
 - **`run_cycles` 不在内核接口**：由 app `SimHandle` 组合 `step_cycle`/`step_delta` 实现（FR-SIM-05）。
+- **`run_reset_sequence` 是设计侧对 FR-SIM-05 接口枚举的扩展**：复位序列第 1 步 `write_init` 是内核私有操作，公共 `step_*` 无法组合，故必须留在内核（与 `run_cycles` 相反）。需求 FR-SIM-05 描述列尚未列入该方法，**待需求侧登记**；在此之前以本节 + 需求 §4.6.6 五步为实现依据。
 
 ### 6.4 `verilite-frontend`
 
@@ -873,7 +886,7 @@ pub enum EmitError {
 }
 ```
 
-**Async-Reset Dff 边界**：导出可读、回读报错（`ParamInvalid`）；**不计入 FR-CG-06 互逆范围**（OQ-83）。该规则与 §7.4 一致。
+**Async-Reset Dff 边界**：导出可读、回读报错（由 frontend 产生 `ImportError::Validate` 携带 `ParamInvalid`，**不产生 `EmitError`**）；**不计入 FR-CG-06 互逆范围**（OQ-83）。该规则与 §7.4 一致。
 
 ### 6.6 `verilite-app` 与内核交互契约
 
@@ -909,14 +922,14 @@ pub struct EditorHandle {
 }
 
 impl EditorHandle {
-    pub fn new(project: Project) -> Self;
+    pub fn new(project: Project) -> Self;   // revision = applied_revision = 0；applied_snapshot = project.clone()；history = CommandHistory::new(100)
     pub fn editor(&mut self) -> GraphEditor<'_>;
     pub fn project(&self) -> &Project;
     pub fn is_pending(&self) -> bool;            // revision != applied_revision
     pub fn revision(&self) -> u64;
     pub fn applied_revision(&self) -> u64;
     pub fn apply(&mut self) -> Result<FlatNetlist, ApplyError>;   // 成功时更新 snapshot 与 applied_revision
-    pub fn discard(&mut self) -> ();             // 恢复 applied_snapshot + 清 history + revision = applied_revision
+    pub fn discard(&mut self);             // 恢复 applied_snapshot + 清 history + revision = applied_revision
 }
 ```
 
@@ -926,6 +939,7 @@ impl EditorHandle {
 - **`run_cycles` 只在 `SimHandle`**（app 层组合语义）；分片续跑逻辑在 §7.7。
 - **`pending` 唯一归属 `EditorHandle`**：`revision != applied_revision`。
 - **`discard` 语义**：恢复 `applied_snapshot` + 清空 history + `revision = applied_revision`；内存代价是每 apply 一份 `Project` 克隆，计入 B5。
+- **启动即非 pending**：`new` 后 `is_pending() == false`；`applied_snapshot` 初值必须是传入 `project` 的克隆，否则首次 `discard()` 会清空已加载项目。
 - `EditorHandle` 不转发 `StepError`；`StepError` 由 app 转 `Diagnostic` 并暂停仿真。
 
 ### 6.7 错误类型与 `DiagCode` 映射
@@ -955,9 +969,9 @@ impl EditorHandle {
 | `ImportError` | `Io` | 文件读取失败 | `Other` | Error |
 | `ImportError` | `Parse` | 解析失败 | `ParseError` / `UnsupportedSyntax` | Error |
 | `ImportError` | `Elaborate` | 展开失败 | `Other` | Error |
-| `ImportError` | `Validate` | 导入校验失败 | 携带原 `DiagCode` | Error |
+| `ImportError` | `Validate` | 导入校验失败 / Async-Reset Dff 回读 | 携带原 `DiagCode`（Async-Reset 回读为 `ParamInvalid`） | Error |
 | `EmitError` | `UnknownGraph` | 引用不存在图 | `Other` | Error |
-| `EmitError` | `ParamInvalid` | PortKind 不可推断 / Async-Reset 回读 | `ParamInvalid` | Error |
+| `EmitError` | `ParamInvalid` | PortKind 不可推断 | `ParamInvalid` | Error |
 | `EmitError` | `EnableBoundaryUnsupported` | Enable 边界导入未交付 | `ParamInvalid` | Error |
 | `EmitError` | `LutXTableUnsupported` | Lut 表含 X | `LutXTableUnsupported` | Error |
 
@@ -1014,7 +1028,12 @@ impl DiagnosticSink {
 }
 ```
 
-**约束**：`Primitive` 用于原语求值，新增原语不改调度循环（NFR-07）；`Evaluator` 由 sim 实现，core 不依赖 sim；`Command::undo` 必须保证严格等价。
+**约束**：
+
+- `Primitive` 用于原语求值，新增原语不改调度循环（NFR-07）。
+- `Evaluator` 由 sim 实现，core 不依赖 sim。
+- `Command::undo` 必须保证严格等价。
+- **`Change` 是 `Command` 去掉 undo 快照的轻量描述，只用于 `check_incremental`；`Command` 才携带快照。**
 
 ---
 
@@ -1024,11 +1043,25 @@ impl DiagnosticSink {
 
 **Command 变体**：`AddNode`、`RemoveNode`、`RenameNode`、`SetParams`、`MoveNode`、`Connect`、`Disconnect`、`CreateSubgraph`、`DeleteSubgraph`、`InstantiateSubmodule`、`SetStimulus`。
 
+两个载重变体的字段形态：
+
+```rust
+RemoveNode { graph, id, node_snapshot, removed_wires, removed_ports, removed_layout, removed_stimulus_keys }
+DeleteSubgraph { graph, graph_snapshot, removed_instance_keys }
+```
+
+其余变体保持散文，实现时按需补字段。
+
 **历史**：`CommandHistory { undo, redo, max_depth: 100 }`（§6.2.6）。
 
-**严格等价保证**：undo 时按原 ID 插回；被删除对象（节点、连线、端口、LayoutData、StimulusConfig 键）保存完整快照；`RenameNode` 的 undo 反向迁移名称。
+**严格等价保证**：
 
-**校验顺序**：构造 `Change` → `check_incremental(&Project, &Change)` → 通过则构造 `Command`、`apply`、`push`、`*revision += 1`。
+- undo 时按原 ID 插回。
+- 被删除对象（节点、连线、端口、LayoutData、StimulusConfig 键、`removed_instance_keys` 条目）保存完整快照。
+- `RenameNode` 的 undo 反向迁移名称。
+- `DeleteSubgraph` 的 undo 恢复被级联清理的 `removed_instance_keys`（FR-CG-13）。
+
+**校验顺序**：构造 `Change` → `check_incremental(&Project, &Change)` → 通过则构造 `Command`、`apply`、`push`（清 redo 栈）、`*revision += 1`。
 
 ### 7.2 事件驱动仿真内核
 
@@ -1166,11 +1199,13 @@ fn fill_stimulus(project, flat):
 
 **导出顺序**（OQ-75）：① 源节点（仅 root）按规则二；② 非 Data 边界（仅子图）按 PortKind（Clock→Reset→Enable）再 NodeId 升序；③ Data 边界按 NodeId 升序。
 
+**Submodule 实例化形式**（OQ-72）：一律 `.port(wire)` 命名连接，不用位置连接；端口名按规则三。
+
 **不可推断 PortKind 的处理**：导出前检查子图边界 PortKind 是否可由需求 §4.6.11 算法唯一确定；不确定则 `EmitError::ParamInvalid`。
 
 **Enable 边界导入未交付**：`EmitError::EnableBoundaryUnsupported`（OQ-83 收窄为 Enable only）。
 
-**Async-Reset Dff 边界**：导出可读、回读报错（`ParamInvalid`）；**不计入 FR-CG-06 互逆范围**（OQ-83）。该规则与 §6.5 一致。
+**Async-Reset Dff 边界**：导出可读、回读报错（由 frontend 产生 `ImportError::Validate` 携带 `ParamInvalid`，**不产生 `EmitError`**）；**不计入 FR-CG-06 互逆范围**（OQ-83）。该规则与 §6.5 一致。
 
 ### 7.5 多驱动求值规则
 
@@ -1191,7 +1226,7 @@ fn fill_stimulus(project, flat):
 
 **映射流程**：`parse(source) → Ast`；`elaborate(Ast) → Project`（单模块即 root；端口识别；子模块推断；DFF 归一化；Resize 插入）；`validate(&Project)`。
 
-**关键决策**：单模块 `.v` 即 root；root 端口名识别见需求 §4.6.11；root 尚无 primary 时按声明顺序置第一个 Clock 为 primary；子模块端口按用法推断（**算法见需求 §4.6.11**），不可唯一推断报 `ParamInvalid`；DFF 归一化 `reset_value == init ⇒ None`；Resize 插入按位宽判 mode。
+**关键决策**：单模块 `.v` 即 root；**root 端口名识别集见需求 FR-VF-11**；root 尚无 primary 时按声明顺序置第一个 Clock 为 primary；子模块端口按用法推断（**算法见需求 §4.6.11**），不可唯一推断报 `ParamInvalid`；DFF 归一化 `reset_value == init ⇒ None`；Resize 插入按位宽判 mode。
 
 ### 7.7 GUI 架构与语义缩放
 
@@ -1269,14 +1304,14 @@ flowchart LR
 | `UnsupportedSyntax` | frontend::parse | Error |
 | `WidthMismatch` | core::validate | Error |
 | `VersionMismatch` | core::Project::from_json | Error |
-| `LutXTableUnsupported` | emit | Error |
+| `LutXTableUnsupported` | core::editor::set_params、core::validate、emit | Error |
 | `SubgraphReferenced` | core::editor::delete_subgraph、core::validate | Error |
 | `PrimaryClockConflict` | core::editor、core::validate | Error |
-| `StimulusKeyOrphaned` | app 加载后检查 | Info |
+| `StimulusKeyOrphaned` | core::validate（加载/导入路径） | Info |
 | `SourceNodeNotRoot` | core::editor、core::validate | Error |
 | `DffParamsInvalid` | core::editor::set_params、frontend::elaborate、core::validate | Error |
 | `ClockBoundaryUnconnected` | `core::lower::clock_boundary_warnings` | Warning |
-| `ParamInvalid` | core::editor、core::validate、emit | Error |
+| `ParamInvalid` | core::editor、core::validate、frontend::elaborate、emit | Error |
 | `Other` | 兜底 | Error/Info |
 
 **`WidthMismatch` 生产者只保留 `core::validate`**：`EmitError` 无位宽变体；导出位宽问题归 `ParamInvalid`。
@@ -1448,7 +1483,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 
 - `cargo test`：全部单元测试 + golden 回归 + 互逆测试。
 - `cargo deny`：许可证（NFR-11）。
-- `python tools/check_doc.py`：文档机械校验（FR-TEST-01；A1—A10 现役；A11/A12 待需求定义后启用）。
+- `python tools/check_doc.py`：文档机械校验（FR-TEST-01；A1—A8、A9a、A10、A4c 现役；A11/A12/A13 待需求定义后启用）。
 - `criterion`：**B2/B3** 基准。
 - app 内建计时：**B1/B4/B5** 在 CI nightly 记录基线（非阻塞，趋势观测）。
 
@@ -1466,7 +1501,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 | 激励 | `StimulusConfig` 面板（按实例路径分组） |
 | 校验 | 编辑 API 运行时拒绝子图源节点与 root 边界保留名 |
 | 迁移 | 改名迁移（含 Submodule 前缀递归） |
-| **FR-TEST-01** | `tools/check_doc.py` 首周交付；CI 强制执行（A1—A10） |
+| **FR-TEST-01** | `tools/check_doc.py` 首周交付；CI 强制执行（A1—A8、A9a、A10、A4c） |
 
 **验收**：拼出 20 种 P0 核心节点、保存/加载、撤销 100 步、子图实例化、多实例独立激励、`check_doc.py` 通过；**FR-GUI-06 阶段 0 自测：500 节点帧时间 ≤ 33ms**。
 
@@ -1565,7 +1600,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 | FR-SIM-02 | P0 / 1a | §7.2 delta cycle；§6.3 `delta_limit` | 已落地 |
 | FR-SIM-03 | P0 / 1a | §6.3 `Simulator`；§7.2 原语求值 | 已落地 |
 | FR-SIM-04 | P2 / 4 | §13.6 BRAM/DSP 桩 | 未落地（阶段 4） |
-| FR-SIM-05 | P0 / 1a | §6.3 接口；§6.6 `SimHandle`（`run_cycles` 在 app 层） | 已落地 |
+| FR-SIM-05 | P0 / 1a | §6.3 接口；§6.6 `SimHandle`（`run_cycles` 在 app 层；`run_reset_sequence` 待需求侧登记） | 已落地 |
 | FR-SIM-06 | P0 / 1a | §6.3 `WaveSlice`；§7.2 波形历史 | 已落地 |
 | FR-SIM-07 | P0 / 1a | §4.4 `Dff`；§7.2 DFF 求值 | 已落地 |
 | FR-SIM-08 | P0 / 1a | §7.5 多驱动求值 | 已落地 |
@@ -1579,14 +1614,13 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 | FR-VF-01 | P0 / 2 | §6.4 `import`；§5.2 | 已落地（阶段 2） |
 | FR-VF-02 | P0 / 2 | §6.4；§7.6 DFF 归一化；需求 §4.6.10 | 已落地（阶段 2） |
 | FR-VF-03 | P0 / 2 | §7.6 层次保留 | 已落地（阶段 2） |
-| FR-VF-04 | 已退役 | 需求 §4 标注已退役 | — |
 | FR-VF-05 | P1 / 2 | §7.6 源码定位（阶段 2 P1） | 已落地（阶段 2） |
 | FR-VF-06 | P2 / 3 | §7.6 行为级（阶段 3 P2） | 未落地（阶段 3） |
 | FR-VF-07 | P0 / 2 | §6.4 `ImportError::Parse`；§7.6 | 已落地（阶段 2） |
 | FR-VF-08 | P2 / 3 | 阶段 3 评估 | 未落地（阶段 3） |
 | FR-VF-09 | P0 / 2 | §7.6 声明初值 | 已落地（阶段 2） |
 | FR-VF-10 | P0 / 2 | §7.6 Resize 插入 | 已落地（阶段 2） |
-| FR-VF-11 | P0 / 2 | §7.6 端口识别与推断；§6.4 `infer` | 已落地（阶段 2） |
+| FR-VF-11 | P0 / 2 | §7.6 端口识别与推断（阶段 2） | 已落地（阶段 2） |
 | FR-GUI-01 | P0 / 0 | §7.7 节点渲染 | 已落地 |
 | FR-GUI-02 | P0 / 0 | §7.7 调色板 | 已落地 |
 | FR-GUI-03 | P0 / 0 | §7.7 连线交互 | 已落地 |
@@ -1624,18 +1658,24 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.3 |
+| 本文档版本 | v0.4 |
 | **绑定需求版本**（头部独立行） | v0.5.12 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
 | 错误映射校验 | 需求侧断言 **A13**：§6.7 表必须覆盖所有错误枚举的全部变体。**A13 尚未在需求 §9.5 定义；待定义后启用。** |
 
-**引入条件**：A11/A12/A13 必须先在需求 §9.5 + FR-TEST-01 验收列 + CHANGELOG 附录定义，再在本文档引用。本文档 v0.3 **尚未满足 A12 的「ID 别名逐字节一致」义**（因为需求侧无 ID 别名定义），因此 A11/A12/A13 **不进入 CI**；本文档只按上述口径描述，待需求侧定义后启用。
+**引入条件**：A11/A12/A13 必须先在需求 §9.5 + FR-TEST-01 验收列 + CHANGELOG 附录定义，再在本文档引用；在此之前三者**不进入 CI**，本文档只按上表口径描述。
 
 ### 16.3 OQ → 设计落点
 
+> 本表只列影响数据模型与接口的 OQ；选型类 OQ 见 §2.2。全文引用的 OQ 必须在表中有落点。
+
 | OQ | 设计落点 |
 |---|---|
+| OQ-01 | §2.2、§10.1 |
+| OQ-02 | §2.2、§7.7 波形视图 |
+| OQ-05 | §2.2、§7.7 |
+| OQ-15 | §6.2.1 `remove_node` |
 | OQ-17 | §4.4、§4.5、§6.2.3、§7.2 |
 | OQ-29 | §4.5、§6.2.3、§7.8 |
 | OQ-33 | §4.6、§6.2.3 |
@@ -1643,17 +1683,19 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 | OQ-42 | §4.4、§6.2.2 |
 | OQ-44 | §4.5、§7.8 |
 | OQ-50 | §4.5、§7.8 |
+| OQ-51 | §7.8 |
 | OQ-52 | §5.2、§7.6 |
 | OQ-54 | §7.4 |
+| OQ-58 | §5.6、§6.2.2 |
 | OQ-59 | §5.4、§6.2.3、§7.2 |
 | OQ-61 | §5.2、§7.6 |
 | OQ-67 | §7.4 |
-| OQ-70 | §7.6 |
-| OQ-72 | §5.5、§7.4 |
+| OQ-70 | §6.5、§7.4、§7.6 |
+| OQ-72 | §3.4、§7.4 |
 | OQ-75 | §7.4 |
 | OQ-82 | §4.4、§6.2.2 |
 | OQ-83 | §6.5、§7.4 |
 
 ---
 
-**一句话总结**：设计文档 v0.3 在 v0.2 基础上修复了 3 项 S1（§4.0 改为设计侧定义并删除新断言自违例；清除内联清单条目号，A11/A12/A13 待需求定义后启用；`GraphEditor.revision` 改为 `&'a mut u64` 由 `EditorHandle` 唯一拥有）、7 项 S2（空队列返回空 `StepOutcome`；`run_reset_sequence -> Result` 带 delta_limit；恢复 rebuild 状态延续细则；恢复 Async-Reset Dff 边界规则；项目文件字节一致与 fixture 结构等价分离；`run_cycles` 只留 app 层；`discard` 明确 `applied_snapshot` 恢复策略）、12 项 S3（B5 工具归属、`egui-snarl` 标 R-01、wgpu 回退标 R-08、覆盖统计 65/6/1、`WidthMismatch` 只留 core::validate、`infer_*` 移入阶段 2 预留、`CommandHistory` 补方法、恢复载重约束、新增 §16.3 OQ 追溯、示例孤键加注、FR-CG-05/09 落点改引需求 §7.8、A11 口径写清楚并加头部独立行）；新增 §16.3；阶段 0—3 合计 14.5—19.5 周。
+**一句话总结**：设计文档 v0.4 在 v0.3 基础上补齐 LUT 编辑期诊断（`LutXTableUnsupported` 在 `core::editor::set_params` 与 `core::validate` 有生产者）与 root 端口名识别指针（指需求 FR-VF-11 而非 §4.6.11）；修正 FR 追溯表行数（删退役 FR-VF-04 行，71 条现役 = 65 已落地 + 6 未落地）、断言现役集（统一为 A1—A8、A9a、A10、A4c，不用区间记法）、Async-Reset 回读的错误方向（由 `ImportError::Validate` 携带 `ParamInvalid`，不产生 `EmitError`）、OQ 落点（OQ-70 补 §6.5/§7.4，OQ-72 改 §3.4/§7.4）；钉死 `CommandHistory` 语义（push 清 redo 栈、超深丢 undo 队首、undo/redo 空栈返回 `HistoryEmpty`）与 `EditorHandle` 初值（`revision = applied_revision = 0`，`applied_snapshot = project.clone()`）；登记 `run_reset_sequence` 的设计侧扩展并标注需求侧缺口；新增 §16.3 OQ 追溯表并补全 6 行；`discard` 签名去 `-> ()`；`Change`/`Command` 关系补约束。阶段 0—3 合计 14.5—19.5 周。
