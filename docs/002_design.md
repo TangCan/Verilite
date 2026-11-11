@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.8（与需求文档 v0.5.12 配套）
+**版本**：v0.9（与需求文档 v0.5.12 配套）
 **绑定需求版本**：v0.5.12
 **状态**：架构基线。对应阶段 0—3 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.12；`docs/CHANGELOG.md`。
@@ -15,7 +15,7 @@
 
 ### 1.2 设计原则
 
-| 原则 | 含义 | 需求依据 |
+| 原则 | 含义 | 需求依据 / 设计侧依据 |
 |---|---|---|
 | **单一真相源** | `CircuitGraph` 是电路结构的唯一真相 | 需求 §6.3 |
 | **内核零 GUI 依赖** | `verilite-core`、`verilite-sim` 不依赖 GUI 库 | NFR-02 |
@@ -24,7 +24,7 @@
 | **激励与结构分离** | `StimulusConfig` 承载激励 | OQ-17 |
 | **失败保留旧状态** | rebuild 失败保留旧网表；加载失败拒绝 | FR-SIM-11、FR-PRJ-01 |
 | **成功也回传诊断** | 校验通过的路径同样需要把 Warning/Info 送回 app | OQ-50、FR-GUI-16、FR-GUI-24 |
-| **验收阶段可行** | 每阶段验收项引用的 `DiagCode`/类型，其最早交付阶段 ≤ 该节阶段 | §13 各节 |
+| **验收阶段可行** | 每阶段验收项引用的 `DiagCode`/类型/接口，必须在该节交付表中**字面出现** | 设计侧自检规则（§9.2「阶段可行性约束」） |
 | **可机械校验** | 可脚本化自检项由 `check_doc.py` 强制执行 | FR-TEST-01 |
 
 ### 1.3 § 与断言引用约定
@@ -398,7 +398,7 @@ classDiagram
 ```rust
 // verilite-core/src/error.rs
 pub enum EditError {
-    Diagnostic(Diagnostic),
+    Diagnostic(Diagnostic),   // 只作失败信号；携带 check_incremental_all 结果中的首条 Severity::Error
     UnknownGraph(GraphId),
     UnknownNode(NodeId),
     UnknownWire(WireId),
@@ -408,7 +408,7 @@ pub enum EditError {
 pub enum LoadError {
     Json(serde_json::Error),
     VersionMismatch { found: u32, expected: u32 },
-    InvalidProject(Vec<Diagnostic>),   // 仅当含 Severity::Error 时返回
+    InvalidProject(Vec<Diagnostic>),   // 仅当含 Severity::Error 时返回；全量诊断
 }
 
 pub enum LowerError {
@@ -712,7 +712,7 @@ impl<'a> GraphEditor<'a> {
 
 **语义**：
 
-- 每个方法先构造 `Change`（轻量），调用 `validate::check_incremental_all(&Project, &Change)`，把**全部诊断（含 Error）**追加到 `self.diagnostics`；无 Error 时构造 `Command`、`apply`、`push`、`*revision += 1`；含 Error 时返回 `EditError::Diagnostic`（只作失败信号，**不 apply**）。
+- 每个方法先构造 `Change`（轻量），调用 `validate::check_incremental_all(&Project, &Change)`，把**全部诊断（含 Error）**追加到 `self.diagnostics`；无 Error 时构造 `Command`、`apply`、`push`、`*revision += 1`；含 Error 时返回 `EditError::Diagnostic`（只作失败信号，**不 apply**；携带 `check_incremental_all` 结果中的**首条** `Severity::Error`；全量诊断在 `EditorHandle.diagnostics`）。
 - **`undo`/`redo` 同样 `*revision += 1`**（否则撤销后 pending 不更新）。
 - `rename_node` 触发 `StimulusConfig` 键迁移（FR-CG-16）；Submodule 改名是前缀递归迁移。
 - `remove_node` 触发级联删除；对 Submodule 实例不删子图（OQ-15）；同时将该实例的 `InstancePath` 加入 `removed_instance_keys`（见 §7.1 `RemoveNode.added_removed_key`）。
@@ -766,7 +766,7 @@ pub mod validate {
 - `check` = `check_all` 的 Error 过滤包装：**当且仅当存在 `Severity::Error` 时返回 `Err`**，`Err` 的 `Vec` 携带本次全部诊断（含 Warning/Info）；只有 Warning/Info 时返回 `Ok(())`。
 - `check_incremental_all` 返回单次变更的全部诊断，**不判定成败**；编辑路径调它，结果由 `GraphEditor` 暂存到 `diagnostics`，最终由 `EditorHandle::take_diagnostics` 取走汇入 Sink。
 - `check_incremental` 是 `check_incremental_all` 的 Error 过滤包装：仅 `Severity::Error` 构成 `Err`。
-- 表中「处置」列的**以「拒绝」开头**当且仅当严重级为 `Error`；「不阻止连接」「不拒绝」均不以「拒绝」开头，只产生 Warning/Info，**不得进入 `Err` 判定**。
+- 表中「处置」列**以「拒绝」开头**当且仅当严重级为 `Error`；「不阻止连接」「不拒绝」均不以「拒绝」开头，只产生 Warning/Info，**不得进入 `Err` 判定**。
 
 #### 6.2.3 降级（`lower_to_flat` + `clock_boundary_warnings`）
 
@@ -1007,7 +1007,7 @@ impl EditorHandle {
 
 | 错误类型 | 变体 | 触发点 | `DiagCode` | 严重级 |
 |---|---|---|---|---|
-| `EditError` | `Diagnostic` | 编辑 API 校验失败（失败信号，不携带全部诊断） | 携带原 `DiagCode` | 原级别 |
+| `EditError` | `Diagnostic` | 编辑 API 校验失败（只作失败信号，携带**首条** `Severity::Error`；全量诊断在 `EditorHandle.diagnostics`） | 携带原 `DiagCode` | Error |
 | `EditError` | `UnknownGraph` | 引用不存在图 | `Other` | Error |
 | `EditError` | `UnknownNode` | 引用不存在节点 | `Other` | Error |
 | `EditError` | `UnknownWire` | 引用不存在连线 | `Other` | Error |
@@ -1326,8 +1326,8 @@ flowchart LR
     RD --> RW["无 Error ⇒ apply + push + revision += 1"]
     VA --> RA["含 Error ⇒ 拒绝加载/导入，诊断随 Err 返回"]
     VA --> RO["无 Error ⇒ Ok(LoadedProject) + 诊断随 Ok 返回"]
-    RA --> RS["app 汇入 Sink（失败路径）"]
-    RO --> RS2["app 汇入 Sink（成功路径）"]
+    RA --> RS["app 汇入 DiagnosticSink"]
+    RO --> RS
 ```
 
 **约束**：
@@ -1365,13 +1365,13 @@ flowchart LR
 
 | 层 | 错误类型 | 处理策略 |
 |---|---|---|
-| core 图编辑 | `EditError` | GUI 高亮 + 诊断面板（**app 不单独 push `EditError::Diagnostic`**） |
-| core 降级 | `LowerError` | app 层转诊断；失败保留旧网表 |
+| core 图编辑 | `EditError` | GUI 高亮 + 诊断面板（**仅 `EditError::Diagnostic` 不单独 push**；其余非 `Diagnostic` 变体由 app 转诊断后 push） |
+| core 降级 | `LowerError` | app 层转诊断后 push；失败保留旧网表 |
 | core 加载 | `LoadError` | 拒绝加载 + 诊断（`Err` 分支的诊断由 app 汇入 Sink） |
-| sim | `StepError` / `RebuildError` / `SimInitError` | GUI 提示 + 诊断；`StepError` 一律暂停仿真 |
-| frontend | `ImportError` | 拒绝导入 + 诊断（`Err` 分支的诊断由 app 汇入 Sink） |
-| emit | `EmitError` | 拒绝导出 + 诊断 |
-| app | `ApplyError` | 保留 pending + 诊断 |
+| sim | `StepError` / `RebuildError` / `SimInitError` | GUI 提示 + 诊断；`StepError` 一律暂停仿真；`RebuildError` / `SimInitError` 由 app 转诊断后 push |
+| frontend | `ImportError` | 拒绝导入 + 诊断（`Validate` 分支的诊断由 app 汇入 Sink；其余变体由 app 转诊断后 push） |
+| emit | `EmitError` | 拒绝导出 + 诊断（由 app 转诊断后 push） |
+| app | `ApplyError` | 保留 pending + 诊断（由 app 转诊断后 push） |
 
 ### 9.2 `DiagCode` 生产者与严重级
 
@@ -1398,9 +1398,9 @@ flowchart LR
 
 **一致性约束（check_doc.py 可校验）**：§6.2.2 表中出现的每个 `DiagCode`，其「严重级」列必须与 §9.2 同码严重级**逐字相同**；「处置」列**以「拒绝」开头**当且仅当严重级为 `Error`（「不拒绝」「不阻止连接」均不以「拒绝」开头）。`Other`（按产生点定级，见 §6.7）与 `UnknownPortKind`（保留变体，无生产者）不参与本校验。
 
-**成功路径诊断回传约束（check_doc.py 可校验）**：文档中凡声称「汇入 `DiagnosticSink`」的路径，其函数（无论成功或失败分支）必须存在 `Vec<Diagnostic>` 载体（如 `LoadedProject.diagnostics`、`LoadError::InvalidProject(diagnostics)`、`GraphEditor.diagnostics` + `EditorHandle::take_diagnostics`、`SimHandle::take_diagnostics`、`StepOutcome.diagnostics`）；本约束用于把「成功与失败都回传诊断」原则钉住。
+**诊断回传约束（成功与失败路径）**（check_doc.py 可校验）：文档中凡声称「汇入 `DiagnosticSink`」的路径，其函数（无论成功或失败分支）必须存在 `Vec<Diagnostic>` 载体（如 `LoadedProject.diagnostics`、`LoadError::InvalidProject(diagnostics)`、`GraphEditor.diagnostics` + `EditorHandle::take_diagnostics`、`SimHandle::take_diagnostics`、`StepOutcome.diagnostics`）；本约束用于把「成功与失败都回传诊断」原则钉住。
 
-**阶段可行性约束（check_doc.py 可校验）**：§13.x 各节验收项引用的每个 `DiagCode`、类型与接口，其最早交付阶段必须 ≤ 该节所属阶段；不能引用未交付的能力。
+**阶段可行性约束（check_doc.py 可校验）**：§13.x 各节验收项引用的每个 `DiagCode`、类型与接口，必须在该节交付表（含 prose）中**字面出现**（简称不算）；显式标注「在阶段 X 验收」的引用不计入本节。无验收行的节不适用。
 
 ### 9.3 诊断生命周期
 
@@ -1411,6 +1411,7 @@ flowchart LR
   - 编辑：`GraphEditor` 追加到 `EditorHandle.diagnostics`（含 Error）→ 每帧 `take_diagnostics` → `Sink::push_many`；**app 不再单独 push `EditError::Diagnostic`**，避免与暂存重复。
   - 仿真：`SimHandle::take_diagnostics` → `Sink::push_many`；**app 不重复 push `StepOutcome.diagnostics`**。
   - 降级后：`clock_boundary_warnings` → `Sink::push_many`。
+  - **app 转换**：§9.1 各错误枚举中除 `EditError::Diagnostic` 之外的变体（`EditError` 的 `UnknownGraph`/`UnknownNode`/`UnknownWire`/`HistoryEmpty`、`LowerError`、`StepError`、`RebuildError`、`SimInitError`、`ApplyError`、`EmitError`、`ImportError::Io`/`Parse`/`Elaborate`）由 app 转 `Diagnostic` 后 → `Sink::push_many`；**唯一例外是 `EditError::Diagnostic`**（已在 `EditorHandle.diagnostics` 中）。
 - GUI 诊断面板可点击定位到节点；解析错误可定位到源码行（P1）。
 - `StimulusKeyOrphaned` 在加载时产生，Info 级，不阻止加载，但会出现在诊断面板与 FR-GUI-24 面板高亮。
 
@@ -1552,7 +1553,7 @@ flowchart LR
 | `sim::reset` | 五步复位序列、同步/异步、无主时钟分支、delta 超限返回 Err |
 | `frontend::parse` | V1—V5 样例（阶段 2） |
 | `frontend::infer` | root/子模块 PortKind 推断（阶段 2） |
-| `frontend::import` | 成功时返回 `LoadedProject`；`diagnostics` 与 `check_all` 结果逐项一致（干净样例为空集；多驱动样例含 `MultiDriver` Warning）；失败时 `ImportError::Validate(diagnostics)` 携带全量 |
+| `frontend::import` | 成功时返回 `LoadedProject`；`diagnostics` 与 `check_all` 结果逐项一致（干净样例为空集；多驱动样例含 `MultiDriver` Warning）；失败时 `ImportError::Validate(diagnostics)` 携带全量（阶段 2；多驱动样例 P1） |
 | `emit::mapper` | 逐 NodeKind 映射（阶段 3） |
 
 ### 12.2 golden 回归
@@ -1589,7 +1590,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 | 交付 | 内容 |
 |---|---|
 | core 骨架 | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`LoadedProject`、`StimulusConfig`、`LayoutData`、`GraphEditor`（`revision: &mut u64`、`diagnostics: &mut Vec<Diagnostic>`）、`validate`（`check_all` / `check_incremental_all`，`check` / `check_incremental` 为 Error 过滤包装）、`Project::to_json/from_json`（返回 `LoadedProject`；失败时 `LoadError::InvalidProject` 携带全量；§10.1.1 确定性序列化）、`CommandHistory`、`Change`、`EntityRef` |
-| GUI 骨架 | 积木画布（egui-snarl）、平移缩放、节点渲染、调色板、连线、撤销/重做、保存/加载；每帧 `take_diagnostics` 汇入 Sink；加载成功与失败路径的诊断都汇入 Sink |
+| GUI 骨架 | 积木画布（egui-snarl）、平移缩放、节点渲染、调色板、连线、撤销/重做、保存/加载；每帧 `take_diagnostics` 汇入 `DiagnosticSink`；加载成功与失败路径的诊断都汇入 `DiagnosticSink` |
 | 子图 | 新建/删除子图、子图实例化、子图管理面板 |
 | 激励 | `StimulusConfig` 面板（按实例路径分组） |
 | 校验 | 编辑 API 运行时拒绝子图源节点与 root 边界保留名 |
@@ -1604,28 +1605,32 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 |---|---|
 | sim 内核 | `Simulator`、事件驱动、delta cycle、`BucketEvent::ClockEdge`、原语求值、波形历史、`SimInitError`/`StepError`/`RebuildError`、`run_reset_sequence` |
 | 降级 | `lower_to_flat`、`clock_boundary_warnings` |
-| 仿真 GUI | 连线着色、波形视图、诊断面板、控制栏（单步/运行 N/暂停/复位/应用修改）、激励面板 |
+| 仿真 GUI | 连线着色、波形视图、诊断面板（FR-GUI-16）、控制栏（单步/运行 N/暂停/复位/应用修改）、激励面板 |
 | rebuild | pending 推导（`revision != applied_revision`）、应用修改、状态延续（匹配上的 DFF 保留状态；匹配不上 → X；Input 保留待生效值；源节点从 `FlatNetlist.stimulus` 恢复） |
 | 无主时钟 | `step_event`/`step_delta`；`run_cycles` 无主时钟走 `step_delta` |
 | 复位 | 五步序列（含无主时钟分支）；`run_reset_sequence -> Result` |
-| 已删除实例键 | 面板、恢复/清理、加载诊断 |
+| 已删除实例键 | 面板、恢复/清理、加载诊断（`StimulusKeyOrphaned`）；诊断面板（FR-GUI-16） |
 | `discard` | `applied_snapshot` 恢复 + 清 history + `revision = applied_revision` + 清 diagnostics |
 
-**验收**：计数器仿真、波形正确、rebuild、多实例独立、Clock 边界实例级降效、复位序列五步、`discard` 恢复快照、**含孤键项目加载成功且 `StimulusKeyOrphaned` 在诊断面板可见**。
+**验收**：计数器仿真、波形正确、rebuild、多实例独立、Clock 边界实例级降效、复位序列五步、`discard` 恢复快照、含孤键项目加载成功且 `StimulusKeyOrphaned` 在诊断面板可见。
 
 ### 13.3 阶段 1b（1—1.5 周）
 
 P1 运算节点：Mul/Shl/Shr/Eq/Neq/Lt/Le/Gt/Ge 仿真与渲染。
 
+**验收**：9 种 P1 运算节点可拖出、渲染、参数编辑，仿真单测通过。
+
 ### 13.4 阶段 2（3—4 周）
 
-frontend：Verilog 解析、展开、映射、推断、导入校验；`Ast`/`InferredPort` 定义与实现；自动布局；层次导航；封装子模块；编辑期多驱动警告（经 `EditorHandle::take_diagnostics` 回传）。
+frontend：Verilog 解析、展开、映射、推断、导入校验；`Ast`/`InferredPort` 定义与实现；自动布局；层次导航；封装子模块；编辑期多驱动警告（`MultiDriver`，经 `EditorHandle::take_diagnostics` 回传）。
 
 **验收**：V1—V5 渲染仿真、root 时钟源识别、子模块端口推断、单模块导入为 root、编辑期 `MultiDriver` Warning 可见。
 
 ### 13.5 阶段 3（4—6 周）
 
 emit：逐 NodeKind 映射、端口名规则、导出顺序；互逆测试（25 kind 图等价 + 1 kind Lut 功能等价）；版本迁移。
+
+**验收**：25 kind 图等价 + 1 kind Lut 功能等价互逆全绿；版本迁移可用。
 
 ### 13.6 阶段 4（持续）
 
@@ -1647,8 +1652,8 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 | R-06 | 导出互逆失败 | FR-CG-06 | 需求 §4.6.10 映射表；逐 NodeKind 互逆测试；Resize 两 mode 统一；root 源节点导出名固定；命名连接；不可推断报错；Enable 边界导入未交付报错 | 3 |
 | R-07 | PortKind 回读推断漂移 | FR-CG-06 | 需求 §4.6.11 推断算法 + 导出器义务；fixture 覆盖 Clock 边界；root 边界恒 Data | 2/3 |
 | R-08 | B4 启动超时 | 首屏体验 | §11.4 后端探测超时 + 不加载上次项目 | 0 |
-| R-09 | 成功/失败路径诊断被静默丢弃 | FR-GUI-24 / OQ-50 落空 | `LoadedProject.diagnostics` + `LoadError::InvalidProject(diagnostics)` + `EditorHandle::take_diagnostics` + `SimHandle::take_diagnostics` + §9.2「成功路径诊断回传约束」 | 0 |
-| R-10 | 阶段验收引用未交付能力 | 阶段无法签收 | §9.2「阶段可行性约束」；每个 `DiagCode`/类型/接口的最早交付阶段 ≤ 验收节阶段 | 0 |
+| R-09 | 成功/失败路径诊断被静默丢弃 | FR-GUI-24 / OQ-50 落空 | `LoadedProject.diagnostics` + `LoadError::InvalidProject(diagnostics)` + `EditorHandle::take_diagnostics` + `SimHandle::take_diagnostics` + §9.2「诊断回传约束（成功与失败路径）」 | 0 |
+| R-10 | 阶段验收引用未交付能力 | 阶段无法签收 | §9.2「阶段可行性约束」；每个 `DiagCode`/类型/接口的最早交付阶段 ≤ 验收节阶段，且必须在该节交付表字面出现 | 0 |
 
 ---
 
@@ -1753,7 +1758,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.8 |
+| 本文档版本 | v0.9 |
 | **绑定需求版本**（头部独立行） | v0.5.12 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -1793,4 +1798,4 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.8 只改一处验收——§13.1 阶段 0 验收句由「加载成功时 `LoadedProject.diagnostics` 非空并进入 `DiagnosticSink`」改为「**加载成功时 `LoadedProject.diagnostics` 逐项进入 `DiagnosticSink`（阶段 0 合法项目为空集）；加载失败时 `LoadError::InvalidProject` 携带的诊断全部进入 `DiagnosticSink`**」。原句在阶段 0 不可达：能加载成功的项目只能返回空 `Vec`（14/16 校验项都是 Error，`MultiDriver` Warning 属阶段 2，`StimulusKeyOrphaned` Info 需要阶段 1a 才交付的 `RemovedInstanceKey`），新句前半验通道接对（空集也算逐项一致）、后半用阶段 0 就交付的 `WidthMismatch` 构造非空失败样例。配套把 §1.2 原则加「验收阶段可行」、§3.4 加「失败路径也回传诊断」、§5.2/§5.6 mermaid 显式标注失败路径诊断汇入、§6.2.2/§6.2.4/§6.4 语义段明写 `Err` 分支诊断由 app 汇入 Sink、§9.1/§9.2 加「阶段可行性约束」与「成功/失败路径诊断回传约束」两条机械可校验规则、§9.4 失败恢复表补 `Err` 分支诊断已进 Sink、§12.1 补 `LoadError::InvalidProject(diagnostics)`/`ImportError::Validate(diagnostics)` 携带全量的断言、§13.2 阶段 1a 验收补「含孤键项目加载成功且 `StimulusKeyOrphaned` 在诊断面板可见」、R-10 风险项补「阶段验收引用未交付能力」。阶段 0—3 合计 14.5—19.5 周。
+**一句话总结**：设计文档 v0.9 修复一项 S1（§9.2「阶段可行性约束」改成可机械判定的口径——§13.x 验收项引用的 `DiagCode`/类型/接口必须在该节交付表**字面出现**（简称不算）、显式标注「在阶段 X 验收」的引用不计入、无验收行的节不适用；配套补三处字面：§13.1 GUI 骨架「汇入 `DiagnosticSink`」、§13.2 已删除实例键行「加载诊断（`StimulusKeyOrphaned`）；诊断面板（FR-GUI-16）」、§13.4 prose「编辑期多驱动警告（`MultiDriver`）」；补 §13.3/§13.5 各一行**验收**；§7.9 mermaid 合并 `RS`/`RS2` 为单一 `app 汇入 DiagnosticSink` 节点）、三项 S2（§1.2 依据列改「设计侧自检规则（§9.2「阶段可行性约束」）」；§9.3 汇入路径补「app 转换」条——§9.1 各错误枚举除 `EditError::Diagnostic` 外由 app 转诊断后 push，§9.1 禁令收紧为「仅 `EditError::Diagnostic` 不单独 push」；§6.7 `EditError::Diagnostic` 行严重级改 `Error`、触发点补「只作失败信号，携带首条 `Severity::Error`；全量诊断在 `EditorHandle.diagnostics`」，§6.2.1 同步）、六项 S3（§9.2 标题改「诊断回传约束（成功与失败路径）」并同步 R-09 与总结；总结去掉阶段 1a 验收归功；总结 §9.1/§9.2 改为 §9.2；删「表中「处置」列的以…」多余「的」；`frontend::import` 行补「（阶段 2；多驱动样例 P1）」；文件末尾补换行符）。阶段 0—3 合计 14.5—19.5 周。
