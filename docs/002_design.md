@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.9（与需求文档 v0.5.12 配套）
+**版本**：v0.10（与需求文档 v0.5.12 配套）
 **绑定需求版本**：v0.5.12
 **状态**：架构基线。对应阶段 0—3 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.12；`docs/CHANGELOG.md`。
@@ -169,7 +169,7 @@ tools/check_doc.py ──▶ 仅 Python 标准库
 | Submodule 命名连接 | `verilite-emit` 固定 `.port(wire)` |
 | 端口名三套规则 | 需求 §7.7 规则一/二/三；实现落点 §7.4 |
 | 成功路径也回传诊断 | `from_json`/`import` 返回 `LoadedProject { project, diagnostics }`（§6.2.4、§6.4）；编辑路径经 `EditorHandle::take_diagnostics`（§6.6）；仿真路径经 `SimHandle::take_diagnostics`（§6.6） |
-| **失败路径也回传诊断** | `LoadError::InvalidProject(diagnostics)` / `ImportError::Validate(diagnostics)` 携带全量诊断，由 app 汇入 Sink（§5.2、§5.6） |
+| **失败路径也回传诊断** | `LoadError::InvalidProject(diagnostics)` / `ImportError::Validate(diagnostics)` 携带全量诊断；`LoadError::Json` / `LoadError::VersionMismatch` 由 app 转诊断；三者都由 app 汇入 Sink（§5.2、§5.6、§9.3） |
 
 ---
 
@@ -406,9 +406,9 @@ pub enum EditError {
 }
 
 pub enum LoadError {
-    Json(serde_json::Error),
-    VersionMismatch { found: u32, expected: u32 },
-    InvalidProject(Vec<Diagnostic>),   // 仅当含 Severity::Error 时返回；全量诊断
+    Json(serde_json::Error),                              // app 转诊断
+    VersionMismatch { found: u32, expected: u32 },        // app 转诊断
+    InvalidProject(Vec<Diagnostic>),                      // 仅当含 Severity::Error 时返回；全量诊断
 }
 
 pub enum LowerError {
@@ -600,24 +600,30 @@ sequenceDiagram
     App->>P: to_json(&self)
     P-->>App: String（pretty + 键排序，见 §10.1.1）
     App->>P: from_json(&str) → Result<LoadedProject, LoadError>
-    P->>P: 检查 version
-    alt 版本不匹配
-        P-->>App: Err(LoadError::VersionMismatch)
-    else 版本匹配
-        P->>P: 一次性重建 name_index
-        P->>V: check_all(&Project)
-        V-->>P: Vec<Diagnostic>
-        alt 无 Error
-            P-->>App: Ok(LoadedProject { project, diagnostics })
-            App->>Sink: push 全部 diagnostics（含 Warning/Info）
-        else 含 Error
-            P-->>App: Err(LoadError::InvalidProject(diagnostics))
-            App->>Sink: push 全部 diagnostics
+    alt JSON 解析失败
+        P-->>App: Err(LoadError::Json)
+        App->>Sink: push 转换后的诊断
+    else JSON 解析成功
+        P->>P: 检查 version
+        alt 版本不匹配
+            P-->>App: Err(LoadError::VersionMismatch)
+            App->>Sink: push 转换后的诊断
+        else 版本匹配
+            P->>P: 一次性重建 name_index
+            P->>V: check_all(&Project)
+            V-->>P: Vec<Diagnostic>
+            alt 无 Error
+                P-->>App: Ok(LoadedProject { project, diagnostics })
+                App->>Sink: push 全部 diagnostics（含 Warning/Info）
+            else 含 Error
+                P-->>App: Err(LoadError::InvalidProject(diagnostics))
+                App->>Sink: push 全部 diagnostics
+            end
         end
     end
 ```
 
-**关键决策**：加载后执行与编辑 API 同一套校验（OQ-58）；`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch`；`name_index` 加载后一次性重建；**仅当诊断含 `Severity::Error` 时拒绝加载**；**成功路径通过 `LoadedProject.diagnostics` 回传诊断，失败路径通过 `LoadError::InvalidProject(diagnostics)` 携带诊断；两者都由 app 汇入 Sink**。
+**关键决策**：加载后执行与编辑 API 同一套校验（OQ-58）；`version` 不匹配 P0 = 拒绝加载 + `VersionMismatch`；`name_index` 加载后一次性重建；**仅当诊断含 `Severity::Error` 时拒绝加载**；**成功路径通过 `LoadedProject.diagnostics` 回传诊断，失败路径通过 `LoadError::InvalidProject(diagnostics)` 携带诊断；`LoadError::Json` / `LoadError::VersionMismatch` 由 app 转诊断——三者都由 app 汇入 Sink**。
 
 ### 5.7 rebuild 路径
 
@@ -805,6 +811,7 @@ impl Project {
 
 - `from_json` 成功时返回 `LoadedProject`：`diagnostics` 是 `check_all` 全量结果，**必须由调用方（app）汇入 `DiagnosticSink`**；core 不直接访问 Sink。
 - 仅当 `diagnostics` 中含 `Severity::Error` 时返回 `Err(LoadError::InvalidProject(diagnostics))`；**`Err` 分支的诊断同样由 app 汇入 Sink**。
+- `from_json` 的 `Json` / `VersionMismatch` 变体**不自带 `Vec<Diagnostic>`**，由 app 在 `§9.3` 的 app 转换条中转为 `Diagnostic` 后 push。
 - `to_json` 不做校验，只序列化。
 
 #### 6.2.5 端口命名（`naming`）
@@ -927,6 +934,7 @@ pub enum ImportError {
 
 - 成功时返回 `LoadedProject`：`diagnostics` 是 `check_all` 全量结果，**必须由调用方（app）汇入 `DiagnosticSink`**；frontend 不直接访问 Sink。
 - 仅当 `diagnostics` 中含 `Severity::Error` 时返回 `Err(ImportError::Validate(diagnostics))`；**`Err` 分支的诊断同样由 app 汇入 Sink**。
+- `Io` / `Parse` / `Elaborate` 变体**不自带 `Vec<Diagnostic>`**（`Parse`/`Elaborate` 自带，`Io` 不自带），由 app 在 `§9.3` 的 app 转换条中转为 `Diagnostic` 后 push。
 
 ### 6.5 `verilite-emit`
 
@@ -1306,7 +1314,7 @@ fn fill_stimulus(project, flat):
 
 **帧预算与 run_cycles 分片**：每帧事件预算 M（默认 256）；「运行 N」由 app `SimHandle::run_cycles` 分片推进（内部循环每帧推进 `min(M, remaining)`，剩余跨帧保留，暂停即停）；有主时钟分片推进 `step_cycle`，无主时钟分片推进 `step_delta`。
 
-**诊断汇入**：每帧由 app 调用 `EditorHandle::take_diagnostics()` 与 `SimHandle::take_diagnostics()`，合并后 `DiagnosticSink::push_many`；`from_json`/`import` 成功后把 `LoadedProject.diagnostics` 一次性 push_many；`from_json`/`import` 失败时把 `LoadError::InvalidProject` / `ImportError::Validate` 携带的诊断一次性 push_many；**app 不单独 push `EditError::Diagnostic`，也不重复 push `StepOutcome.diagnostics`**。
+**诊断汇入**：每帧由 app 调用 `EditorHandle::take_diagnostics()` 与 `SimHandle::take_diagnostics()`，合并后 `DiagnosticSink::push_many`；`from_json`/`import` 成功后把 `LoadedProject.diagnostics` 一次性 push_many；`from_json`/`import` 失败时把 `LoadError::InvalidProject` / `ImportError::Validate` 携带的诊断一次性 push_many；`LoadError::Json` / `LoadError::VersionMismatch` 由 app 转诊断后 push；**app 不单独 push `EditError::Diagnostic`，也不重复 push `StepOutcome.diagnostics`**。
 
 ### 7.8 已删除实例键与孤图
 
@@ -1367,9 +1375,9 @@ flowchart LR
 |---|---|---|
 | core 图编辑 | `EditError` | GUI 高亮 + 诊断面板（**仅 `EditError::Diagnostic` 不单独 push**；其余非 `Diagnostic` 变体由 app 转诊断后 push） |
 | core 降级 | `LowerError` | app 层转诊断后 push；失败保留旧网表 |
-| core 加载 | `LoadError` | 拒绝加载 + 诊断（`Err` 分支的诊断由 app 汇入 Sink） |
+| core 加载 | `LoadError` | 拒绝加载 + 诊断（`Json` / `VersionMismatch` 由 app 转诊断后 push；`InvalidProject` 的诊断由 app 汇入 Sink） |
 | sim | `StepError` / `RebuildError` / `SimInitError` | GUI 提示 + 诊断；`StepError` 一律暂停仿真；`RebuildError` / `SimInitError` 由 app 转诊断后 push |
-| frontend | `ImportError` | 拒绝导入 + 诊断（`Validate` 分支的诊断由 app 汇入 Sink；其余变体由 app 转诊断后 push） |
+| frontend | `ImportError` | 拒绝导入 + 诊断（`Validate` 分支的诊断由 app 汇入 Sink；`Io` 由 app 转诊断后 push；`Parse` / `Elaborate` 自带诊断，由 app 汇入 Sink） |
 | emit | `EmitError` | 拒绝导出 + 诊断（由 app 转诊断后 push） |
 | app | `ApplyError` | 保留 pending + 诊断（由 app 转诊断后 push） |
 
@@ -1398,9 +1406,11 @@ flowchart LR
 
 **一致性约束（check_doc.py 可校验）**：§6.2.2 表中出现的每个 `DiagCode`，其「严重级」列必须与 §9.2 同码严重级**逐字相同**；「处置」列**以「拒绝」开头**当且仅当严重级为 `Error`（「不拒绝」「不阻止连接」均不以「拒绝」开头）。`Other`（按产生点定级，见 §6.7）与 `UnknownPortKind`（保留变体，无生产者）不参与本校验。
 
-**诊断回传约束（成功与失败路径）**（check_doc.py 可校验）：文档中凡声称「汇入 `DiagnosticSink`」的路径，其函数（无论成功或失败分支）必须存在 `Vec<Diagnostic>` 载体（如 `LoadedProject.diagnostics`、`LoadError::InvalidProject(diagnostics)`、`GraphEditor.diagnostics` + `EditorHandle::take_diagnostics`、`SimHandle::take_diagnostics`、`StepOutcome.diagnostics`）；本约束用于把「成功与失败都回传诊断」原则钉住。
+**诊断回传约束（成功与失败路径）（check_doc.py 可校验）**：文档中凡声称「汇入 `DiagnosticSink`」的路径，其函数（无论成功或失败分支）必须存在 `Vec<Diagnostic>` 载体（如 `LoadedProject.diagnostics`、`LoadError::InvalidProject(diagnostics)`、`GraphEditor.diagnostics` + `EditorHandle::take_diagnostics`、`SimHandle::take_diagnostics`、`StepOutcome.diagnostics`）；本约束用于把「成功与失败都回传诊断」原则钉住。
 
-**阶段可行性约束（check_doc.py 可校验）**：§13.x 各节验收项引用的每个 `DiagCode`、类型与接口，必须在该节交付表（含 prose）中**字面出现**（简称不算）；显式标注「在阶段 X 验收」的引用不计入本节。无验收行的节不适用。
+**阶段可行性约束（check_doc.py 可校验）**：§13.x 各节验收项引用的每个反引号 `DiagCode`、类型与接口，必须在该节交付表（含 prose）中**字面出现**（简称不算）；显式标注「在阶段 X 验收」的引用不计入本节。无验收行的节不适用。**匹配口径**：`T.field` 归约到宿主类型 `T`（如 `LoadedProject.diagnostics` → `LoadedProject`）；`A::b` 按全名匹配；`A::b/c` 斜杠合写拆成 `A::b` 与 `A::c` 分别匹配。中文能力名（如「诊断面板」）与 FR/OQ/NFR 编号不参与本校验。
+
+**汇入完备性（check_doc.py 可校验）**：§6.7 表中每个 `枚举::变体`，必须在 §9.3 汇入路径中找到归属——要么被某条的全名/合写展开命中，要么其所属枚举被裸名列入且该枚举无变体被单独排除。`EditError::Diagnostic` 允许归属为「不 push，已在暂存」。
 
 ### 9.3 诊断生命周期
 
@@ -1411,7 +1421,7 @@ flowchart LR
   - 编辑：`GraphEditor` 追加到 `EditorHandle.diagnostics`（含 Error）→ 每帧 `take_diagnostics` → `Sink::push_many`；**app 不再单独 push `EditError::Diagnostic`**，避免与暂存重复。
   - 仿真：`SimHandle::take_diagnostics` → `Sink::push_many`；**app 不重复 push `StepOutcome.diagnostics`**。
   - 降级后：`clock_boundary_warnings` → `Sink::push_many`。
-  - **app 转换**：§9.1 各错误枚举中除 `EditError::Diagnostic` 之外的变体（`EditError` 的 `UnknownGraph`/`UnknownNode`/`UnknownWire`/`HistoryEmpty`、`LowerError`、`StepError`、`RebuildError`、`SimInitError`、`ApplyError`、`EmitError`、`ImportError::Io`/`Parse`/`Elaborate`）由 app 转 `Diagnostic` 后 → `Sink::push_many`；**唯一例外是 `EditError::Diagnostic`**（已在 `EditorHandle.diagnostics` 中）。
+  - **app 转换**：§9.1 各错误枚举中除 `EditError::Diagnostic` 之外、且不自带 `Vec<Diagnostic>` 的变体（`EditError::UnknownGraph` / `EditError::UnknownNode` / `EditError::UnknownWire` / `EditError::HistoryEmpty`、`LoadError::Json` / `LoadError::VersionMismatch`、`LowerError`、`StepError`、`RebuildError`、`SimInitError`、`ApplyError`、`EmitError`、`ImportError::Io`）由 app 转 `Diagnostic` 后 → `Sink::push_many`；自带 `Vec<Diagnostic>` 的 `LoadError::InvalidProject` / `ImportError::Validate` / `ImportError::Parse` / `ImportError::Elaborate` 走上一条，不重复转换；**唯一不 push 的是 `EditError::Diagnostic`**（已在 `EditorHandle.diagnostics` 中）。
 - GUI 诊断面板可点击定位到节点；解析错误可定位到源码行（P1）。
 - `StimulusKeyOrphaned` 在加载时产生，Info 级，不阻止加载，但会出现在诊断面板与 FR-GUI-24 面板高亮。
 
@@ -1420,8 +1430,9 @@ flowchart LR
 | 场景 | 恢复策略 |
 |---|---|
 | 编辑校验失败 | 不改状态；诊断面板提示（全部诊断（含 Error）已进 `EditorHandle.diagnostics`，`EditError::Diagnostic` 只作失败信号与即时 UI 反馈） |
-| 导入校验失败 | 不改当前 `Project`；诊断面板提示（`ImportError::Validate(diagnostics)` 已进 Sink） |
+| **加载 JSON/版本失败** | 拒绝加载；当前 `Project` 不变（`LoadError::Json` / `LoadError::VersionMismatch` 由 app 转诊断后进 Sink） |
 | 加载校验失败 | 拒绝加载；当前 `Project` 不变（`LoadError::InvalidProject(diagnostics)` 已进 Sink） |
+| 导入校验失败 | 不改当前 `Project`；诊断面板提示（`ImportError::Validate(diagnostics)` 已进 Sink） |
 | 降级失败 | 保留旧网表；`pending` 保持；诊断面板提示 |
 | rebuild 失败 | 保留旧网表；`pending` 保持；诊断面板提示 |
 | delta 超限（含复位中） | 返回 `DeltaLimitExceeded`；app 转诊断并暂停仿真 |
@@ -1547,7 +1558,7 @@ flowchart LR
 | `core::editor` | 增删改、级联删除、改名迁移、撤销/重做、`revision` 自增（含 undo/redo）、`diagnostics` 暂存 |
 | `core::validate` | §6.2.2 全部校验项；`check_all` / `check_incremental_all` 不判定成败；`check` / `check_incremental` 仅 Error 失败；`StimulusKeyOrphaned` Info 不拒绝 |
 | `core::lower` | 两层嵌套、Clock 边界、多驱动、`removed_instance_keys`、`clock_boundary_warnings` |
-| `core::project` | 序列化/反序列化、确定性（同输入两次保存字节一致）、版本拒绝、`LoadedProject.diagnostics` 含 Info、`LoadError::InvalidProject(diagnostics)` 携带全量 |
+| `core::project` | 序列化/反序列化、确定性（同输入两次保存字节一致）、版本拒绝、`LoadedProject.diagnostics` 含 Info、`LoadError::InvalidProject(diagnostics)` 携带全量；`LoadError::Json` / `VersionMismatch` 由 app 转诊断 |
 | `sim::eval` | 每原语求值、多驱动 X + Warning |
 | `sim::schedule` | delta cycle、主时钟推进、无主时钟、空队列返回空 `StepOutcome` |
 | `sim::reset` | 五步复位序列、同步/异步、无主时钟分支、delta 超限返回 Err |
@@ -1589,15 +1600,15 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 
 | 交付 | 内容 |
 |---|---|
-| core 骨架 | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`LoadedProject`、`StimulusConfig`、`LayoutData`、`GraphEditor`（`revision: &mut u64`、`diagnostics: &mut Vec<Diagnostic>`）、`validate`（`check_all` / `check_incremental_all`，`check` / `check_incremental` 为 Error 过滤包装）、`Project::to_json/from_json`（返回 `LoadedProject`；失败时 `LoadError::InvalidProject` 携带全量；§10.1.1 确定性序列化）、`CommandHistory`、`Change`、`EntityRef` |
-| GUI 骨架 | 积木画布（egui-snarl）、平移缩放、节点渲染、调色板、连线、撤销/重做、保存/加载；每帧 `take_diagnostics` 汇入 `DiagnosticSink`；加载成功与失败路径的诊断都汇入 `DiagnosticSink` |
+| core 骨架 | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`LoadedProject`、`StimulusConfig`、`LayoutData`、`GraphEditor`（`revision: &mut u64`、`diagnostics: &mut Vec<Diagnostic>`）、`validate`（`check_all` / `check_incremental_all`，`check` / `check_incremental` 为 Error 过滤包装）、`Project::to_json/from_json`（返回 `LoadedProject`；失败时 `LoadError::InvalidProject` 携带全量，`LoadError::Json` / `VersionMismatch` 由 app 转诊断；§10.1.1 确定性序列化）、`CommandHistory`、`Change`、`EntityRef` |
+| GUI 骨架 | 积木画布（egui-snarl）、平移缩放、节点渲染、调色板、连线、撤销/重做、保存/加载；每帧 `take_diagnostics` 汇入 `DiagnosticSink`；加载成功与失败路径的诊断都汇入 `DiagnosticSink`；`LoadError::Json` / `VersionMismatch` 由 app 转诊断后汇入 `DiagnosticSink` |
 | 子图 | 新建/删除子图、子图实例化、子图管理面板 |
 | 激励 | `StimulusConfig` 面板（按实例路径分组） |
 | 校验 | 编辑 API 运行时拒绝子图源节点与 root 边界保留名 |
 | 迁移 | 改名迁移（含 Submodule 前缀递归） |
 | **FR-TEST-01** | `tools/check_doc.py` 首周交付；CI 强制执行（A1—A8、A9a、A10、A4c） |
 
-**验收**：拼出 20 种 P0 核心节点、保存/加载、撤销 100 步、子图实例化、多实例独立激励、**加载成功时 `LoadedProject.diagnostics` 逐项进入 `DiagnosticSink`（阶段 0 合法项目为空集）；加载失败时 `LoadError::InvalidProject` 携带的诊断全部进入 `DiagnosticSink`**（孤键非空样例与面板可见性在阶段 1a 验收）、`check_doc.py` 通过；**FR-GUI-06 阶段 0 自测：500 节点帧时间 ≤ 33ms**。
+**验收**：拼出 20 种 P0 核心节点、保存/加载、撤销 100 步、子图实例化、多实例独立激励、**加载成功时 `LoadedProject.diagnostics` 逐项进入 `DiagnosticSink`（阶段 0 合法项目为空集）；加载失败时 `LoadError::InvalidProject` 携带的诊断全部进入 `DiagnosticSink`；`LoadError::Json` / `VersionMismatch` 由 app 转诊断后进入 `DiagnosticSink`**（孤键非空样例与面板可见性在阶段 1a 验收）、`check_doc.py` 通过；**FR-GUI-06 阶段 0 自测：500 节点帧时间 ≤ 33ms**。
 
 ### 13.2 阶段 1a（3—4 周）
 
@@ -1652,8 +1663,8 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 | R-06 | 导出互逆失败 | FR-CG-06 | 需求 §4.6.10 映射表；逐 NodeKind 互逆测试；Resize 两 mode 统一；root 源节点导出名固定；命名连接；不可推断报错；Enable 边界导入未交付报错 | 3 |
 | R-07 | PortKind 回读推断漂移 | FR-CG-06 | 需求 §4.6.11 推断算法 + 导出器义务；fixture 覆盖 Clock 边界；root 边界恒 Data | 2/3 |
 | R-08 | B4 启动超时 | 首屏体验 | §11.4 后端探测超时 + 不加载上次项目 | 0 |
-| R-09 | 成功/失败路径诊断被静默丢弃 | FR-GUI-24 / OQ-50 落空 | `LoadedProject.diagnostics` + `LoadError::InvalidProject(diagnostics)` + `EditorHandle::take_diagnostics` + `SimHandle::take_diagnostics` + §9.2「诊断回传约束（成功与失败路径）」 | 0 |
-| R-10 | 阶段验收引用未交付能力 | 阶段无法签收 | §9.2「阶段可行性约束」；每个 `DiagCode`/类型/接口的最早交付阶段 ≤ 验收节阶段，且必须在该节交付表字面出现 | 0 |
+| R-09 | 成功/失败路径诊断被静默丢弃 | FR-GUI-24 / OQ-50 落空 | `LoadedProject.diagnostics` + `LoadError::InvalidProject(diagnostics)` + `LoadError::Json`/`VersionMismatch` 由 app 转诊断 + `EditorHandle::take_diagnostics` + `SimHandle::take_diagnostics` + §9.2「诊断回传约束（成功与失败路径）」 | 0 |
+| R-10 | 阶段验收引用未交付能力 | 阶段无法签收 | §9.2「阶段可行性约束」；每个 `DiagCode`/类型/接口必须在该节交付表（含 prose）字面出现 | 0 |
 
 ---
 
@@ -1758,7 +1769,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.9 |
+| 本文档版本 | v0.10 |
 | **绑定需求版本**（头部独立行） | v0.5.12 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -1798,4 +1809,4 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.9 修复一项 S1（§9.2「阶段可行性约束」改成可机械判定的口径——§13.x 验收项引用的 `DiagCode`/类型/接口必须在该节交付表**字面出现**（简称不算）、显式标注「在阶段 X 验收」的引用不计入、无验收行的节不适用；配套补三处字面：§13.1 GUI 骨架「汇入 `DiagnosticSink`」、§13.2 已删除实例键行「加载诊断（`StimulusKeyOrphaned`）；诊断面板（FR-GUI-16）」、§13.4 prose「编辑期多驱动警告（`MultiDriver`）」；补 §13.3/§13.5 各一行**验收**；§7.9 mermaid 合并 `RS`/`RS2` 为单一 `app 汇入 DiagnosticSink` 节点）、三项 S2（§1.2 依据列改「设计侧自检规则（§9.2「阶段可行性约束」）」；§9.3 汇入路径补「app 转换」条——§9.1 各错误枚举除 `EditError::Diagnostic` 外由 app 转诊断后 push，§9.1 禁令收紧为「仅 `EditError::Diagnostic` 不单独 push」；§6.7 `EditError::Diagnostic` 行严重级改 `Error`、触发点补「只作失败信号，携带首条 `Severity::Error`；全量诊断在 `EditorHandle.diagnostics`」，§6.2.1 同步）、六项 S3（§9.2 标题改「诊断回传约束（成功与失败路径）」并同步 R-09 与总结；总结去掉阶段 1a 验收归功；总结 §9.1/§9.2 改为 §9.2；删「表中「处置」列的以…」多余「的」；`frontend::import` 行补「（阶段 2；多驱动样例 P1）」；文件末尾补换行符）。阶段 0—3 合计 14.5—19.5 周。
+**一句话总结**：设计文档 v0.10 修复一项 S1（`LoadError::Json` / `VersionMismatch` 缺汇入归属——§9.3「app 转换」条补这两个变体，并把全称口径修正为「除 `EditError::Diagnostic` 之外、且不自带 `Vec<Diagnostic>` 的变体」，「唯一例外」改「唯一不 push」；§5.6 mermaid 在版本不匹配分支补 `App->>Sink: push 转换后的诊断`、补 JSON 解析失败分支；§9.4 补「加载 JSON/版本失败」行）、一项 S2（§9.2「阶段可行性约束」加匹配口径——`T.field` 归约宿主类型、`A::b` 全名匹配、`A::b/c` 斜杠拆分；限定反引号抽取范围；明确中文能力名与 FR/OQ/NFR 编号不参与）、三项 S3（§9.2「诊断回传约束（成功与失败路径）（check_doc.py 可校验）」标记移入加粗内，规则发现正则命中 3/3；R-10 去掉已废弃的「最早交付阶段 ≤ 验收节阶段」判据，改为「必须在该节交付表（含 prose）字面出现」；文件末尾补换行符）。§9.3 的合写形式统一为全名分写，避免朴素匹配器误报。新增 §9.2「汇入完备性（check_doc.py 可校验）」断言，与一致性约束、诊断回传约束、阶段可行性约束并列。阶段 0—3 合计 14.5—19.5 周。
