@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.12（与需求文档 v0.5.12 配套）
+**版本**：v0.13（与需求文档 v0.5.12 配套）
 **绑定需求版本**：v0.5.12
 **状态**：架构基线。对应阶段 0—3 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.12；`docs/CHANGELOG.md`。
@@ -169,7 +169,7 @@ tools/check_doc.py ──▶ 仅 Python 标准库
 | Submodule 命名连接 | `verilite-emit` 固定 `.port(wire)` |
 | 端口名三套规则 | 需求 §7.7 规则一/二/三；实现落点 §7.4 |
 | 成功路径也回传诊断 | `from_json`/`import` 返回 `LoadedProject { project, diagnostics }`（§6.2.4、§6.4）；编辑路径经 `EditorHandle::take_diagnostics`（§6.6）；仿真路径经 `SimHandle::take_diagnostics`（§6.6） |
-| **失败路径也回传诊断** | 自带 `Vec<Diagnostic>` 的 `LoadError::InvalidProject` / `ImportError::Validate` / `ImportError::Parse` / `ImportError::Elaborate` 直接汇入；不自带的 `LoadError::Json` / `LoadError::VersionMismatch` / `ImportError::Io` 由 app 转诊断；全部由 app 汇入 Sink（§5.2、§5.6、§9.3） |
+| **失败路径也回传诊断** | 自带 `Vec<Diagnostic>` 的 `LoadError::InvalidProject` / `ImportError::Validate` / `ImportError::Parse` / `ImportError::Elaborate` 直接汇入；不自带 `Vec<Diagnostic>` 的 `LoadError::Json` / `LoadError::VersionMismatch` / `ImportError::Io` 由 app 转诊断；全部由 app 汇入 Sink（§5.2、§5.6、§9.3） |
 
 ---
 
@@ -811,7 +811,7 @@ impl Project {
 
 - `from_json` 成功时返回 `LoadedProject`：`diagnostics` 是 `check_all` 全量结果，**必须由调用方（app）汇入 `DiagnosticSink`**；core 不直接访问 Sink。
 - 仅当 `diagnostics` 中含 `Severity::Error` 时返回 `Err(LoadError::InvalidProject(diagnostics))`；**`Err` 分支的诊断同样由 app 汇入 Sink**。
-- `from_json` 的 `Json` / `VersionMismatch` 变体**不自带 `Vec<Diagnostic>`**，由 app 按 §9.3「app 转换」条转为 `Diagnostic` 后 push。
+- `from_json` 的 `LoadError::Json` / `LoadError::VersionMismatch` 变体**不自带 `Vec<Diagnostic>`**，由 app 按 §9.3「app 转换」条转为 `Diagnostic` 后 push。
 - `to_json` 不做校验，只序列化。
 
 #### 6.2.5 端口命名（`naming`）
@@ -934,7 +934,7 @@ pub enum ImportError {
 
 - 成功时返回 `LoadedProject`：`diagnostics` 是 `check_all` 全量结果，**必须由调用方（app）汇入 `DiagnosticSink`**；frontend 不直接访问 Sink。
 - 仅当 `diagnostics` 中含 `Severity::Error` 时返回 `Err(ImportError::Validate(diagnostics))`；**`Err` 分支的诊断同样由 app 汇入 Sink**。
-- `Io` 变体**不自带 `Vec<Diagnostic>`**，由 app 按 §9.3「app 转换」条转为 `Diagnostic` 后 push；`Parse` / `Elaborate` / `Validate` 自带 `Vec<Diagnostic>`，由 app 直接汇入 Sink，不重复转换。
+- `ImportError::Io` 变体**不自带 `Vec<Diagnostic>`**，由 app 按 §9.3「app 转换」条转为 `Diagnostic` 后 push；`ImportError::Parse` / `ImportError::Elaborate` / `ImportError::Validate` 自带 `Vec<Diagnostic>`，由 app 直接汇入 Sink，不重复转换。
 
 ### 6.5 `verilite-emit`
 
@@ -1375,9 +1375,9 @@ flowchart LR
 |---|---|---|
 | core 图编辑 | `EditError` | GUI 高亮 + 诊断面板（**仅 `EditError::Diagnostic` 不单独 push**；其余非 `Diagnostic` 变体由 app 转诊断后 push） |
 | core 降级 | `LowerError` | app 层转诊断后 push；失败保留旧网表 |
-| core 加载 | `LoadError` | 拒绝加载 + 诊断（`Json` / `VersionMismatch` 由 app 转诊断后 push；`InvalidProject` 的诊断由 app 汇入 Sink） |
+| core 加载 | `LoadError` | 拒绝加载 + 诊断（`LoadError::Json` / `LoadError::VersionMismatch` 由 app 转诊断后 push；`LoadError::InvalidProject` 的诊断由 app 汇入 Sink） |
 | sim | `StepError` / `RebuildError` / `SimInitError` | GUI 提示 + 诊断；`StepError` 一律暂停仿真；`RebuildError` / `SimInitError` 由 app 转诊断后 push |
-| frontend | `ImportError` | 拒绝导入 + 诊断（`Validate` / `Parse` / `Elaborate` 自带诊断，由 app 汇入 Sink；`Io` 由 app 转诊断后 push） |
+| frontend | `ImportError` | 拒绝导入 + 诊断（`ImportError::Validate` / `ImportError::Parse` / `ImportError::Elaborate` 自带 `Vec<Diagnostic>`，由 app 汇入 Sink；`ImportError::Io` 由 app 转诊断后 push） |
 | emit | `EmitError` | 拒绝导出 + 诊断（由 app 转诊断后 push） |
 | app | `ApplyError` | 保留 pending + 诊断（由 app 转诊断后 push） |
 
@@ -1410,9 +1410,9 @@ flowchart LR
 
 **阶段可行性约束（check_doc.py 可校验）**：§13.x 各节验收项引用的每个反引号 `DiagCode`、类型与接口，必须在该节交付表（含 prose）中**字面出现**（简称不算）；显式标注「在阶段 X 验收」的引用不计入本节。无验收行的节不适用。**匹配口径**：`T.field` 归约到宿主类型 `T`（如 `LoadedProject.diagnostics` → `LoadedProject`）；`A::b` 按全名匹配；`A::b/c` 斜杠合写拆成 `A::b` 与 `A::c` 分别匹配。中文能力名（如「诊断面板」）与 FR/OQ/NFR 编号不参与本校验。
 
-**汇入完备性（check_doc.py 可校验）**：§6.7 表中每个 `枚举::变体`，必须在 §9.3 汇入路径中找到**有效归属**——要么被某条的全名/合写展开命中，要么其所属枚举被裸名列入且该枚举无变体被单独排除。`EditError::Diagnostic` 允许归属为「不 push，已在暂存」。**有效归属判定**：按 `；` 把每条切成段，逐段分类为归属段 / 排除段 / 委托段；命中段必须对该变体给出 push 动作（直接 push 或经 app 转换后 push）；仅出现在排除段（「除…之外」）或委托段（「自带…走…条」）中的出现**不计入归属**。委托必须写条名、不写位置，且被委托条必须字面列出该变体。
+**汇入完备性（check_doc.py 可校验）**：§6.7 表中每个 `枚举::变体`，必须在 §9.3 汇入路径中找到**有效归属**——要么被某条的全名/合写展开命中，要么其所属枚举被裸名列入且该枚举无变体被单独排除。`EditError::Diagnostic` 允许归属为「不 push，已在暂存」。**有效归属判定**：按 `；` 把每条切成段，逐段分类为归属段 / 委托段；段内再按从句细分，**排除从句（「除…之外」）优先于段分类**——同段内即使给出 push 动作，排除从句中的变体仍不计入该段归属。命中段必须对该变体给出 push 动作（直接 push 或经 app 转换后 push）；仅出现在排除从句或委托段（「自带…走…条」）中的出现**不计入归属**。委托必须写条名、不写位置，且被委托条必须字面列出该变体。
 
-**自带声明一致性（check_doc.py 可校验）**：凡文档对 §6.7 表中 9 个错误枚举的变体声称「自带/不自带 `Vec<Diagnostic>`」（含以裸枚举名对全部变体的声称），必须与枚举定义相符。**判定口径**：从 §4.10（`EditError` / `LoadError` / `LowerError` / `SimInitError` / `StepError` / `RebuildError` / `ApplyError`）、§6.4（`ImportError`）、§6.5（`EmitError`）的定义提取各变体 payload 类型，payload 为 `Vec<Diagnostic>` 判为「自带」，否则判为「不自带」；再与声称极性逐条比对。极性按「自带」前是否紧邻「不」判定——「不自带」含子串「自带」，不得用 substring 命中。排除从句（「除…之外」）中的出现不构成自带性声称。非错误枚举（`NodeStimulus` / `Change` / `EntityRef` 等）不参与本校验。
+**自带声明一致性（check_doc.py 可校验）**：凡文档对 §6.7 表中 9 个错误枚举的变体声称「自带/不自带 `Vec<Diagnostic>`」（含以裸枚举名对全部变体的声称），必须与枚举定义相符。**判定口径**：从 §4.10（`EditError` / `LoadError` / `LowerError` / `SimInitError` / `StepError` / `RebuildError` / `ApplyError`）、§6.4（`ImportError`）、§6.5（`EmitError`）的定义提取各变体 payload 类型，payload 为 `Vec<Diagnostic>` 判为「自带」，否则判为「不自带」；再与声称极性逐条比对。极性按「自带」前是否紧邻「不」判定——「不自带」含子串「自带」，不得用 substring 命中。排除从句（「除…之外」）中的出现不构成自带性声称。**书写约束**：自带性声称必须写作「自带 `Vec<Diagnostic>`」或「不自带 `Vec<Diagnostic>`」，极性词紧邻类型字面（不得写「自带诊断」「不自带的」）；列举元素必须是 `枚举::变体` 全名或上述 9 个枚举的裸名，**不得用裸变体名**——`Diagnostic` 既是类型名又是 `EditError` 的变体名，裸名归约会误判；列举须紧邻标记（左或右皆可），以 `/` 或 `、` 连接，中间只允许「的」「变体」「（」「）」。非错误枚举（`NodeStimulus` / `Change` / `EntityRef` 等）不参与本校验。
 
 ### 9.3 诊断生命周期
 
@@ -1771,7 +1771,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.12 |
+| 本文档版本 | v0.13 |
 | **绑定需求版本**（头部独立行） | v0.5.12 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -1811,4 +1811,4 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.12 修复两项 S1 与一项 S2 与两项 S3。S1-1：`ImportError::Parse` / `Elaborate` 自带 `Vec<Diagnostic>` 的改判传播补齐 §6.4 语义条（改为「`Io` 不自带需转换；`Parse`/`Elaborate`/`Validate` 自带直接汇入」）与 §9.3「加载/导入失败」条（补齐四个自带 Vec 的变体），「app 转换」条的位置委托「走上一条」改为条名委托「走「加载/导入失败」条」——v0.10 修对了分类却弄断了通道，属回归。S1-2：§9.2「自带声明一致性」判定口径补全（限定 §6.7 表中 9 个错误枚举；判定源补 §6.5 `EmitError`；极性按「自带」前是否紧邻「不」判定，避免 substring 误报；排除从句不计入声称；非错误枚举不参与）。S2：§9.2「汇入完备性」的「有效归属判定」补切段口径（按 `；` 切段，逐段分类为归属段 / 排除段 / 委托段）。S3：§9.3 两处反引号包裹 § 号去掉；文件末尾补换行符（第 6 版终于落实，以字节校验为准；v0.9—v0.11 三版总结均声称已补而实测皆无）。本轮新增 §9.2 第五条断言「自带声明一致性」，与一致性约束、诊断回传约束、阶段可行性约束、汇入完备性并列。**提交前断言：汇入完备性（新口径）26 变体 0 FAIL；自带声明一致性（新口径）19 全名 + 6 裸名 0 FAIL；阶段可行性 9 token 0 FAIL；§9.2 一致性 16 码 0 FAIL；规则发现 5/5；末尾换行符 True（字节校验）。** 阶段 0—3 合计 14.5—19.5 周。
+**一句话总结**：设计文档 v0.13 修复一项 S1、两项 S2、一项 S3。S1：总结与 diff 对齐——v0.12 总结把 v0.11 的四项修复计入本版，并第 4 次虚报换行符（且标注「字节校验」），本版重写总结并真的补 `\n`（`endswith(b'\n')` → True）。S2-1：§9.2「自带声明一致性」补书写约束（极性词紧邻 `Vec<Diagnostic>` 字面；列举用全名或裸枚举名，禁裸变体名——`Diagnostic` 既是类型名又是 `EditError` 变体名，归约会误判），并把 §3.4／§6.2.4／§6.4／§9.1 四处声称统一为全名形，延续 v0.10「合写统一为全名分写」的既定方向；此前这四处按字面口径贡献 0 条可解析声称，v0.10 的 §6.4 自相矛盾整整一版未被发现即因此。S2-2：§9.2「汇入完备性」把段级互斥分类改为「排除从句优先于段分类」——§9.3「app 转换」条首段同时含「除 `EditError::Diagnostic` 之外」与 push 动作，字面实现会把该变体判成「有 push 归属」，与「唯一不 push」禁令相反；改后与相邻「自带声明一致性」的从句级粒度一致。S3：提交前断言的自带性计数由「19 全名 + 6 裸名」改为「41 条声称 / 25 变体」三元组，旧计数随触发词松紧漂移（19／18／15 各对应一种口径）。**v0.12 总结勘误**：v0.12 实际只改 §9.2 两条断言的判定口径（L1413 切段、L1415 判定源／极性／范围）；其总结记入的 §6.4 语义条、§9.3「加载/导入失败」条、委托改条名、§6.2.4/§6.4 去反引号四项属 v0.11，「文件末尾补换行符」与「本轮新增第五条断言」两项不成立（第五条断言由 v0.11 引入，v0.12 只补其口径）。**提交前断言：汇入完备性 26 变体 0 GAP；自带声明一致性 41 条声称 / 25 变体 0 FAIL（`EditError::Diagnostic` 按排除从句规则不参与）；阶段可行性 9 token（去重）0 FAIL；§9.2 一致性 16 码 0 FAIL；规则发现 5/5；末尾换行符 True。** 阶段 0—3 合计 14.5—19.5 周。
