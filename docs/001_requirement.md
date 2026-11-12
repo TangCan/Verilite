@@ -1,7 +1,7 @@
 # Verilite 需求文档
 
-**版本**：v0.5.12
-**状态**：开工基线。OQ 全部拍板；`check_doc.py` 待 FR-TEST-01 交付（阶段 0 首周）；机械自检项在脚本交付前标 `[待脚本]`
+**版本**：v0.5.13
+**状态**：开工基线。OQ 全部拍板；`check_doc.py` 待 FR-TEST-01 交付（阶段 0 首周，**23 条断言 / 三份文档**）；机械自检项在脚本交付前标 `[待脚本]`
 **修订历史与决策溯源**：`docs/CHANGELOG.md`（本文件不内嵌修订说明、变更台账与决策落地记录）
 
 ---
@@ -192,7 +192,7 @@ Verilite 是一个**运行于 Windows 的、带图形界面的轻量级 FPGA 结
 | FR-PRJ-03 | 导出结构化 Verilog | P1 | 3 | 由 FR-CG-06 覆盖 |
 | FR-PRJ-04 | 版本迁移 | P1 | 3 | v1 → 当前 |
 | FR-PRJ-05 | 波形导出 VCD/CSV | P2 | 4 | 时间戳与 tick 一致 |
-| **FR-TEST-01** | `tools/check_doc.py`（A1—A8、A9a、A10、A4c，**A6 CHANGELOG 版本条目校验**，验收列只增不减检测）交付 | P0 | 0 | 阶段 0 首周提交；CI 强制执行 |
+| **FR-TEST-01** | `tools/check_doc.py` 交付。**检查对象**：`docs/001_requirement.md`、`docs/002_design.md`、`docs/003_tasks.md` 三份。**断言集 23 条** = **A 系列 16 条机械项**（A1、A1 附、A2、A3、A4a、A4b、A4c、A5a、A6、A6 前置、A7 正向、A7 反向、A8、A9a、A10、验收列只增不减；**口径唯一定义处 `docs/CHANGELOG.md` 附录 A**，含 **A6 CHANGELOG 版本条目校验**）+ **K 系列 7 条**（K1—K7，任务分解文档机械校验；**口径唯一定义处 `docs/003_tasks.md` §18**，CHANGELOG 附录 A 登记指针）。A5b 待源码、A9b 人工、A11/A12/A13 待定义，**均不计入 23 条** | P0 | 0 | 阶段 0 首周提交；CI 强制执行；**23 条断言全部可执行，且对三份文档跑出 0 FAIL** |
 
 ### 4.6 仿真语义补充
 
@@ -399,7 +399,7 @@ verilite/
 ├── verilite-app/        # egui + eframe GUI
 ├── verilite-tests/      # golden 电路, 波形回归, TB, 等价断言, 导出互逆
 └── tools/
-    └── check_doc.py     # 文档机械校验（A1—A8、A9a、A10、A4c），阶段 0 交付（FR-TEST-01）
+    └── check_doc.py     # 文档机械校验（23 条 = A 系列 16 + K 系列 7），阶段 0 交付（FR-TEST-01）
 ```
 
 ### 6.2 依赖方向
@@ -767,7 +767,7 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 
 ### 8.2 阶段验收
 
-- **阶段 0**：拼出含 **5 基础 + 3 源 + 11 运算 + 1 子模块 = 20 种**的电路；保存 JSON；重开恢复布局/视口/ID/StimulusConfig/子图/name/removed keys；加载后执行不变量校验（含 root 全部边界保留名）；撤销/重做 100 步；类型不兼容拒绝；级联删除正确；新建子图并实例化；子图内无法拖出 Clock/Reset/Enable（`SourceNodeNotRoot`）；root 第二个 primary 拒绝（`PrimaryClockConflict`）；root 边界非 Data 或保留名拒绝（`ParamInvalid`）；多实例独立激励；子图管理面板删除未引用子图并级联清理；改名迁移（含 Submodule 前缀递归）；`python tools/check_doc.py` 通过 A1—A8、A9a、A10、A4c。
+- **阶段 0**：拼出含 **5 基础 + 3 源 + 11 运算 + 1 子模块 = 20 种**的电路；保存 JSON；重开恢复布局/视口/ID/StimulusConfig/子图/name/removed keys；加载后执行不变量校验（含 root 全部边界保留名）；撤销/重做 100 步；类型不兼容拒绝；级联删除正确；新建子图并实例化；子图内无法拖出 Clock/Reset/Enable（`SourceNodeNotRoot`）；root 第二个 primary 拒绝（`PrimaryClockConflict`）；root 边界非 Data 或保留名拒绝（`ParamInvalid`）；多实例独立激励；子图管理面板删除未引用子图并级联清理；改名迁移（含 Submodule 前缀递归）；`python tools/check_doc.py` 通过 **23 条断言（A 系列 16 条机械项 + K 系列 7 条）**。
 - **阶段 1a / MVP（仅 P0 验收）**：计数器配主时钟、toggle Input/Reset/Enable、运行仿真，连线按 0/1/X/Z 着色、单步有短暂反馈、波形正确；纯组合无主时钟可交互；delta 超限诊断；多驱动 X；rebuild 按 4.6.2 延续；复位按 4.6.6 序列；同步/异步 toggle 时序；多实例独立；已删除实例键管理；Clock-kind 边界未连接 = 实例级降效 + `ClockBoundaryUnconnected` Warning。
 - **阶段 1b**：9 种 P1 运算节点可拖出、渲染、参数编辑、仿真单测通过。
 - **阶段 2**：V1—V5 渲染仿真；V3 从 0 起跑；V2 隐式扩展；V3/V4 root 时钟源识别 + primary 按声明顺序置位；V5 子模块 clk 推断为 Clock 边界；解析错误有文件/行/列/消息；子模块进入/返回；复位值不一致报 `DffParamsInvalid`；单模块 `.v` 导入为 root；导入经同一校验入口；Reset/Enable 按算法区分；不可推断 PortKind 报 `ParamInvalid`。
@@ -887,7 +887,7 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | FR-VF-01 导入校验 | 导入含子图 Clock 的 `.v` → 拒绝 + `SourceNodeNotRoot`；导入双 primary `.v` → 拒绝 + `PrimaryClockConflict`；导入 root 边界保留名 → 拒绝 + `ParamInvalid` |
 | **FR-CG-06 导出互逆** | 按 9.3.1 fixture 逐一执行：25 kind 断言图等价（9.2.1）；Lut 断言功能等价（9.2.3）；重点覆盖 Resize 两 mode、Slice、Concat、nand 两节点、DFF 6 份归一化、Submodule 命名连接 + Clock 边界 PortKind 传递；不可推断 PortKind 报 `ParamInvalid`；Enable 边界导入未交付报 `ParamInvalid` |
 | NFR-03 B1—B5 | 见 9.6 |
-| **FR-TEST-01 `check_doc.py`** | 阶段 0 交付后 CI 执行 A1—A8、A9a、A10、A4c；A6 比对 `CHANGELOG.md` 对应版本条目；验收列只增不减检测 |
+| **FR-TEST-01 `check_doc.py`** | 阶段 0 交付后 CI 执行 **23 条断言（A 系列 16 条机械项 + K 系列 7 条）**，检查对象 001/002/003 三份；A6 比对 `CHANGELOG.md` 对应版本条目；验收列只增不减检测 |
 
 **TB 清单**：V1—V5 各一份 Icarus testbench，生成 golden 波形。
 
@@ -906,6 +906,7 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 ### 9.5 自检清单（每次修订必过；阶段 0 交付后由 `tools/check_doc.py` 强制执行）
 
 > **执行模式**：人工 / 机械（阶段 0 后 CI）/ 待源码（阶段 0 后 CI）/ **待脚本（FR-TEST-01 交付前）**。
+> **检查对象与断言集**（OQ-96）：`check_doc.py` 覆盖 **001 / 002 / 003 三份文档**，断言集 **23 条** = 本清单的 **A 系列 16 条机械项**（共 15 行，其中 A7 一行含正向与反向两条；A5b 待源码、A9b 人工不计入）+ **K 系列 7 条**（K1—K7，唯一定义处 `docs/003_tasks.md` §18，本清单不重复定义）。逐条口径见 `docs/CHANGELOG.md` 附录 A。
 > **硬规则**：标 `[x]` 的机械项必须附脚本输出摘要；`check_doc.py` 交付前，机械项一律 `[待脚本]`，人工不得先打勾。
 > **例外**：单点 grep 可判定的机械项（A5a）允许人工执行，但必须附命令原文与**未经转述的输出原文**，不得只写结论。命令须锚定到目标代码行，避免命中本自检清单自身的引用文本（OQ-94）。
 > **验收列纪律**：缩减验收要素必须在 `docs/CHANGELOG.md` 对应版本条目记录；由 `check_doc.py` 比对 git diff 与该条目。
@@ -1060,6 +1061,8 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 | **OQ-93** | **附录 B 只列已提交的历史版本**；`prev_commit` 由 `git log` 回溯解析（第一个文档版本头 token ≠ 当前版本的 commit），当前版本取工作树或 `HEAD`；删除「待提交」永久例外 | 已关闭 |
 | **OQ-94** | **A5a 命令须锚定目标代码行**（`^    pub name_index`），避免命中自检清单自身的引用文本；须附未经转述的输出原文 | 已关闭 |
 | **OQ-95** | **台账与表格机器可读口径**：`Changed FR IDs` 段只含纯 ID 列表项，否定性批注移入 `Fixed`；Markdown 表格分列按未转义竖线切分，转义竖线（反斜杠+竖线）不作分隔符 | 已关闭 |
+| **OQ-96** | **FR-TEST-01 检查对象扩至 001/002/003 三份、断言集扩至 23 条**：A 系列 **16 条**机械项（口径唯一定义处 CHANGELOG 附录 A）+ K 系列 **7 条**（唯一定义处 003 §18，附录 A 登记指针）；**废弃「A1—A8、A9a、A10、A4c」家族简写作为计数口径**（该简写把 A4c 重复计入 A4，且漏计 A1 附 / A4a / A4b / A6 前置 / A7 反向）；关闭 003 §12「OQ 门 ①」 | 已关闭 |
+| **OQ-97** | **B1—B5 双口径分离**：CI nightly 是**门禁非阻塞**的趋势观测，**达标判定属阶段 4 人工验收**；002 §12.5 与 §13.6 同步措辞，本文 §8.2 阶段 4「B1—B5 达标」语义不变；003 T4-05 / M4 撤回「不阻塞 M4」的单方面放宽；关闭 003 §12「OQ 门 ④」 | 已关闭 |
 | OQ-02 | 波形库：`egui_plot` 阶梯线（阶段 1a 开工前确认实现细节，不阻塞） | 待定（非阻塞） |
 | OQ-04 | 行为级 Verilog 范围：阶段 3 再评估 | 待定（非阻塞） |
 
@@ -1085,4 +1088,4 @@ pub struct FlatPort { pub name: String, pub width: u32, pub kind: PortKind, pub 
 
 ---
 
-**一句话总结**：Verilite v0.5.12 是台账与断言口径定点补丁，**§1—§9 功能需求语义零改动**：A7 反向改为「§10 定义行 + CHANGELOG `Decisions` 双落地」（OQ-91 取代 OQ-86，OQ-80 的交叉引用恢复要求由 OQ-81 剥离政策取代）；A6 前置版本头按 token 比较并承认别名 `v0.5 ≡ v0.5.0`（OQ-92）；附录 B 只列历史版本、`prev_commit` 由 `git log` 回溯解析，删除「待提交」永久例外（OQ-93）；A5a 改用锚定 grep 命令并附未经转述的输出原文（OQ-94）；台账段保持纯 ID 集合、表格分列按未转义竖线（OQ-95）；版本头 `check_doc` 统一为 `check_doc.py`。**开工前置条件已满足；14.5—19.5 周可交付阶段 0—3。**
+**一句话总结**：Verilite v0.5.13 是**开工门收口补丁**，§4 仅 **FR-TEST-01** 一行变更（检查对象由 001/002 扩至 **001/002/003 三份**；断言集由家族简写改为**逐条枚举 23 条** = A 系列 16 条机械项 + K 系列 7 条），**其余 70 条 FR 逐字零改动**。**OQ-96**：A 系列口径唯一定义处为 CHANGELOG 附录 A、K 系列为 003 §18（附录 A 登记指针），并**废弃「A1—A8、A9a、A10、A4c」作为计数口径**——该简写把 A4c 重复计入 A4，且漏计 A1 附 / A4a / A4b / A6 前置 / A7 反向，实际机械项为 **16 条**而非 11 条。**OQ-97**：分离 B1—B5 的**CI 门禁非阻塞**与**阶段 4 人工验收须达标**两个口径，消除 002 §12.5 与 §13.6 的表面矛盾，本文 §8.2 阶段 4 验收语义不变。§9.5 增「检查对象与断言集」说明（本清单 15 行机械项对应 16 条断言，A7 一行含正反两条）。**旧家族简写残留三处一并对齐**：§6.1 目录树 `check_doc.py` 注释、§8.2 阶段 0 验收末句、§9.3 测试用例表 FR-TEST-01 行，全部改为「23 条断言（A 系列 16 条机械项 + K 系列 7 条）」；§8.2 阶段 0 的该项验收由此**收紧**（覆盖面从家族简写的 11 条扩到逐条 23 条），属只增不减。全文其余两处简写命中（§10 OQ-96 行与本总结）均为**禁用条款的元提及**，不作计数。**另补文末换行符**：本文与 `docs/CHANGELOG.md` 此前均缺末尾换行符（HEAD 即如此），本版各补一个 CRLF，使四份文档与 002 §1.3「文末产物」、003 K6 的口径一致；无 bare LF。**本版关闭 003 §12 的 OQ 门 ① 与 ④**：T0-16 / T0-17 解除阻塞，M0—M4 链路恢复；T4-05 / M4 验收恢复为上游「B1—B5 达标」。**OQ 门 ②（`run_cycles` 超上限处置）与 ③（工期承诺）仍未结论**——前者阻塞阶段 1a 的 T1a-06 及其 6 个下游任务，后者只阻塞对外工期承诺。**提交前断言（实测）：A1 现役 FR 71 == §8.1 阶段矩阵并集 71，跨阶段重复 0、双向差集空；A6 变更集 = {FR-TEST-01}，与 CHANGELOG v0.5.13 `Changed FR IDs` 逐字相等，新增 / 删除 FR 各 0；FR-TEST-01 验收要素删除 0、新增 1（只增不减）；A6 前置 附录 B 17 行 hash 全可解析且版本头 token 全匹配（别名 `v0.5 ≡ v0.5.0` 生效），其中 v0.5.11 `5bee67b` 非 `HEAD` 祖先——盲区已登记，按现行口径不判 FAIL；A7 反向 OQ-96 / OQ-97 均在 §10 有定义行、状态「已关闭」，且均在 CHANGELOG v0.5.13 `Decisions` 落地；四份文档表格列数逐块一致、文末总结段均存在、末尾换行符均 True。** **开工前置条件已满足；14.5—19.5 周承诺待 OQ-06 重开复核。**
