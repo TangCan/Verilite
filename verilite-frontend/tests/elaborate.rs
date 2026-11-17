@@ -1,12 +1,14 @@
-//! T2-03 判据（任务文档 §8.1）：两层嵌套样例展开通过、实例路径可查询。
+//! T2-03 / T2-04 判据（任务文档 §8.1）：两层嵌套样例展开通过、实例路径可查询；
+//! root 保留名输入端口识别为 Clock/Reset/Enable 源节点，第一个 Clock 置 primary。
 //!
 //! 夹具是唯一来源：`verilite-tests/fixtures/verilog/`，与 T2-02 的解析判据同一批文件。
 //! 夹具覆盖不到的口径（参数特化、别名、多驱动、环与多顶层、拒收形状）用内联源码补，
 //! 内联源码只写形状，不重复夹具已覆盖的组合。
 
 use verilite_core::{
-    validate, DiagCode, Diagnostic, Direction, Edge, GraphId, InstancePath, Logic4, LogicVec,
-    NodeId, NodeKind, PrimitiveParams, Project, ResetKind, Severity,
+    validate, ClockStimulus, DiagCode, Diagnostic, Direction, Edge, EnableStimulus, GraphId,
+    InstancePath, Logic4, LogicVec, NodeId, NodeKind, NodeStimulus, PortKind, PrimitiveParams,
+    Project, ResetKind, ResetStimulus, Severity,
 };
 use verilite_frontend::elaborate::{elaborate, instance_paths};
 use verilite_frontend::parse::parse;
@@ -102,20 +104,77 @@ fn assert_ports(p: &Project, graph: GraphId, node: NodeId, want: &[(&str, Direct
     assert_eq!(got, want, "图 `{}` 节点 `{}`", g.name, g.nodes[&node].name);
 }
 
-/// 结构不变量：除 T2-04 / T2-05 明确尚未做的两类外不得有 Error。
+/// root 源节点断言（FR-VF-11）：NodeKind、`PrimitiveParams::None`、单个 1 位 Out 端口且
+/// PortKind 与源类型一致。激励参数不在节点上，另由 `clock_stim` 一类 helper 查。
+fn assert_source(p: &Project, name: &str, kind: NodeKind, port_kind: PortKind) -> NodeId {
+    let root = p.root;
+    let id = node_named(p, root, name);
+    let g = &p.graphs[&root];
+    assert_eq!(
+        g.nodes[&id].kind, kind,
+        "root 节点 `{name}` 应为 {kind:?} 源"
+    );
+    assert_eq!(g.nodes[&id].params, PrimitiveParams::None);
+    let port_name = format!("{kind:?}.out");
+    assert_ports(p, root, id, &[(&port_name, Direction::Out, 1)]);
+    assert_eq!(g.ports[&g.nodes[&id].ports[0]].kind, port_kind);
+    id
+}
+
+/// root 边界节点断言：仍是 Input/Output，且 params 恒 `Boundary { port_kind }`。
+fn assert_boundary(p: &Project, graph: GraphId, name: &str, kind: NodeKind, port_kind: PortKind) {
+    let id = node_named(p, graph, name);
+    assert_eq!(p.graphs[&graph].nodes[&id].kind, kind);
+    assert_eq!(
+        p.graphs[&graph].nodes[&id].params,
+        PrimitiveParams::Boundary { port_kind }
+    );
+}
+
+fn clock_stim(p: &Project, name: &str) -> ClockStimulus {
+    p.stimulus
+        .clock
+        .get(&InstancePath::root(name))
+        .cloned()
+        .unwrap_or_else(|| panic!("root 时钟 `{name}` 缺激励条目"))
+}
+
+fn primary_names(p: &Project) -> Vec<String> {
+    let mut names: Vec<String> = p
+        .stimulus
+        .clock
+        .iter()
+        .filter(|(_, c)| c.primary)
+        .map(|(path, _)| path.0.join("/"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// 结构不变量：除 T2-05 明确尚未做的一类外不得有 Error。
 ///
-/// 豁免一「root 边界用了保留名」：root 端口名识别与改名属 T2-04，本阶段沿用源码名。
-/// 豁免二「Data 连到 Clock / Reset / Enable」：边界 PortKind 推断属 T2-05，本阶段所有边界
-/// 一律 Data，而 `Dff.clk` / `Dff.rst` 按端口形状表恒为 Clock / Reset kind。
-/// 其余不变量（连线位宽与方向、子模块端口与子图边界一致、图名唯一、DFF 参数归一化、
-/// id 水位）在本阶段就必须成立。
+/// 唯一豁免「Data 连到 Clock / Reset / Enable」：子图边界 PortKind 推断属 T2-05，本阶段子图
+/// 边界一律 Data，而 `Dff.clk` / `Dff.rst` 按端口形状表恒为 Clock / Reset kind。
+/// root 侧自 T2-04 起已无豁免：保留名输入端口成了源节点，既不再触发「root 边界用了保留名」，
+/// 也不再触发 Data→Clock。其余不变量（连线位宽与方向、子模块端口与子图边界一致、图名唯一、
+/// DFF 参数归一化、id 水位）在本阶段就必须成立。
 fn assert_sound(p: &Project) {
-    let deferred = [
-        "uses a reserved name",
-        "connects Data to Clock",
-        "connects Data to Reset",
-        "connects Data to Enable",
-    ];
+    assert_no_errors_except(
+        p,
+        &[
+            "connects Data to Clock",
+            "connects Data to Reset",
+            "connects Data to Enable",
+        ],
+    );
+}
+
+/// 零豁免：整张 Project 必须完全通过 `check_all`。
+fn assert_fully_sound(p: &Project) {
+    assert_no_errors_except(p, &[]);
+}
+
+fn assert_no_errors_except(p: &Project, deferred: &[&str]) {
     let bad: Vec<String> = validate::check_all(p)
         .into_iter()
         .filter(|d| d.severity == Severity::Error)
@@ -207,17 +266,8 @@ fn v1_keeps_hierarchy_and_degrades_nand_to_and_plus_not() {
         node_named(&p, blk, name);
     }
 
-    // V1 的 root 端口名都不是保留名，故本例连「保留名」这条豁免都不需要。
-    let errors: Vec<String> = validate::check_all(&p)
-        .into_iter()
-        .filter(|d| d.severity == Severity::Error)
-        .map(|d| d.message)
-        .collect();
-    assert!(
-        errors.is_empty(),
-        "V1 应完全通过 check_all：{}",
-        errors.join(" / ")
-    );
+    // V1 的 root 端口名都不是保留名，故本例连子图边界推断那条豁免都不需要。
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -275,7 +325,21 @@ fn v3_counter_maps_always_to_dff_plus_add_with_zero_init() {
     let out = node_named(&p, root, "q");
     assert_ports(&p, root, out, &[("Output.in0", Direction::In, 4)]);
     assert_eq!(wires_into(&p, root, out, 0), vec![(q, 2, 4)]);
-    assert_sound(&p);
+
+    // T2-04：`input clk` 成了 Clock 源而不是边界，故 Dff.clk 不再需要 Data→Clock 豁免。
+    let clk = assert_source(&p, "clk", NodeKind::Clock, PortKind::Clock);
+    assert_eq!(wires_into(&p, root, q, 1), vec![(clk, 0, 1)]);
+    assert_eq!(
+        clock_stim(&p, "clk"),
+        ClockStimulus {
+            period_cycles: 1,
+            primary: true,
+            running: true
+        }
+    );
+    assert_eq!(primary_names(&p), vec!["clk".to_owned()]);
+    assert!(p.stimulus.reset.is_empty() && p.stimulus.enable.is_empty());
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -342,7 +406,25 @@ fn v4_normalizes_reset_value_and_keeps_the_body_reg_init() {
     assert_eq!(wires_into(&p, root, cat, 0), vec![(slice, 1, 7)]);
     assert_eq!(wires_into(&p, root, cat, 1), vec![(din, 0, 1)]);
     assert_eq!(wires_into(&p, root, q, 0), vec![(cat, 2, 8)]);
-    assert_sound(&p);
+
+    // T2-04：非 ANSI 端口表 `(clk, rst, din, q)` 里只有 clk/rst 是保留名，din 仍是 Data 边界。
+    let clk = assert_source(&p, "clk", NodeKind::Clock, PortKind::Clock);
+    let rst = assert_source(&p, "rst", NodeKind::Reset, PortKind::Reset);
+    assert_boundary(&p, root, "din", NodeKind::Input, PortKind::Data);
+    assert_boundary(&p, root, "q", NodeKind::Output, PortKind::Data);
+    assert_eq!(wires_into(&p, root, q, 1), vec![(clk, 0, 1)]);
+    assert_eq!(wires_into(&p, root, q, 2), vec![(rst, 0, 1)]);
+    assert_eq!(primary_names(&p), vec!["clk".to_owned()]);
+    // 默认同步复位 + 高有效 + 停在非激活电平（需求 §4.6.9）。
+    assert_eq!(
+        p.stimulus.reset[&InstancePath::root("rst")],
+        ResetStimulus {
+            active_low: false,
+            value: Logic4::Zero
+        }
+    );
+    assert!(p.stimulus.enable.is_empty());
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -390,6 +472,14 @@ fn v5_two_level_hierarchy_and_queryable_instance_paths() {
     assert_eq!(reset, ResetKind::None);
     assert_eq!(init, LogicVec::filled(2, Logic4::X));
     assert_eq!(rv, None);
+
+    // T2-04 只认 root：顶层 clk 是 Clock 源；子图的同名 clk 仍是 Data 边界，推断属 T2-05。
+    // Clock→Submodule 的 Data 端口属兼容矩阵的「仅观察」，故 root 侧无豁免。
+    let clk = assert_source(&p, "clk", NodeKind::Clock, PortKind::Clock);
+    assert_boundary(&p, reg, "clk", NodeKind::Input, PortKind::Data);
+    assert_eq!(wires_into(&p, root, u_slice, 0), vec![(clk, 0, 1)]);
+    assert_eq!(primary_names(&p), vec!["clk".to_owned()]);
+    assert_eq!(p.stimulus.clock.len(), 1);
     assert_sound(&p);
 }
 
@@ -411,6 +501,179 @@ fn v2_width_mismatch_points_at_the_resize_marker() {
     assert_eq!(loc.file, "V2_ripple_adder.v");
     assert_eq!(loc.line, 39);
     assert!(d.message.contains("assign wide[7:0] = sum;"));
+}
+
+// ---------- root 端口名识别与 primary 置位（T2-04） ----------
+
+#[test]
+fn every_reserved_root_input_name_maps_to_its_source_kind() {
+    let p = inline(
+        "module top(input clk, clock, clk_1, rst, reset, nrst, resetn, rst_1,\n\
+         \x20           en, enable, ce, en_1, output y);\n\
+         \x20 assign y = clk;\nendmodule\n",
+    );
+    for (name, kind, pk) in [
+        ("clk", NodeKind::Clock, PortKind::Clock),
+        ("clock", NodeKind::Clock, PortKind::Clock),
+        ("clk_1", NodeKind::Clock, PortKind::Clock),
+        ("rst", NodeKind::Reset, PortKind::Reset),
+        ("reset", NodeKind::Reset, PortKind::Reset),
+        ("nrst", NodeKind::Reset, PortKind::Reset),
+        ("resetn", NodeKind::Reset, PortKind::Reset),
+        ("rst_1", NodeKind::Reset, PortKind::Reset),
+        ("en", NodeKind::Enable, PortKind::Enable),
+        ("enable", NodeKind::Enable, PortKind::Enable),
+        ("ce", NodeKind::Enable, PortKind::Enable),
+        ("en_1", NodeKind::Enable, PortKind::Enable),
+    ] {
+        assert_source(&p, name, kind, pk);
+    }
+    assert_eq!(p.stimulus.clock.len(), 3);
+    assert_eq!(p.stimulus.reset.len(), 5);
+    assert_eq!(p.stimulus.enable.len(), 4);
+    assert_eq!(primary_names(&p), vec!["clk".to_owned()]);
+    // 导出顺序把 primary 排最前（需求 §7.7 规则二），与识别结果对得上。
+    assert_eq!(
+        verilite_core::emission_order(&p, p.root)[0],
+        node_named(&p, p.root, "clk")
+    );
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn primary_follows_the_port_list_order_not_the_body_declaration_order() {
+    let p = inline(
+        "module top(clk_1, clk, y);\n  input clk;\n  input clk_1;\n  output y;\n\
+         \x20 assign y = clk;\nendmodule\n",
+    );
+    assert_source(&p, "clk", NodeKind::Clock, PortKind::Clock);
+    assert_source(&p, "clk_1", NodeKind::Clock, PortKind::Clock);
+    assert_eq!(primary_names(&p), vec!["clk_1".to_owned()]);
+    assert_eq!(
+        clock_stim(&p, "clk"),
+        ClockStimulus {
+            period_cycles: 1,
+            primary: false,
+            running: true
+        }
+    );
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn a_root_without_reserved_names_has_no_source_and_no_stimulus() {
+    let p = inline("module top(input d, output y);\n  assign y = ~d;\nendmodule\n");
+    assert_boundary(&p, p.root, "d", NodeKind::Input, PortKind::Data);
+    assert!(p.stimulus.clock.is_empty());
+    assert!(p.stimulus.reset.is_empty());
+    assert!(p.stimulus.enable.is_empty());
+    assert!(p.stimulus.inputs.is_empty());
+    // 零个 primary Clock 合法（需求 §4.6.5），推进改走 step_delta。
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn near_miss_names_stay_data_boundaries() {
+    let p = inline(
+        "module top(input clock_1, clk_a, CLK, en1, _clk, reset_1, enable_1, output y);\n\
+         \x20 assign y = clock_1;\nendmodule\n",
+    );
+    for name in [
+        "clock_1", "clk_a", "CLK", "en1", "_clk", "reset_1", "enable_1",
+    ] {
+        assert_boundary(&p, p.root, name, NodeKind::Input, PortKind::Data);
+    }
+    assert!(p.stimulus.clock.is_empty());
+    assert!(p.stimulus.reset.is_empty());
+    assert!(p.stimulus.enable.is_empty());
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn reset_and_enable_sources_take_their_default_stimulus() {
+    let p = inline(
+        "module top(input rst, input en, output y, output z);\n\
+         \x20 assign y = rst;\n  assign z = en;\nendmodule\n",
+    );
+    assert_source(&p, "rst", NodeKind::Reset, PortKind::Reset);
+    assert_source(&p, "en", NodeKind::Enable, PortKind::Enable);
+    assert_eq!(
+        p.stimulus.reset[&InstancePath::root("rst")],
+        ResetStimulus {
+            active_low: false,
+            value: Logic4::Zero
+        }
+    );
+    assert_eq!(
+        p.stimulus.enable[&InstancePath::root("en")],
+        EnableStimulus { value: Logic4::One }
+    );
+    assert!(p.stimulus.clock.is_empty());
+    // Reset/Enable → Output 的 Data 端口属兼容矩阵的「仅观察」，故接 assign 直传是合法的。
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn submodule_ports_named_clk_are_not_recognized_as_sources() {
+    let p = inline(
+        "module leaf(input clk, input d, output reg q);\n  always @(posedge clk) q <= d;\nendmodule\n\
+         module top(input c, input d, output q);\n  leaf u (.clk(c), .d(d), .q(q));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Data);
+    assert_boundary(&p, p.root, "c", NodeKind::Input, PortKind::Data);
+    assert_eq!(count_kind(&p, leaf, |k| matches!(k, NodeKind::Clock)), 0);
+    assert_eq!(count_kind(&p, p.root, |k| matches!(k, NodeKind::Clock)), 0);
+    assert!(p.stimulus.clock.is_empty());
+    assert_sound(&p);
+}
+
+#[test]
+fn a_multi_bit_reserved_root_input_is_rejected() {
+    let d = inline_err("module top(input [3:0] clk, output y);\n  assign y = clk[0];\nendmodule\n");
+    assert_eq!(d.code, DiagCode::ParamInvalid);
+    assert!(
+        d.message.contains("FR-VF-11")
+            && d.message.contains("4 位")
+            && d.message.contains("恒 1 位"),
+        "应点名识别集与位宽冲突：{}",
+        d.message
+    );
+    assert!(d.message.contains("input [3:0] clk"), "{}", d.message);
+    let loc = d.source.expect("诊断须带源码定位");
+    assert_eq!(loc.file, "inline.v");
+    assert_eq!(loc.line, 1);
+}
+
+#[test]
+fn a_reserved_root_output_stays_data_for_load_validation_to_reject() {
+    let p = inline("module top(input d, output clk);\n  assign clk = d;\nendmodule\n");
+    // 源节点只从 input 识别（需求 §4.6.10 把 Clock/Reset/Enable 导出为顶层 input），
+    // 故 output clk 仍是 Data 边界，由加载校验按保留名拒收（需求 §7.7 规则三，T2-07 接入）。
+    assert_boundary(&p, p.root, "clk", NodeKind::Output, PortKind::Data);
+    assert!(p.stimulus.clock.is_empty());
+    let bad: Vec<String> = validate::check_all(&p)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].contains("uses a reserved name"), "{}", bad[0]);
+}
+
+#[test]
+fn the_recognized_primary_clock_reaches_the_lowered_netlist() {
+    let p = elaborate_ok("V3_counter4.v");
+    let flat = verilite_core::lower_to_flat(&p, p.root).expect("V3 应可降级");
+    assert!(flat.has_primary_clock(), "V3 降级后应有主时钟");
+    assert_eq!(
+        flat.stimulus[&InstancePath::root("clk")],
+        NodeStimulus::Clock {
+            period_cycles: 1,
+            primary: true,
+            running: true
+        }
+    );
 }
 
 // ---------- 层次与实例路径 ----------
@@ -751,7 +1014,7 @@ fn negedge_always_keeps_its_edge() {
     assert_eq!(edge, Edge::Negedge);
     assert_eq!(reset, ResetKind::None);
     assert_eq!(init, LogicVec::filled(1, Logic4::X));
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 // ---------- 拒收与定位 ----------

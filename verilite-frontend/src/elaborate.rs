@@ -1,20 +1,24 @@
-//! 展开：`Ast → Project`（需求 FR-VF-03 / §4.6.8 / §4.6.10 / §4.6.11，设计 §5.2 / §7.6）。
+//! 展开：`Ast → Project`（需求 FR-VF-03 / FR-VF-11 / §4.6.8 / §4.6.10 / §4.6.11，设计 §5.2 / §7.6）。
 //!
 //! 一个模块实例化环境（`ModKey`）对应一张图：参数特化后同环境的实例共用子图，不同环境各建一张。
 //! 图内建节点分两遍——先按声明与语句把**驱动关系**记进线网表（每 bit 一组源），再把所有待连
 //! 端口一次性解析成连线。分两遍的理由：`assign` 与实例语句可以前向引用后文才声明驱动的线网，
 //! 一遍建线会迫使源码按拓扑序书写。
 //!
-//! 本阶段不做的事（各有归属任务，见 003）：root 端口名识别与 primary 置位（T2-04）、子图边界
-//! PortKind 推断（T2-05）、Resize 插入（T2-06）、`check_all` 集成（T2-07）、自动布局（T2-08）。
-//! 因此这里所有边界一律 `PortKind::Data`，位宽不等一律报 `WidthMismatch` 而不是近似映射。
+//! root 的保留名输入端口按 FR-VF-11 识别为 Clock/Reset/Enable **源节点**而不是边界：需求 §4.6.11
+//! 规定 root 边界恒 Data、子图内不得有源节点，故时钟/复位/使能语义在 root 只能由源节点表达。
+//!
+//! 本阶段不做的事（各有归属任务，见 003）：子图边界 PortKind 推断（T2-05）、Resize 插入（T2-06）、
+//! `check_all` 集成（T2-07）、自动布局（T2-08）。因此这里所有边界一律 `PortKind::Data`，
+//! 位宽不等一律报 `WidthMismatch` 而不是近似映射。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use verilite_core::{
-    port_specs, CircuitGraph, DiagCode, Diagnostic, Direction, GraphId, InstancePath, Logic4,
-    LogicVec, Node, NodeId, NodeKind, Port, PortId, PortKind, PortSpec, PrimitiveParams, Project,
-    ResetKind, SmallVec, SubmoduleRef, Wire,
+    is_reserved, port_specs, CircuitGraph, ClockStimulus, DiagCode, Diagnostic, Direction,
+    EnableStimulus, GraphId, InstancePath, Logic4, LogicVec, Node, NodeId, NodeKind, Port, PortId,
+    PortKind, PortSpec, PrimitiveParams, Project, ResetKind, ResetStimulus, SmallVec,
+    StimulusConfig, SubmoduleRef, Wire,
 };
 
 use crate::ast::{
@@ -190,18 +194,21 @@ impl<'a> Ctx<'a> {
             }
         }
         let root_mod = self.pick_root()?;
-        let mut shared = Shared::default();
-        let root = shared.module_graph(
-            self,
-            ModKey {
-                module: root_mod.name.text.clone(),
-                env: Env::new(),
-            },
-        )?;
+        let key = ModKey {
+            module: root_mod.name.text.clone(),
+            env: Env::new(),
+        };
+        let mut shared = Shared {
+            root_key: Some(key.clone()),
+            ..Shared::default()
+        };
+        let root = shared.module_graph(self, key)?;
+        let stimulus = root_stimulus(&shared);
         Ok(Project {
             graphs: shared.graphs,
             root,
             next_graph_id: shared.next_graph_id,
+            stimulus,
             ..Project::default()
         })
     }
@@ -256,6 +263,44 @@ struct Shared {
     keys: HashMap<ModKey, GraphId>,
     stack: Vec<ModKey>,
     next_graph_id: GraphId,
+    /// root 的图身份。root 从不被实例化（`pick_root` 保证），故该 key 只命中 root 那一次建图。
+    root_key: Option<ModKey>,
+    /// root 识别出的源节点名，按模块端口声明顺序（FR-VF-11 / OQ-61）。
+    root_clocks: Vec<String>,
+    root_resets: Vec<String>,
+    root_enables: Vec<String>,
+}
+
+/// 激励默认值（需求 §4.6.7 / §4.6.9）：主时钟 `period_cycles = 1` 且运行中；Reset 默认高有效、
+/// 停在非激活电平 0；Enable 默认 1。primary 只给声明顺序里的第一个 Clock。
+fn root_stimulus(shared: &Shared) -> StimulusConfig {
+    let mut s = StimulusConfig::default();
+    for (i, name) in shared.root_clocks.iter().enumerate() {
+        s.clock.insert(
+            InstancePath::root(name.clone()),
+            ClockStimulus {
+                period_cycles: 1,
+                primary: i == 0,
+                running: true,
+            },
+        );
+    }
+    for name in &shared.root_resets {
+        s.reset.insert(
+            InstancePath::root(name.clone()),
+            ResetStimulus {
+                active_low: false,
+                value: Logic4::Zero,
+            },
+        );
+    }
+    for name in &shared.root_enables {
+        s.enable.insert(
+            InstancePath::root(name.clone()),
+            EnableStimulus { value: Logic4::One },
+        );
+    }
+    s
 }
 
 impl Shared {
@@ -278,8 +323,9 @@ impl Shared {
         }
         let id = self.next_graph_id;
         self.next_graph_id += 1;
+        let is_root = self.root_key.as_ref() == Some(&key);
         self.stack.push(key.clone());
-        let built = Build::new(ctx, self, id, m, &key.env).run();
+        let built = Build::new(ctx, self, id, m, &key.env, is_root).run();
         self.stack.pop();
         let g = built?;
         self.graphs.insert(id, g);
@@ -299,6 +345,7 @@ struct Build<'a, 'c, 's> {
     nets: HashMap<String, Net>,
     pending: Vec<Pending>,
     used: HashSet<String>,
+    is_root: bool,
 }
 
 impl<'a, 'c, 's> Build<'a, 'c, 's> {
@@ -308,6 +355,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
         id: GraphId,
         m: &'a Module,
         overrides: &Env,
+        is_root: bool,
     ) -> Self {
         Self {
             ctx,
@@ -318,6 +366,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
             nets: HashMap::new(),
             pending: Vec::new(),
             used: HashSet::new(),
+            is_root,
         }
     }
 
@@ -326,6 +375,12 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
         let ports = self.collect_ports()?;
         self.declare_nets(&ports)?;
         for p in &ports {
+            if self.is_root && p.dir == Dir::Input {
+                if let Some(kind) = root_source_kind(&p.name) {
+                    self.source(p, kind)?;
+                    continue;
+                }
+            }
             self.boundary(p)?;
         }
         let items: &'a [Item] = &self.m.items;
@@ -488,6 +543,42 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// root 保留名输入端口 → 源节点（FR-VF-11）。源节点只有一个 1 位 Out 端口，
+    /// 故同名线网恒 1 位；激励值不落在节点参数上，由 `root_stimulus` 写进 `StimulusConfig`。
+    fn source(&mut self, p: &PortInfo, kind: NodeKind) -> Result<(), Diagnostic> {
+        if p.width != 1 {
+            return Err(self.ctx.diag(
+                DiagCode::ParamInvalid,
+                format!(
+                    "root 端口 `{}` 按 FR-VF-11 识别为 {kind:?} 源，但声明为 {} 位；源节点恒 1 位",
+                    p.name, p.width
+                ),
+                p.span,
+            ));
+        }
+        let specs = self.specs(kind, &PrimitiveParams::None);
+        let node = self.make(kind, &p.name, PrimitiveParams::None, specs);
+        let ep = self.pin(node, 0);
+        self.nets.insert(
+            p.name.clone(),
+            Net {
+                width: 1,
+                drive: vec![vec![Src {
+                    src: SrcRef::Ep(ep),
+                    bit: 0,
+                }]],
+                init: None,
+            },
+        );
+        let slot = match kind {
+            NodeKind::Clock => &mut self.shared.root_clocks,
+            NodeKind::Reset => &mut self.shared.root_resets,
+            _ => &mut self.shared.root_enables,
+        };
+        slot.push(p.name.clone());
         Ok(())
     }
 
@@ -1601,6 +1692,21 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
 /// 图名：默认环境就是模块名；参数特化后追加 `#名=值`（按参数名排序）。
 /// `#` 与 `=` 不是合法标识符字符，故特化名不可能与任何模块名相撞——`validate::check_project`
 /// 把重名图判 Error，而同一模块的不同特化必须各占一张图。
+/// FR-VF-11 识别集。与 `naming::is_reserved` 的保留名集是同一批名字（需求 §7.7 规则三），
+/// 故先用它做门禁再分类，避免两处各写一份名单。
+fn root_source_kind(name: &str) -> Option<NodeKind> {
+    if !is_reserved(name) {
+        return None;
+    }
+    Some(if name.starts_with("clk") || name == "clock" {
+        NodeKind::Clock
+    } else if name.starts_with("en") || name == "ce" {
+        NodeKind::Enable
+    } else {
+        NodeKind::Reset
+    })
+}
+
 fn graph_name(module: &str, env: &Env) -> String {
     if env.is_empty() {
         return module.to_owned();
