@@ -15,7 +15,9 @@ pub mod stimulus;
 pub mod validate;
 
 pub use diag::{DiagCode, Diagnostic, Severity, SourceLoc};
-pub use editor::{Change, Command, CommandHistory, EditCommand, EntityRef, GraphEditor};
+pub use editor::{
+    port_specs, Change, Command, CommandHistory, EditCommand, EntityRef, GraphEditor, PortSpec,
+};
 pub use error::{EditError, LoadError, LowerError};
 pub use event::{EventKind, Phase, SimEvent};
 pub use graph::{

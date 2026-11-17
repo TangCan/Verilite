@@ -1,6 +1,6 @@
 //! 图编辑 API、命令与撤销/重做（设计 §6.2.1 / §6.2.6 / §6.8 / §7.1）。
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use smallvec::SmallVec;
 
@@ -372,12 +372,14 @@ fn migrate(project: &mut Project, pairs: &[(Slot, InstancePath, InstancePath)], 
     }
 }
 
-/// 端口形状：[`port_specs`] 的输出，只在编辑 API 内部流转，不对外暴露。
-struct PortSpec {
-    name: String,
-    direction: Direction,
-    width: u32,
-    kind: PortKind,
+/// 端口形状：[`port_specs`] 的输出。编辑 API 与导入侧（`verilite-frontend::elaborate`）共用，
+/// 导入侧只按源码位宽改写 `width`，名称 / 方向 / 槽位顺序一律以本表为准。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortSpec {
+    pub name: String,
+    pub direction: Direction,
+    pub width: u32,
+    pub kind: PortKind,
 }
 
 fn spec(kind: NodeKind, dir: Direction, idx: u8, width: u32, pk: PortKind) -> PortSpec {
@@ -397,7 +399,14 @@ fn boundary_kind(params: &PrimitiveParams) -> PortKind {
 }
 
 /// 端口形状的唯一定义处：给定 `kind` 与 `params`，出端口名 / 方向 / 槽位 / 默认位宽 / PortKind。
-fn port_specs(project: &Project, kind: NodeKind, params: &PrimitiveParams) -> Vec<PortSpec> {
+///
+/// 取图集而非 `&Project`：`Submodule` 的端口来自子图边界，导入侧在子图尚未并入 `Project` 时
+/// 就要按同一张表建实例端口，故这里只依赖它真正读的那一份数据。
+pub fn port_specs(
+    graphs: &HashMap<GraphId, CircuitGraph>,
+    kind: NodeKind,
+    params: &PrimitiveParams,
+) -> Vec<PortSpec> {
     use NodeKind::*;
     let mut v = Vec::new();
     match kind {
@@ -480,7 +489,7 @@ fn port_specs(project: &Project, kind: NodeKind, params: &PrimitiveParams) -> Ve
             v.push(spec(kind, Direction::Out, 0, total, PortKind::Data));
         }
         Submodule(r) => {
-            if let Some(sub) = project.graphs.get(&r.graph) {
+            if let Some(sub) = graphs.get(&r.graph) {
                 let mut bids: Vec<NodeId> = sub.nodes.keys().copied().collect();
                 bids.sort_unstable();
                 for bid in bids {
@@ -1031,7 +1040,11 @@ impl<'a> GraphEditor<'a> {
                 .ok_or(EditError::UnknownGraph(graph))?;
             (g.next_node_id, g.next_port_id)
         };
-        let ports = make_ports(port_specs(self.project, kind, &params), id, prev_next_port);
+        let ports = make_ports(
+            port_specs(&self.project.graphs, kind, &params),
+            id,
+            prev_next_port,
+        );
         let node = Node {
             kind,
             name: name.into(),
@@ -1170,7 +1183,7 @@ impl<'a> GraphEditor<'a> {
                 .collect();
             (node.kind, node.params.clone(), old_ports, g.next_port_id)
         };
-        let specs = port_specs(self.project, kind, &params);
+        let specs = port_specs(&self.project.graphs, kind, &params);
         let mut new_ports: Vec<(PortId, Port)> = Vec::new();
         let mut next = prev_next_port;
         for s in specs {
@@ -1360,7 +1373,7 @@ impl<'a> GraphEditor<'a> {
             (g.next_node_id, g.next_port_id)
         };
         let ports = make_ports(
-            port_specs(self.project, kind, &PrimitiveParams::None),
+            port_specs(&self.project.graphs, kind, &PrimitiveParams::None),
             id,
             prev_next_port,
         );
