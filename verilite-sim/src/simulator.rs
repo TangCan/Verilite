@@ -1,0 +1,2692 @@
+//! 事件驱动内核主循环（设计 §6.3 / §7.2）。
+//!
+//! 三条步进线共用同一个调度器：`step_event` 取一个事件、`step_delta` 消费当前 tick 剩下的
+//! delta 层、`step_cycle` 消费一个主时钟周期内的全部事件。节点的驱动值存在 `src`，net 的生效值
+//! 存在 `values`；后者只在解析结果真的变化时才写入并记事件（§7.5 多驱动判据）。
+//!
+//! 求值分两条路：组合原语在负载 net 变化时由 `prim::evaluate` 重算，DFF 只由 `clk` 端口的敏感沿
+//! 与异步 `rst` 端口的有效电平改写（`prim::dff_next`）。两者的结果都写进 `src`，再按 `delta + 1`
+//! 把 net 的新解析值排进同 tick 的桶里。
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use verilite_core::{
+    DiagCode, Diagnostic, Direction, EventKind, FlatEndpoint, FlatNetlist, FlatNode, FlatNodeId,
+    InstancePath, Logic4, LogicVec, NodeKind, NodeStimulus, Phase, PortKind, PrimitiveParams,
+    SignalId, SimEvent,
+};
+
+use crate::config::SimConfig;
+use crate::error::{RebuildError, SimInitError, StepError};
+use crate::eval::{self, Seed};
+use crate::outcome::StepOutcome;
+use crate::prim::{self, DffEvent};
+use crate::scheduler::{BucketEvent, Scheduler};
+use crate::time::TimeCursor;
+
+/// 主时钟的调度参数。`half_ticks` = `period_cycles`（需求 §4.6.7：半周期 = `period_cycles`
+/// tick，P0 主时钟 `period_cycles = 1`，故 1 主周期 = 2 tick）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ClockPlan {
+    /// 时钟激励登记的实例在网表里找不到时为 `None`：沿照常推进，但不驱动任何 net。
+    node: Option<FlatNodeId>,
+    half_ticks: u64,
+    running: bool,
+}
+
+impl ClockPlan {
+    fn cycle_ticks(self) -> u64 {
+        self.half_ticks * 2
+    }
+}
+
+#[derive(Debug)]
+pub struct Simulator {
+    netlist: FlatNetlist,
+    config: SimConfig,
+    time: TimeCursor,
+    clock: Option<ClockPlan>,
+    scheduler: Scheduler,
+    /// net 的生效值；未被驱动的信号初始为 Z（设计 §7.5）。
+    values: HashMap<SignalId, LogicVec>,
+    /// 节点当前驱动值。P0 的交付原语恒为单输出（需求 §7.3），故按节点键控；
+    /// 子模块的多输出端口随 T1a-05 降级改按 `FlatEndpoint` 键控。
+    src: HashMap<FlatNodeId, LogicVec>,
+    /// Input 的配置值排队区：有主时钟时等下一个上升沿落地（需求 §4.6.1）。
+    pending: HashMap<FlatNodeId, LogicVec>,
+    by_path: HashMap<InstancePath, FlatNodeId>,
+    /// 端口 → 所在 net 的只读正向索引。
+    ///
+    /// `FlatNetlist.ends` 只登记输出侧（节点求值后写回用），输入侧的 net 藏在 `loads` 的键里；
+    /// 求值要按端口取输入值，故在 `new` 里把两半合成一份。
+    port_nets: HashMap<FlatEndpoint, SignalId>,
+    /// 每信号 `(tick, 值)` 变化历史，容量 `config.history_capacity`。
+    history: HashMap<SignalId, VecDeque<(u64, LogicVec)>>,
+    /// 已就同一问题报过一次诊断的集合：初始化与步进中都可能反复命中同一 net / 同一原语类别。
+    warned_seeds: HashSet<NodeKind>,
+    warned_multi: HashSet<SignalId>,
+    events: Vec<SimEvent>,
+    diagnostics: Vec<Diagnostic>,
+    /// `query_signal` 对未登记信号的返回值：接口签名不带 `Option`，内核不能因面板画错而 panic。
+    no_signal: LogicVec,
+}
+
+impl Simulator {
+    pub fn new(netlist: FlatNetlist, config: SimConfig) -> Result<Self, SimInitError> {
+        init_check(&netlist)?;
+        let layout = Layout::of(&netlist);
+        let (src, pending) = seeds(&netlist);
+        let time = TimeCursor {
+            cycle: if netlist.has_primary_clock() {
+                Some(0)
+            } else {
+                None
+            },
+            ..TimeCursor::default()
+        };
+        let mut sim = Self {
+            netlist,
+            config,
+            time,
+            clock: layout.clock,
+            scheduler: Scheduler::new(),
+            values: HashMap::new(),
+            src,
+            pending,
+            by_path: layout.by_path,
+            port_nets: layout.port_nets,
+            history: HashMap::new(),
+            warned_seeds: HashSet::new(),
+            warned_multi: HashSet::new(),
+            events: Vec::new(),
+            diagnostics: Vec::new(),
+            no_signal: LogicVec::from_slice(&[]),
+        };
+        sim.bootstrap(0);
+        Ok(sim)
+    }
+
+    /// 「应用修改」的状态延续（需求 §4.6.2 / 设计 §5.7）：换网表，但不换时间。
+    ///
+    /// 匹配键是 `InstancePath`。匹配上的 DFF 保留 `q`；匹配不上（含位宽变了、旧状态本就取不到值）
+    /// 初值为 **X** 而不是 `init`——`init` 是上电初值，「新网表里没有这个实例」不等于「它从没上过电」。
+    /// Const / Input / Clock / Reset / Enable 由 `eval::seed` 按新网表的 `stimulus` 重新播种，运算
+    /// 节点交给组合收敛重算。Input 的待生效值就取自这里：排队区只是激励的衍生物，面板写的每个值
+    /// 都先落在 `Project.stimulus` 上，所以重新播种既是延续，也不会把用户刚改完又应用的那个值盖掉。
+    ///
+    /// 波形历史整块清空（P0 口径；断点由 app 在清空时刻画竖线），时间游标一格都不回滚。桶里排着的
+    /// 是旧 net 的 delta 事件与旧激励写入，换网表后一条都不该再落地，故整块作废重排。
+    ///
+    /// 结构不合法即整次拒绝：校验全在任何改动之前，失败后旧状态一字未动（§9.3「rebuild 失败保留旧网表」）。
+    pub fn rebuild(&mut self, netlist: FlatNetlist) -> Result<(), RebuildError> {
+        init_check(&netlist).map_err(|e| RebuildError::IncompatibleNetlist(e.to_string()))?;
+        let held = self.held_dff_states();
+        let layout = Layout::of(&netlist);
+        let tick = self.time.tick;
+        let (src, pending) = seeds(&netlist);
+        let src = carry_dff_state(&netlist, &held, src);
+        self.netlist = netlist;
+        self.src = src;
+        self.pending = pending;
+        self.by_path = layout.by_path;
+        self.clock = layout.clock;
+        self.port_nets = layout.port_nets;
+        // net ID 由降级重新编号：旧生效值与旧的多驱动告警集合对新网表没有意义，留着会把冲突报漏。
+        self.values.clear();
+        self.history.clear();
+        self.warned_multi.clear();
+        self.scheduler = Scheduler::new();
+        // 时钟重新播种成低电平，故恢复点与初始化同口径：下一个沿就是上升沿，只是锚在当前 tick。
+        self.bootstrap(tick);
+        Ok(())
+    }
+
+    /// 旧网表里可按 `InstancePath` 延续的 DFF 状态：换网表时唯一能带走的时序状态。
+    ///
+    /// Input 的待生效值不在其中——它由 `eval::seed` 从新网表的 `stimulus` 重新播种得到，那才是
+    /// 面板写入的那一份。
+    fn held_dff_states(&self) -> HashMap<InstancePath, LogicVec> {
+        let mut dff = HashMap::new();
+        for (node, path) in &self.netlist.instance_paths {
+            if self
+                .netlist
+                .nodes
+                .get(node)
+                .is_some_and(|flat| flat.kind == NodeKind::Dff)
+            {
+                if let Some(value) = self.src.get(node) {
+                    dff.insert(path.clone(), value.clone());
+                }
+            }
+        }
+        dff
+    }
+
+    /// 初始化：把 net 解析与节点求值推到不动点，再记历史、发可见诊断，
+    /// 并把主时钟的第一个上升沿挂在 `first_edge`。
+    ///
+    /// 初始化只写历史、不发事件：事件表示「一次变化」，而这里的值是仿真的起点而非跳变（需求 §7.4）。
+    /// `new` 传 0；`rebuild` 传当前 tick——延续状态不是重新计时（需求 §4.6.2「撤销不回滚仿真时间」）。
+    fn bootstrap(&mut self, first_edge: u64) {
+        self.resolve_nets();
+        if !self.converge() {
+            self.warn_nonconvergence();
+        }
+        for net in self.sorted_nets() {
+            let width = self.net_width(net);
+            let value = self
+                .values
+                .get(&net)
+                .cloned()
+                .unwrap_or_else(|| LogicVec::filled(width, Logic4::Z));
+            self.record_history(net, &value);
+        }
+        let unevaluated: Vec<NodeKind> = self
+            .netlist
+            .nodes
+            .iter()
+            .filter(|(node, flat)| Self::is_driver_node(flat) && !self.src.contains_key(node))
+            .map(|(_, flat)| flat.kind)
+            .collect();
+        for kind in unevaluated {
+            self.warn_unevaluated(kind);
+        }
+        if self.clock.is_some_and(|plan| plan.running) {
+            self.scheduler
+                .set_next_clock_edge(Some((first_edge, Phase::Rising)));
+        }
+    }
+
+    /// 驱动侧节点（有输出端口）才是 net 的来源；`Output` / 子图端口只是负载，不该被求值。
+    fn is_driver_node(node: &FlatNode) -> bool {
+        node.ports
+            .iter()
+            .any(|port| port.direction == Direction::Out)
+    }
+
+    /// net ID 升序：不动点迭代与诊断顺序都要可复现（设计 §14.1 R-04）。
+    fn sorted_nets(&self) -> Vec<SignalId> {
+        let mut nets: Vec<SignalId> = self.netlist.signals.keys().copied().collect();
+        nets.sort_unstable();
+        nets
+    }
+
+    /// 需要求值的节点，按 ID 升序。源节点也在其中：`prim::evaluate` 对它们返回
+    /// `NotEvaluable`，不会覆盖激励写入的驱动值。
+    fn evaluable_nodes(&self) -> Vec<FlatNodeId> {
+        let mut nodes: Vec<FlatNodeId> = self
+            .netlist
+            .nodes
+            .iter()
+            .filter(|(_, flat)| Self::is_driver_node(flat))
+            .map(|(node, _)| *node)
+            .collect();
+        nodes.sort_unstable();
+        nodes
+    }
+
+    /// 按 §7.5 重新解析所有 net 的生效值，返回是否有 net 变化。
+    fn resolve_nets(&mut self) -> bool {
+        let mut changed = false;
+        for net in self.sorted_nets() {
+            let value = self.resolve_net(net);
+            if self.values.get(&net) != Some(&value) {
+                self.values.insert(net, value);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// 初始化用的组合不动点：节点求值与 net 解析互相依赖（异步复位已有效的 DFF 要靠组合值定
+    /// `q`），按 ID 升序反复求到两边都不再变化。
+    ///
+    /// 迭代上限取节点数 + 1：无环网表每轮至少把一条链推进一级，而链长不超过节点数。
+    ///
+    /// P0 门对 X 是吸收态、初始化又把所有未驱动 net 起点定为 X/Z，所以真组合环在这里通常直接停在
+    /// X；不收敛只可能是新增原语带来的，报一条诊断后带最后一轮的值继续仿真——静默返回一个未定值比
+    /// 报错更难查。步进期的振荡由 `delta_limit` 收口（设计 §7.2）。
+    fn converge(&mut self) -> bool {
+        let nodes = self.evaluable_nodes();
+        for _ in 0..=nodes.len() {
+            let mut changed = false;
+            for node in &nodes {
+                changed |= self.evaluate_node(*node);
+            }
+            changed |= self.resolve_nets();
+            if !changed {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// 求一个节点并把结果登记进 `src`，返回驱动值是否变化。
+    ///
+    /// 未登记的情况有三种，都不动 `src`：源节点的值来自激励、DFF 本次不改状态、求值还没写。
+    /// 最后一种让 net 解析不出驱动值，按 X 走，并由 `bootstrap` 按原语类别发一条可见诊断。
+    fn evaluate_node(&mut self, node: FlatNodeId) -> bool {
+        let next = {
+            let Some(flat) = self.netlist.nodes.get(&node) else {
+                return false;
+            };
+            let width = prim::output_width(flat);
+            if flat.kind == NodeKind::Dff {
+                self.dff_initial_state(node, &flat.params, width)
+            } else {
+                let ins = self.data_inputs(node);
+                match prim::evaluate(flat.kind, &flat.params, &ins, width) {
+                    prim::Outcome::Value(value) => Some(value),
+                    prim::Outcome::NotEvaluable | prim::Outcome::Undelivered => None,
+                }
+            }
+        };
+        let Some(value) = next else { return false };
+        if self.src.get(&node).is_some_and(|held| *held == value) {
+            return false;
+        }
+        self.src.insert(node, value);
+        true
+    }
+
+    /// 初始化时 DFF 的异步复位若已处于有效电平，立即写复位值：`init` 只是上电初值，
+    /// 异步复位压过它（需求 §4.6.6 步骤 1、3）。其余情况保留 `eval::seed` 写入的 `init`。
+    fn dff_initial_state(
+        &self,
+        node: FlatNodeId,
+        params: &PrimitiveParams,
+        width: u32,
+    ) -> Option<LogicVec> {
+        if !self.is_reset_asserted(self.port_net(node, PortKind::Reset)?) {
+            return None;
+        }
+        let hold = LogicVec::filled(width, Logic4::Zero);
+        prim::dff_next(params, DffEvent::Reset, &hold, true, true, width)
+    }
+
+    /// 数据输入端口的当前值，按端口顺序（`in0..inN`）。未连接的输入取 Z（需求 §4.6.3）。
+    fn data_inputs(&self, node: FlatNodeId) -> Vec<LogicVec> {
+        let Some(flat) = self.netlist.nodes.get(&node) else {
+            return Vec::new();
+        };
+        flat.ports
+            .iter()
+            .enumerate()
+            .filter(|(_, port)| port.direction == Direction::In && port.kind == PortKind::Data)
+            .map(|(index, port)| self.port_value(node, index, port.width))
+            .collect()
+    }
+
+    /// 按时序节点的端口顺序取第 `index` 个数据输入（`Dff.d`）；没有数据端口是畸形网表，取 X。
+    fn first_data_input(&self, node: FlatNodeId, width: u32) -> LogicVec {
+        self.data_inputs(node)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| LogicVec::filled(width, Logic4::X))
+    }
+
+    /// 按端口类型取该节点输入端口所在的 net。
+    ///
+    /// 槽位会随 DFF 的 `reset` / `enable` 关闭而增删（naming 规则一），故按 `PortKind` 找而不按
+    /// 下标；`ends` 缺项即该端口未连线。
+    fn port_net(&self, node: FlatNodeId, kind: PortKind) -> Option<SignalId> {
+        self.port_index(node, Direction::In, kind)
+            .and_then(|index| {
+                self.net_at(FlatEndpoint {
+                    node,
+                    port: index as u8,
+                })
+            })
+    }
+
+    fn net_at(&self, endpoint: FlatEndpoint) -> Option<SignalId> {
+        self.port_nets.get(&endpoint).copied()
+    }
+
+    fn port_index(&self, node: FlatNodeId, direction: Direction, kind: PortKind) -> Option<usize> {
+        self.netlist
+            .nodes
+            .get(&node)?
+            .ports
+            .iter()
+            .position(|port| port.direction == direction && port.kind == kind)
+    }
+
+    fn port_value(&self, node: FlatNodeId, index: usize, width: u32) -> LogicVec {
+        match self.net_at(FlatEndpoint {
+            node,
+            port: index as u8,
+        }) {
+            Some(net) => self.net_value(net),
+            None => LogicVec::filled(width, Logic4::Z),
+        }
+    }
+
+    /// net 的当前生效值；`values` 缺项按 Z 取，只在初始化期出现。
+    fn net_value(&self, net: SignalId) -> LogicVec {
+        let width = self.net_width(net);
+        self.values
+            .get(&net)
+            .cloned()
+            .unwrap_or_else(|| LogicVec::filled(width, Logic4::Z))
+    }
+
+    /// 复位有效电平由**驱动该 net 的 Reset 源**决定：`active_low` 挂在源实例的激励上
+    /// （需求 §4.6.9），DFF 参数里没有极性。组合逻辑或子图边界驱动的复位网络按高有效。
+    fn is_reset_asserted(&self, net: SignalId) -> bool {
+        let active = self
+            .netlist
+            .drivers
+            .get(&net)
+            .and_then(|drivers| {
+                drivers.iter().find_map(|driver| {
+                    let path = self.netlist.instance_paths.get(driver)?;
+                    match self.netlist.stimulus.get(path) {
+                        Some(NodeStimulus::Reset { active_low, .. }) => {
+                            Some(active_level(*active_low))
+                        }
+                        _ => None,
+                    }
+                })
+            })
+            .unwrap_or(Logic4::One);
+        low_bit(&self.net_value(net)) == active
+    }
+
+    /// 使能端口：没有该端口即恒使能（`enable: false` 时槽位不存在）；有则只认 1，
+    /// X/Z 按不使能处理（Verilog `if (ce)` 的假分支）。
+    fn is_enabled(&self, node: FlatNodeId) -> bool {
+        match self.port_net(node, PortKind::Enable) {
+            None => true,
+            Some(net) => low_bit(&self.net_value(net)) == Logic4::One,
+        }
+    }
+
+    /// DFF 在一次端口变化后的新状态；`None` = 保持当前 `q`。
+    ///
+    /// 只有 `clk` 端口的敏感沿与 `rst` 端口的变化能改状态：数据与使能端口的变化只是等下一个沿
+    /// 采样的输入（需求 §4.6.9：Enable 下一上升沿生效）。
+    fn dff_state_after(
+        &self,
+        node: FlatNodeId,
+        port: u8,
+        signal: SignalId,
+        old: &LogicVec,
+    ) -> Option<LogicVec> {
+        let flat = self.netlist.nodes.get(&node)?;
+        let params = match &flat.params {
+            params @ PrimitiveParams::Dff { .. } => params,
+            _ => return None,
+        };
+        let width = prim::output_width(flat);
+        let kind = flat.ports.get(port as usize)?.kind;
+        let event = match kind {
+            PortKind::Clock => DffEvent::Clock {
+                old: low_bit(old),
+                new: low_bit(&self.net_value(signal)),
+            },
+            PortKind::Reset => DffEvent::Reset,
+            _ => return None,
+        };
+        let d = self.first_data_input(node, width);
+        let rst_active = self
+            .port_net(node, PortKind::Reset)
+            .is_some_and(|net| self.is_reset_asserted(net));
+        let en_active = self.is_enabled(node);
+        prim::dff_next(params, event, &d, rst_active, en_active, width)
+    }
+
+    pub fn has_primary_clock(&self) -> bool {
+        self.netlist.has_primary_clock()
+    }
+
+    pub fn time(&self) -> TimeCursor {
+        self.time
+    }
+
+    pub fn config(&self) -> SimConfig {
+        self.config
+    }
+
+    pub fn query_signal(&self, id: SignalId) -> &LogicVec {
+        self.values.get(&id).unwrap_or(&self.no_signal)
+    }
+
+    /// 某实例的某端口落在哪个 net 上：GUI 连线着色与波形取迹的读数入口（设计 §7.7）。
+    ///
+    /// `slot` 是编辑期 `Node.ports` 的下标，与降级期 `endpoint_of` 同一口径（§4.6）；实例路径由
+    /// 节点名拼成，故改名后要重新降级才取得到值。取不到 = 该端口不属于本次降级的网表。
+    pub fn signal_of_port(&self, path: &InstancePath, slot: u8) -> Option<SignalId> {
+        let node = *self.by_path.get(path)?;
+        self.net_at(FlatEndpoint { node, port: slot })
+    }
+
+    pub fn query_waveform(&self, id: SignalId) -> crate::time::WaveSlice<'_> {
+        crate::time::WaveSlice {
+            changes: self
+                .history
+                .get(&id)
+                .map(|h| h.as_slices().0)
+                .unwrap_or(&[]),
+        }
+    }
+
+    pub fn drain_events(&mut self) -> Vec<SimEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn drain_diagnostics(&mut self) -> Vec<Diagnostic> {
+        std::mem::take(&mut self.diagnostics)
+    }
+
+    /// 取下一个事件（设计 §7.2 主循环）。空队列是需求 §4.6.4 的正常静止态，返回空 outcome 而不报错。
+    pub fn step_event(&mut self) -> Result<StepOutcome, StepError> {
+        let starts = self.marks();
+        let Some((tick, event)) = self.pop_next_event() else {
+            return Ok(StepOutcome::empty());
+        };
+        self.run_event(tick, event)?;
+        Ok(self.outcome_since(starts))
+    }
+
+    /// 消费当前 tick 内剩下的 delta 层；更晚 tick 的事件留在桶里（设计 §6.3）。
+    pub fn step_delta(&mut self) -> Result<StepOutcome, StepError> {
+        let starts = self.marks();
+        let tick = self.time.tick;
+        loop {
+            self.materialize_edges(tick);
+            let Some((at, event)) = self.scheduler.pop_until(tick) else {
+                break;
+            };
+            self.run_event(at, event)?;
+        }
+        self.time.delta = 0;
+        Ok(self.outcome_since(starts))
+    }
+
+    /// 推进一个主时钟周期（`2 * period_cycles` tick），消费该窗口内的全部事件。
+    ///
+    /// 停止的主时钟同样报 `NoPrimaryClock`：需求 §4.6.5 规定 tick 由事件推进，空转不算周期。
+    pub fn step_cycle(&mut self) -> Result<StepOutcome, StepError> {
+        let Some(plan) = self.clock.filter(|plan| plan.running) else {
+            return Err(StepError::NoPrimaryClock);
+        };
+        let starts = self.marks();
+        self.advance_ticks(plan.cycle_ticks())?;
+        Ok(self.outcome_since(starts))
+    }
+
+    /// 控制栏「复位」：需求 §4.6.6 的五步序列（设计 §7.2）。
+    ///
+    /// 不重置 tick 计数。步骤 2/4 的复位电平按「源写入」立即落地，所以异步复位不等时钟沿就把 `q`
+    /// 拉成 `reset_value`，同步复位只在步骤 3 的上升沿改写 `q`；无主时钟时跳过步骤 3，同步复位
+    /// 因此不生效。任一步 delta 超限立即 `Err`，已落地的状态保留（暂停仿真由 app 层做）。
+    pub fn run_reset_sequence(&mut self) -> Result<StepOutcome, StepError> {
+        let starts = self.marks();
+        self.write_dff_init();
+        self.apply_reset_levels(true);
+        if let Some(plan) = self.clock.filter(|plan| plan.running) {
+            // 需求 §4.6.6 写作「推进 2 tick（一个主时钟周期）」：P0 主时钟 `period_cycles = 1`，
+            // 两者等价；按周期推进可保证序列结束时时钟相位与开始时一致。
+            self.advance_ticks(plan.cycle_ticks())?;
+        }
+        self.apply_reset_levels(false);
+        self.drain_tick()?;
+        Ok(self.outcome_since(starts))
+    }
+
+    /// 步骤 1：把每个 DFF 的 `init` 重新写成上电初值。
+    ///
+    /// 走 `drive_source` 而不是排事件：init 是状态的起点，写下去就要立刻惊动下游组合逻辑。
+    fn write_dff_init(&mut self) {
+        let inits: Vec<(FlatNodeId, LogicVec)> = self
+            .netlist
+            .nodes
+            .iter()
+            .filter(|(_, flat)| flat.kind == NodeKind::Dff)
+            .filter_map(|(node, flat)| {
+                prim::dff_init(&flat.params, prim::output_width(flat)).map(|init| (*node, init))
+            })
+            .collect();
+        for (node, init) in inits {
+            self.drive_source(node, init, EventKind::SignalChange);
+        }
+    }
+
+    /// 推进 `ticks` 个 tick 并消费该窗口内的全部事件；`step_cycle` 与复位序列步骤 3 共用。
+    fn advance_ticks(&mut self, ticks: u64) -> Result<(), StepError> {
+        let limit = self.time.tick + ticks;
+        loop {
+            self.materialize_edges(limit);
+            let Some((tick, event)) = self.scheduler.pop_until(limit) else {
+                break;
+            };
+            self.run_event(tick, event)?;
+        }
+        self.time.tick = limit;
+        self.time.delta = 0;
+        Ok(())
+    }
+
+    /// 排空当前 tick 剩下的 delta 层，不再具象化新的时钟沿（复位序列步骤 5 的「delta 收敛」）。
+    fn drain_tick(&mut self) -> Result<(), StepError> {
+        let tick = self.time.tick;
+        loop {
+            let Some((at, event)) = self.scheduler.pop_until(tick) else {
+                break;
+            };
+            self.run_event(at, event)?;
+        }
+        self.time.delta = 0;
+        Ok(())
+    }
+
+    fn marks(&self) -> (usize, usize) {
+        (self.events.len(), self.diagnostics.len())
+    }
+
+    /// 先把不晚于最近待办时刻的时钟沿具象化进桶，再按 `(tick, delta)` 升序取最早的一个事件。
+    fn pop_next_event(&mut self) -> Option<(u64, BucketEvent)> {
+        let horizon = match (self.scheduler.peek_tick(), self.scheduler.next_clock_edge()) {
+            (Some(tick), Some((edge, _))) => tick.min(edge),
+            (Some(tick), None) => tick,
+            (None, Some((edge, _))) => edge,
+            (None, None) => return None,
+        };
+        self.materialize_edges(horizon);
+        self.scheduler.pop_earliest()
+    }
+
+    /// 把 `next_clock_edge` 里不晚于 `up_to` 的沿落成桶事件并推进锚点（设计 §7.2 主时钟推进）。
+    ///
+    /// `next_clock_edge` 是单槽位，故只有主时钟的沿会被排产；非 primary Clock 的排产规则文档
+    /// 未定义，这里保持不排产，并在 `apply_stimulus` 里显式空转。
+    fn materialize_edges(&mut self, up_to: u64) {
+        let Some(plan) = self.clock.filter(|plan| plan.running) else {
+            return;
+        };
+        while let Some((tick, phase)) = self.scheduler.next_clock_edge() {
+            if tick > up_to {
+                break;
+            }
+            self.scheduler.push(tick, BucketEvent::ClockEdge { phase });
+            self.scheduler
+                .set_next_clock_edge(Some((tick + plan.half_ticks, phase.opposite())));
+        }
+    }
+
+    fn run_event(&mut self, tick: u64, event: BucketEvent) -> Result<(), StepError> {
+        let delta = event.delta();
+        if delta >= self.config.delta_limit {
+            return Err(StepError::DeltaLimitExceeded { tick });
+        }
+        self.time.tick = tick;
+        self.time.delta = delta;
+        match event {
+            BucketEvent::SignalChange { signal, new, .. } => {
+                if let Some(old) = self.apply_signal_change(signal, new, EventKind::SignalChange) {
+                    self.propagate_downstream(signal, &old, delta);
+                }
+            }
+            BucketEvent::StimulusApply { path, value } => self.apply_stimulus(&path, &value),
+            BucketEvent::ClockEdge { phase } => self.apply_clock_edge(phase),
+            BucketEvent::ResetAssert => self.apply_reset_levels(true),
+            BucketEvent::ResetRelease => self.apply_reset_levels(false),
+        }
+        Ok(())
+    }
+
+    /// 写入 net 并记录事件。返回变化前的值；同值写入返回 `None`，既不记事件也不惊动负载
+    /// （组合收敛的判据）。
+    fn apply_signal_change(
+        &mut self,
+        signal: SignalId,
+        new: LogicVec,
+        kind: EventKind,
+    ) -> Option<LogicVec> {
+        let width = self.net_width(signal);
+        let old = self
+            .values
+            .insert(signal, new.clone())
+            .unwrap_or_else(|| LogicVec::filled(width, Logic4::Z));
+        if old == new {
+            return None;
+        }
+        self.record_history(signal, &new);
+        self.events.push(SimEvent {
+            time: self.time.tick,
+            cycle: self.time.cycle,
+            delta: self.time.delta,
+            phase: phase_of(&new),
+            signal,
+            old: old.clone(),
+            new,
+            kind,
+            path: self.driver_path(signal),
+        });
+        Some(old)
+    }
+
+    /// net 变化后处理它的负载：组合节点重求值，DFF 只在敏感沿与异步复位下改状态，
+    /// 变化结果以 `delta + 1` 排进同 tick 的桶（设计 §7.2）。
+    fn propagate_downstream(&mut self, signal: SignalId, old: &LogicVec, delta: u32) {
+        let Some(loads) = self.netlist.loads.get(&signal).cloned() else {
+            return;
+        };
+        for load in loads {
+            let Some(flat) = self.netlist.nodes.get(&load.node) else {
+                continue;
+            };
+            let (drives, is_dff) = (Self::is_driver_node(flat), flat.kind == NodeKind::Dff);
+            if !drives {
+                continue;
+            }
+            if is_dff {
+                let next = self.dff_state_after(load.node, load.port, signal, old);
+                let Some(value) = next else { continue };
+                if self.src.get(&load.node).is_some_and(|held| *held == value) {
+                    continue;
+                }
+                self.src.insert(load.node, value);
+            } else {
+                self.evaluate_node(load.node);
+            }
+            self.push_outputs(load.node, delta);
+        }
+    }
+
+    /// 把节点每个输出 net 的新解析值排到 `delta + 1`；同值不排。
+    fn push_outputs(&mut self, node: FlatNodeId, delta: u32) {
+        let tick = self.time.tick;
+        let next = delta + 1;
+        for net in self.output_nets(node) {
+            let value = self.resolve_net(net);
+            if self.values.get(&net) == Some(&value) {
+                continue;
+            }
+            self.scheduler.push(
+                tick,
+                BucketEvent::SignalChange {
+                    delta: next,
+                    signal: net,
+                    new: value,
+                },
+            );
+        }
+    }
+
+    /// 源节点写入驱动值，并把它每个输出 net 的解析结果立即落地（源写入不是组合链的一环）。
+    fn drive_source(&mut self, node: FlatNodeId, value: LogicVec, kind: EventKind) {
+        self.src.insert(node, value);
+        let delta = self.time.delta;
+        for net in self.output_nets(node) {
+            let resolved = self.resolve_net(net);
+            if let Some(old) = self.apply_signal_change(net, resolved, kind) {
+                self.propagate_downstream(net, &old, delta);
+            }
+        }
+    }
+
+    /// 主时钟沿：上升沿提交 Input 的排队值并把周期数 +1，然后按相位驱动时钟 net（需求 §4.6.1 / §4.6.7）。
+    fn apply_clock_edge(&mut self, phase: Phase) {
+        self.time.phase = phase;
+        let Some(plan) = self.clock else {
+            return;
+        };
+        if phase == Phase::Rising {
+            self.time.cycle = Some(self.time.tick / plan.cycle_ticks());
+            self.commit_pending_inputs();
+        }
+        let bit = match phase {
+            Phase::Rising => Logic4::One,
+            Phase::Falling => Logic4::Zero,
+        };
+        if let Some(node) = plan.node {
+            self.drive_source(node, LogicVec::from_slice(&[bit]), EventKind::ClockEdge);
+        }
+    }
+
+    /// 排队值按节点 ID 升序落地，保证同沿多输入时事件顺序可复现。
+    fn commit_pending_inputs(&mut self) {
+        let mut nodes: Vec<FlatNodeId> = self.pending.keys().copied().collect();
+        nodes.sort_unstable();
+        for node in nodes {
+            let Some(value) = self.pending.remove(&node) else {
+                continue;
+            };
+            self.drive_source(node, value, EventKind::ClockEdge);
+        }
+    }
+
+    /// 面板写入的激励。实例不存在（画错或已删除）静默忽略：内核不因 UI 状态 panic。
+    fn apply_stimulus(&mut self, path: &InstancePath, value: &NodeStimulus) {
+        let Some(node) = self.by_path.get(path).copied() else {
+            return;
+        };
+        let Some(kind) = self.netlist.nodes.get(&node).map(|flat| flat.kind) else {
+            return;
+        };
+        match (kind, value) {
+            // 有主时钟时 Input 的改动待生效至下一个上升沿（需求 §4.6.1）。
+            (NodeKind::Input, NodeStimulus::Input(bits)) => {
+                if self.clock.is_some() {
+                    self.pending.insert(node, bits.clone());
+                } else {
+                    self.drive_source(node, bits.clone(), EventKind::SignalChange);
+                }
+            }
+            (NodeKind::Reset, NodeStimulus::Reset { active_low, value }) => {
+                let active = *value == active_level(*active_low);
+                let kind = if active {
+                    EventKind::ResetAssert
+                } else {
+                    EventKind::ResetRelease
+                };
+                self.drive_source(node, LogicVec::from_slice(&[*value]), kind);
+            }
+            (NodeKind::Enable, NodeStimulus::Enable { value }) => self.drive_source(
+                node,
+                LogicVec::from_slice(&[*value]),
+                EventKind::SignalChange,
+            ),
+            (
+                NodeKind::Clock,
+                NodeStimulus::Clock {
+                    period_cycles,
+                    primary: true,
+                    running,
+                },
+            ) => {
+                let plan = ClockPlan {
+                    node: Some(node),
+                    half_ticks: (*period_cycles).max(1),
+                    running: *running,
+                };
+                self.clock = Some(plan);
+                self.scheduler.set_next_clock_edge(None);
+                if plan.running {
+                    self.src.insert(node, LogicVec::from_slice(&[Logic4::Zero]));
+                    let at = self.time.tick + plan.half_ticks;
+                    self.scheduler
+                        .set_next_clock_edge(Some((at, Phase::Rising)));
+                } else {
+                    self.drive_source(
+                        node,
+                        LogicVec::from_slice(&[Logic4::Z]),
+                        EventKind::SignalChange,
+                    );
+                }
+            }
+            // 非 primary Clock 的沿排产规则文档未定义（见 `materialize_edges`），显式空转。
+            (NodeKind::Clock, NodeStimulus::Clock { primary: false, .. }) => {}
+            // 激励形状与节点类别不符：validate 在编辑期拦下，这里不改驱动值。
+            _ => {}
+        }
+    }
+
+    /// 复位沿：按极性把所有 Reset 源推到目标电平（需求 §4.6.9）。
+    fn apply_reset_levels(&mut self, assert_active: bool) {
+        let kind = if assert_active {
+            EventKind::ResetAssert
+        } else {
+            EventKind::ResetRelease
+        };
+        for (node, active_low) in self.reset_sources() {
+            let level = if assert_active {
+                active_level(active_low)
+            } else {
+                inactive_level(active_low)
+            };
+            self.drive_source(node, LogicVec::from_slice(&[level]), kind);
+        }
+    }
+
+    fn reset_sources(&self) -> Vec<(FlatNodeId, bool)> {
+        let mut sources: Vec<FlatNodeId> = self
+            .netlist
+            .nodes
+            .iter()
+            .filter(|(_, flat)| flat.kind == NodeKind::Reset)
+            .map(|(node, _)| *node)
+            .collect();
+        sources.sort_unstable();
+        sources
+            .into_iter()
+            .map(|node| (node, self.is_active_low(node)))
+            .collect()
+    }
+
+    fn is_active_low(&self, node: FlatNodeId) -> bool {
+        self.netlist
+            .instance_paths
+            .get(&node)
+            .and_then(|path| self.netlist.stimulus.get(path))
+            .is_some_and(|stimulus| {
+                matches!(
+                    stimulus,
+                    NodeStimulus::Reset {
+                        active_low: true,
+                        ..
+                    }
+                )
+            })
+    }
+
+    /// §7.5 多驱动判据：无驱动 → Z，驱动一致 → 该值，冲突 → X 并就该 net 报一次 Warning。
+    fn resolve_net(&mut self, net: SignalId) -> LogicVec {
+        let width = self.net_width(net);
+        let drivers = self.netlist.drivers.get(&net).cloned().unwrap_or_default();
+        let Some(first) = drivers.first().copied() else {
+            return LogicVec::filled(width, Logic4::Z);
+        };
+        let value = self.driver_value(first, width);
+        if drivers[1..]
+            .iter()
+            .any(|node| self.driver_value(*node, width) != value)
+        {
+            self.warn_multi_driver(net, &drivers);
+            return LogicVec::filled(width, Logic4::X);
+        }
+        value
+    }
+
+    /// 未登记驱动值的节点按 X 参与解析：求值未交付不能伪装成确定值。
+    fn driver_value(&self, node: FlatNodeId, width: u32) -> LogicVec {
+        match self.src.get(&node) {
+            Some(value) if value.width == width => value.clone(),
+            _ => LogicVec::filled(width, Logic4::X),
+        }
+    }
+
+    /// 节点每个输出端口所在 net；`port_nets` 缺项即该端口未连线，没有 net 可写。
+    fn output_nets(&self, node: FlatNodeId) -> Vec<SignalId> {
+        let Some(flat) = self.netlist.nodes.get(&node) else {
+            return Vec::new();
+        };
+        flat.ports
+            .iter()
+            .enumerate()
+            .filter(|(_, port)| port.direction == Direction::Out)
+            .filter_map(|(index, _)| {
+                self.net_at(FlatEndpoint {
+                    node,
+                    port: index as u8,
+                })
+            })
+            .collect()
+    }
+
+    fn net_width(&self, net: SignalId) -> u32 {
+        self.netlist
+            .signals
+            .get(&net)
+            .map_or(0, |signal| signal.width)
+    }
+
+    /// 事件归属的实例路径取首个驱动节点登记的路径（`SimEvent::path` 仅供面板定位）。
+    fn driver_path(&self, net: SignalId) -> Option<InstancePath> {
+        self.netlist
+            .drivers
+            .get(&net)?
+            .first()
+            .and_then(|node| self.netlist.instance_paths.get(node))
+            .cloned()
+    }
+
+    fn record_history(&mut self, signal: SignalId, value: &LogicVec) {
+        let capacity = self.config.history_capacity;
+        let history = self.history.entry(signal).or_default();
+        history.push_back((self.time.tick, value.clone()));
+        while history.len() > capacity {
+            history.pop_front();
+        }
+        // `query_waveform` 走 `as_slices().0`，只返回前一段：裁剪后必须压实成单段。
+        history.make_contiguous();
+    }
+
+    /// 「求值未交付」按原语类别各报一次：未实现必须是可见诊断，不能静默降级成 X。
+    fn warn_unevaluated(&mut self, kind: NodeKind) {
+        if !self.warned_seeds.insert(kind) {
+            return;
+        }
+        self.diagnostics.push(Diagnostic::warning(
+            DiagCode::Other,
+            format!("primitive evaluation is not delivered yet: {kind:?}"),
+        ));
+    }
+
+    /// 组合不动点不收敛 = 网表里有环。带着最后一轮的值继续仿真，但必须把「这里没有稳定解」说出来。
+    fn warn_nonconvergence(&mut self) {
+        self.diagnostics.push(Diagnostic::warning(
+            DiagCode::DeltaLimit,
+            "logic did not settle at initialization: the netlist has a combinational loop",
+        ));
+    }
+
+    fn warn_multi_driver(&mut self, net: SignalId, drivers: &[FlatNodeId]) {
+        if !self.warned_multi.insert(net) {
+            return;
+        }
+        let nodes = drivers
+            .iter()
+            .map(|node| node.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut diagnostic = Diagnostic::warning(
+            DiagCode::MultiDriver,
+            format!("net {net} is driven by conflicting sources: [{nodes}]"),
+        );
+        diagnostic.path = self.driver_path(net);
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// `StepOutcome` 只带本次步进的副本；累积队列留给 `drain_events` / `drain_diagnostics`（§6.3）。
+    fn outcome_since(&mut self, starts: (usize, usize)) -> StepOutcome {
+        StepOutcome {
+            events: self.events[starts.0..].to_vec(),
+            diagnostics: self.diagnostics[starts.1..].to_vec(),
+        }
+    }
+}
+
+/// 网表结构自检：`new` 与 `rebuild` 用同一判据，`rebuild` 把失败转成 `IncompatibleNetlist`。
+fn init_check(netlist: &FlatNetlist) -> Result<(), SimInitError> {
+    if netlist.nodes.is_empty() {
+        return Err(SimInitError::NoNodes);
+    }
+    for (signal, drivers) in &netlist.drivers {
+        if first_duplicate(drivers).is_some() {
+            return Err(SimInitError::DuplicateSignal(*signal));
+        }
+    }
+    Ok(())
+}
+
+/// 只由网表导出的三张索引，`new` 与 `rebuild` 共用一份建法。
+struct Layout {
+    by_path: HashMap<InstancePath, FlatNodeId>,
+    clock: Option<ClockPlan>,
+    port_nets: HashMap<FlatEndpoint, SignalId>,
+}
+
+impl Layout {
+    fn of(netlist: &FlatNetlist) -> Self {
+        let by_path: HashMap<InstancePath, FlatNodeId> = netlist
+            .instance_paths
+            .iter()
+            .map(|(node, path)| (path.clone(), *node))
+            .collect();
+        let clock = clock_plan(netlist, &by_path);
+        // `ends` 只登记输出侧，输入侧的 net 藏在 `loads` 的键里，两半合成一份才够用。
+        let mut port_nets: HashMap<FlatEndpoint, SignalId> = netlist.ends.clone();
+        for (net, loads) in &netlist.loads {
+            for endpoint in loads {
+                port_nets.insert(*endpoint, *net);
+            }
+        }
+        Self {
+            by_path,
+            clock,
+            port_nets,
+        }
+    }
+}
+
+/// 按激励与 `init` 给每个节点播种驱动值，顺带收集 Input 的待生效排队值。
+fn seeds(netlist: &FlatNetlist) -> (HashMap<FlatNodeId, LogicVec>, HashMap<FlatNodeId, LogicVec>) {
+    let has_primary_clock = netlist.has_primary_clock();
+    let mut src = HashMap::new();
+    let mut pending = HashMap::new();
+    for (node, flat) in &netlist.nodes {
+        let stimulus = netlist
+            .instance_paths
+            .get(node)
+            .and_then(|path| netlist.stimulus.get(path));
+        match eval::seed(flat, stimulus, has_primary_clock) {
+            Seed::Live(value) => {
+                src.insert(*node, value);
+            }
+            Seed::AwaitRisingEdge { current, value } => {
+                src.insert(*node, current);
+                pending.insert(*node, value);
+            }
+            Seed::Unevaluated => {}
+        }
+    }
+    (src, pending)
+}
+
+/// DFF 的延续：匹配上就沿用旧 `q`，匹配不上写 X。
+///
+/// X 是显式写进去的，不能靠「`src` 缺项按 X 解析」顺带得到：缺项还会让 `bootstrap` 把它报成
+/// 「求值未交付」，那是另一回事（原语没实现），混在一起就查不下去了。
+fn carry_dff_state(
+    netlist: &FlatNetlist,
+    held: &HashMap<InstancePath, LogicVec>,
+    mut src: HashMap<FlatNodeId, LogicVec>,
+) -> HashMap<FlatNodeId, LogicVec> {
+    for (node, flat) in &netlist.nodes {
+        if flat.kind != NodeKind::Dff {
+            continue;
+        }
+        let width = prim::output_width(flat);
+        let kept = netlist
+            .instance_paths
+            .get(node)
+            .and_then(|path| held.get(path))
+            // 位宽变了就沿用不了：截断或补零都是凭空造出来的值，不如 X。
+            .filter(|value| value.width == width)
+            .cloned();
+        src.insert(
+            *node,
+            kept.unwrap_or_else(|| LogicVec::filled(width, Logic4::X)),
+        );
+    }
+    src
+}
+
+/// P0 主时钟唯一性由 FR-CG-15 在编辑期保证；这里按实例路径字典序取第一个 primary Clock，
+/// 使「万一出现两个」时的调度结果仍可复现。
+fn clock_plan(
+    netlist: &FlatNetlist,
+    by_path: &HashMap<InstancePath, FlatNodeId>,
+) -> Option<ClockPlan> {
+    let mut primaries: Vec<&InstancePath> = netlist
+        .stimulus
+        .iter()
+        .filter(|(_, stimulus)| matches!(stimulus, NodeStimulus::Clock { primary: true, .. }))
+        .map(|(path, _)| path)
+        .collect();
+    primaries.sort_by_key(|path| path.to_string());
+    let path = primaries.first()?;
+    let NodeStimulus::Clock {
+        period_cycles,
+        running,
+        ..
+    } = netlist.stimulus.get(*path)?
+    else {
+        return None;
+    };
+    Some(ClockPlan {
+        node: by_path.get(*path).copied(),
+        half_ticks: (*period_cycles).max(1),
+        running: *running,
+    })
+}
+
+/// 控制端口只看最低位；空向量按 X（不产生沿、不算有效电平）。
+fn low_bit(value: &LogicVec) -> Logic4 {
+    value.bits.first().copied().unwrap_or(Logic4::X)
+}
+
+/// 事件相位由 net 的最低位定义；空向量按下降处理（未登记信号不该 panic）。
+fn phase_of(new: &LogicVec) -> Phase {
+    if new.bits.first() == Some(&Logic4::One) {
+        Phase::Rising
+    } else {
+        Phase::Falling
+    }
+}
+
+fn active_level(active_low: bool) -> Logic4 {
+    if active_low {
+        Logic4::Zero
+    } else {
+        Logic4::One
+    }
+}
+
+fn inactive_level(active_low: bool) -> Logic4 {
+    if active_low {
+        Logic4::One
+    } else {
+        Logic4::Zero
+    }
+}
+
+/// §9.2 的「信号 ID 冲突」在 `signals` 映射里不可观测（键唯一），能观测的是驱动表：
+/// 同一节点在同一个信号的驱动列表里出现两次，即降级把一条连线登记了两遍。
+fn first_duplicate(drivers: &[FlatNodeId]) -> Option<FlatNodeId> {
+    let mut seen = HashSet::new();
+    for id in drivers {
+        if !seen.insert(*id) {
+            return Some(*id);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+impl Simulator {
+    /// 测试缝：直接往桶里塞事件，用来构造正常步进到不了的 delta / tick 排布。
+    fn push(&mut self, tick: u64, event: BucketEvent) {
+        self.scheduler.push(tick, event);
+    }
+
+    /// 测试缝：把激励写入排在下一个 tick，模拟 app 在步进中途改激励。
+    fn apply_now(&mut self, name: &str, value: NodeStimulus) {
+        let tick = self.time.tick + 1;
+        self.scheduler.push(
+            tick,
+            BucketEvent::StimulusApply {
+                path: InstancePath::root(name),
+                value,
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use verilite_core::{Edge, FlatPort, PortKind, PrimitiveParams, ResetKind, Signal};
+
+    fn one(width: u32) -> LogicVec {
+        LogicVec::filled(width, Logic4::One)
+    }
+
+    fn zero(width: u32) -> LogicVec {
+        LogicVec::filled(width, Logic4::Zero)
+    }
+
+    fn undriven(width: u32) -> LogicVec {
+        LogicVec::filled(width, Logic4::Z)
+    }
+
+    fn unknown(width: u32) -> LogicVec {
+        LogicVec::filled(width, Logic4::X)
+    }
+
+    fn running_clock(period_cycles: u64) -> NodeStimulus {
+        NodeStimulus::Clock {
+            period_cycles,
+            primary: true,
+            running: true,
+        }
+    }
+
+    fn stopped_clock() -> NodeStimulus {
+        NodeStimulus::Clock {
+            period_cycles: 1,
+            primary: true,
+            running: false,
+        }
+    }
+
+    /// 一个节点的建图意图：源节点没有输入 net，负载节点的输入 net 由别的节点驱动。
+    /// 输入端口按 `naming` 规则一的顺序登记（`d` / `in0..` 在前，clk / rst / en 在后），
+    /// 输出端口恒为最后一个。
+    struct NodeSpec {
+        name: &'static str,
+        kind: NodeKind,
+        params: PrimitiveParams,
+        inputs: Vec<(PortKind, SignalId)>,
+        output: SignalId,
+        width: u32,
+    }
+
+    impl NodeSpec {
+        fn source(
+            name: &'static str,
+            kind: NodeKind,
+            params: PrimitiveParams,
+            output: SignalId,
+            width: u32,
+        ) -> Self {
+            Self {
+                name,
+                kind,
+                params,
+                inputs: Vec::new(),
+                output,
+                width,
+            }
+        }
+
+        fn load(
+            name: &'static str,
+            kind: NodeKind,
+            params: PrimitiveParams,
+            input: SignalId,
+            output: SignalId,
+            width: u32,
+        ) -> Self {
+            Self {
+                inputs: vec![(PortKind::Data, input)],
+                ..Self::source(name, kind, params, output, width)
+            }
+        }
+
+        /// 再加一个输入端口及其所在 net：多元运算补第二个数据输入，时序节点补 clk / rst / en。
+        fn with_input(mut self, kind: PortKind, net: SignalId) -> Self {
+            self.inputs.push((kind, net));
+            self
+        }
+    }
+
+    fn fixture(specs: &[NodeSpec], stimulus: &[(&str, NodeStimulus)]) -> FlatNetlist {
+        let mut netlist = FlatNetlist::default();
+        for (index, spec) in specs.iter().enumerate() {
+            let node = index as FlatNodeId;
+            // 端口名不参与求值（内核按 `PortKind` 找槽位），这里只为读测试输出时方便。
+            let mut ports: Vec<FlatPort> = spec
+                .inputs
+                .iter()
+                .map(|(kind, _)| FlatPort {
+                    name: format!("{kind:?}"),
+                    width: if *kind == PortKind::Data {
+                        spec.width
+                    } else {
+                        1
+                    },
+                    kind: *kind,
+                    direction: Direction::In,
+                })
+                .collect();
+            let out_port = ports.len() as u8;
+            ports.push(FlatPort {
+                name: "q".into(),
+                width: spec.width,
+                kind: PortKind::Data,
+                direction: Direction::Out,
+            });
+            netlist.nodes.insert(
+                node,
+                FlatNode {
+                    kind: spec.kind,
+                    params: spec.params.clone(),
+                    ports,
+                },
+            );
+            netlist
+                .signals
+                .insert(spec.output, Signal { width: spec.width });
+            netlist.drivers.entry(spec.output).or_default().push(node);
+            netlist.ends.insert(
+                FlatEndpoint {
+                    node,
+                    port: out_port,
+                },
+                spec.output,
+            );
+            for (port, (_, net)) in (0u8..).zip(&spec.inputs) {
+                netlist
+                    .loads
+                    .entry(*net)
+                    .or_default()
+                    .push(FlatEndpoint { node, port });
+            }
+            netlist
+                .instance_paths
+                .insert(node, InstancePath::root(spec.name));
+        }
+        for (name, value) in stimulus {
+            netlist
+                .stimulus
+                .insert(InstancePath::root(*name), value.clone());
+        }
+        netlist
+    }
+
+    /// 一个 Const 驱动一个 1 位 net 的最小网表。
+    fn one_net() -> FlatNetlist {
+        fixture(
+            &[NodeSpec::source(
+                "c0",
+                NodeKind::Const,
+                PrimitiveParams::Const(one(1)),
+                1,
+                1,
+            )],
+            &[],
+        )
+    }
+
+    /// 主时钟 + 一个求值未交付的 Bram（阶段 4 桩）：既跑时序又留一条可见诊断。
+    /// P1 运算已交付，不能拿来当「未交付」的探针。
+    fn clocked() -> FlatNetlist {
+        fixture(
+            &[
+                NodeSpec::source("clk", NodeKind::Clock, PrimitiveParams::None, 3, 1),
+                NodeSpec::load("b0", NodeKind::Bram, PrimitiveParams::None, 3, 9, 2),
+            ],
+            &[("clk", running_clock(1))],
+        )
+    }
+
+    fn sim(netlist: FlatNetlist) -> Simulator {
+        Simulator::new(netlist, SimConfig::default()).unwrap()
+    }
+
+    fn sim_with(netlist: FlatNetlist, config: SimConfig) -> Simulator {
+        Simulator::new(netlist, config).unwrap()
+    }
+
+    #[test]
+    fn an_empty_netlist_is_refused() {
+        assert_eq!(
+            Simulator::new(FlatNetlist::new(), SimConfig::default()).unwrap_err(),
+            SimInitError::NoNodes
+        );
+    }
+
+    #[test]
+    fn a_signal_driven_twice_by_the_same_node_is_refused() {
+        let mut netlist = one_net();
+        netlist.drivers.insert(1, vec![0, 0]);
+        assert_eq!(
+            Simulator::new(netlist, SimConfig::default()).unwrap_err(),
+            SimInitError::DuplicateSignal(1)
+        );
+    }
+
+    #[test]
+    fn both_limits_are_configurable_and_defaulted() {
+        assert_eq!(
+            SimConfig::default(),
+            SimConfig {
+                delta_limit: 1000,
+                history_capacity: 10000
+            },
+            "默认值锚在设计 §6.3 的注释上"
+        );
+        let custom = SimConfig {
+            delta_limit: 7,
+            history_capacity: 3,
+        };
+        assert_eq!(Simulator::new(one_net(), custom).unwrap().config(), custom);
+    }
+
+    #[test]
+    fn a_quiet_netlist_steps_to_an_empty_outcome_without_error() {
+        let mut sim = sim(one_net());
+        assert_eq!(
+            sim.step_event().unwrap(),
+            StepOutcome::empty(),
+            "空队列是需求 §4.6.4 的正常静止态"
+        );
+        assert_eq!(sim.time(), TimeCursor::default());
+    }
+
+    #[test]
+    fn an_undriven_net_starts_at_z_and_a_driven_net_at_its_driver_value() {
+        let mut netlist = one_net();
+        netlist.signals.insert(5, Signal { width: 2 });
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(1), &one(1));
+        assert_eq!(sim.query_signal(5), &undriven(2), "无驱动 net 取 Z");
+        assert_eq!(sim.query_signal(999).width, 0, "未登记信号不该 panic");
+        assert!(
+            sim.drain_events().is_empty(),
+            "初始化是起点不是跳变，不发事件"
+        );
+    }
+
+    #[test]
+    fn a_conflicting_net_resolves_to_x_and_warns_once_with_its_sources() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("c0", NodeKind::Const, PrimitiveParams::Const(one(1)), 1, 1),
+                NodeSpec::source("c1", NodeKind::Const, PrimitiveParams::Const(zero(1)), 1, 1),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(1), &unknown(1));
+        let diags = sim.drain_diagnostics();
+        assert_eq!(diags.len(), 1, "同一 net 的冲突只报一次");
+        assert_eq!(diags[0].code, DiagCode::MultiDriver);
+        assert_eq!(diags[0].path, Some(InstancePath::root("c0")));
+        assert!(sim.drain_events().is_empty());
+    }
+
+    #[test]
+    fn an_unevaluated_primitive_warns_once_and_reads_x() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("c0", NodeKind::Const, PrimitiveParams::Const(one(1)), 1, 1),
+                NodeSpec::load("b0", NodeKind::Bram, PrimitiveParams::None, 1, 9, 1),
+                NodeSpec::load("b1", NodeKind::Bram, PrimitiveParams::None, 1, 8, 1),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(9), &unknown(1));
+        assert_eq!(sim.query_signal(8), &unknown(1));
+        let diags = sim.drain_diagnostics();
+        assert_eq!(
+            diags.iter().map(|d| d.code).collect::<Vec<_>>(),
+            vec![DiagCode::Other],
+            "按原语类别去重：两个 Bram 只报一条"
+        );
+    }
+
+    /// P1 运算已交付的对偶判据：输出 net 的值由操作数算出，且不产生「未交付」诊断。
+    ///
+    /// 三个代表原语分别验位宽回传（`Mul` 截到目标位宽）、补 0（`Shl`）与 1 bit 输出（`Lt`）。
+    #[test]
+    fn the_p1_operators_drive_their_output_net() {
+        let bits = |value: &[Logic4]| LogicVec::from_slice(value);
+        let netlist = fixture(
+            &[
+                NodeSpec::source("a", NodeKind::Input, PrimitiveParams::None, 1, 4),
+                NodeSpec::source("b", NodeKind::Input, PrimitiveParams::None, 2, 4),
+                NodeSpec::source("s", NodeKind::Input, PrimitiveParams::None, 3, 1),
+                NodeSpec::load("mul", NodeKind::Mul, PrimitiveParams::None, 1, 20, 4)
+                    .with_input(PortKind::Data, 2),
+                NodeSpec::load("shl", NodeKind::Shl, PrimitiveParams::None, 1, 21, 4)
+                    .with_input(PortKind::Data, 3),
+                NodeSpec::load("lt", NodeKind::Lt, PrimitiveParams::None, 1, 22, 1)
+                    .with_input(PortKind::Data, 2),
+            ],
+            &[
+                (
+                    "a",
+                    NodeStimulus::Input(bits(&[
+                        Logic4::One,
+                        Logic4::One,
+                        Logic4::Zero,
+                        Logic4::Zero,
+                    ])),
+                ),
+                (
+                    "b",
+                    NodeStimulus::Input(bits(&[
+                        Logic4::One,
+                        Logic4::Zero,
+                        Logic4::One,
+                        Logic4::Zero,
+                    ])),
+                ),
+                ("s", NodeStimulus::Input(bits(&[Logic4::One]))),
+            ],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(20),
+            &one(4),
+            "3 × 5 = 15，4 位目标刚好装满"
+        );
+        assert_eq!(
+            sim.query_signal(21),
+            &bits(&[Logic4::Zero, Logic4::One, Logic4::One, Logic4::Zero]),
+            "3 << 1 = 6，空出的低位补 0"
+        );
+        assert_eq!(
+            sim.query_signal(22),
+            &one(1),
+            "3 < 5 恒 1 bit（需求 §4.6.4）"
+        );
+        assert!(
+            sim.drain_diagnostics().is_empty(),
+            "已交付的原语不该报未交付"
+        );
+    }
+
+    #[test]
+    fn step_cycle_without_a_primary_clock_is_refused() {
+        let mut sim = sim(one_net());
+        assert_eq!(
+            sim.step_cycle().unwrap_err(),
+            StepError::NoPrimaryClock,
+            "无主时钟不能按周期推进（需求 §4.6.5）"
+        );
+        assert_eq!(sim.time().cycle, None, "无主时钟图 cycle 必须是 None");
+    }
+
+    #[test]
+    fn one_step_cycle_spans_two_ticks_and_counts_the_rising_edge() {
+        let mut sim = sim(clocked());
+        assert!(sim.has_primary_clock());
+        assert_eq!(sim.time().cycle, Some(0));
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.time().tick, 2);
+        assert_eq!(sim.time().cycle, Some(1));
+        assert_eq!(sim.time().phase, Phase::Rising);
+    }
+
+    #[test]
+    fn clock_edges_are_recorded_as_clock_events_on_its_net() {
+        let mut sim = sim(clocked());
+        sim.step_cycle().unwrap();
+        let seen: Vec<(u64, Option<u64>, Logic4, EventKind)> = sim
+            .drain_events()
+            .iter()
+            .map(|e| (e.time, e.cycle, e.new.bits[0], e.kind))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                (0, Some(0), Logic4::One, EventKind::ClockEdge),
+                (1, Some(0), Logic4::Zero, EventKind::ClockEdge),
+                (2, Some(1), Logic4::One, EventKind::ClockEdge),
+            ],
+            "1 主周期 = 2 tick，上升沿才计数（需求 §4.6.7）"
+        );
+    }
+
+    #[test]
+    fn a_stopped_primary_clock_holds_z_and_stays_quiet() {
+        let netlist = fixture(
+            &[NodeSpec::source(
+                "clk",
+                NodeKind::Clock,
+                PrimitiveParams::None,
+                3,
+                1,
+            )],
+            &[("clk", stopped_clock())],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(3),
+            &undriven(1),
+            "停止的时钟没有可推进的沿，clk 恒 Z"
+        );
+        assert_eq!(sim.step_event().unwrap(), StepOutcome::empty());
+        assert_eq!(sim.step_cycle().unwrap_err(), StepError::NoPrimaryClock);
+        assert_eq!(sim.time().tick, 0, "没有沿就没有 tick 推进");
+    }
+
+    #[test]
+    fn delta_at_the_limit_errors_at_the_pop() {
+        let mut sim = sim_with(
+            one_net(),
+            SimConfig {
+                delta_limit: 2,
+                history_capacity: 10,
+            },
+        );
+        sim.push(
+            0,
+            BucketEvent::SignalChange {
+                delta: 2,
+                signal: 1,
+                new: zero(1),
+            },
+        );
+        assert_eq!(
+            sim.step_event().unwrap_err(),
+            StepError::DeltaLimitExceeded { tick: 0 }
+        );
+    }
+
+    #[test]
+    fn step_delta_stays_inside_the_current_tick() {
+        let mut sim = sim(one_net());
+        sim.push(
+            0,
+            BucketEvent::SignalChange {
+                delta: 1,
+                signal: 1,
+                new: zero(1),
+            },
+        );
+        sim.push(
+            5,
+            BucketEvent::SignalChange {
+                delta: 0,
+                signal: 1,
+                new: one(1),
+            },
+        );
+        let outcome = sim.step_delta().unwrap();
+        assert_eq!(outcome.events.len(), 1, "只消费当前 tick");
+        assert_eq!(outcome.events[0].time, 0);
+        assert_eq!(sim.time().tick, 0);
+        sim.step_event().unwrap();
+        assert_eq!(sim.time().tick, 5, "更晚的事件留在桶里");
+    }
+
+    #[test]
+    fn an_input_toggle_waits_for_the_next_rising_edge_when_a_clock_runs() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("clk", NodeKind::Clock, PrimitiveParams::None, 3, 1),
+                NodeSpec::source("d", NodeKind::Input, PrimitiveParams::None, 5, 1),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                ("d", NodeStimulus::Input(one(1))),
+            ],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(5),
+            &undriven(1),
+            "排队期间没有已知驱动（需求 §4.6.1）"
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(5), &one(1), "上升沿才写入配置值");
+
+        sim.apply_now("d", NodeStimulus::Input(zero(1)));
+        assert_eq!(sim.query_signal(5), &one(1), "改动在下个上升沿前不生效");
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(5), &zero(1));
+    }
+
+    #[test]
+    fn an_input_toggle_applies_immediately_without_a_clock() {
+        let netlist = fixture(
+            &[NodeSpec::source(
+                "d",
+                NodeKind::Input,
+                PrimitiveParams::None,
+                5,
+                1,
+            )],
+            &[("d", NodeStimulus::Input(one(1)))],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(5), &one(1), "无时钟时配置值立即生效");
+        sim.apply_now("d", NodeStimulus::Input(zero(1)));
+        let outcome = sim.step_event().unwrap();
+        assert_eq!(outcome.events.len(), 1);
+        assert_eq!(outcome.events[0].kind, EventKind::SignalChange);
+        assert_eq!(sim.query_signal(5), &zero(1));
+    }
+
+    #[test]
+    fn reset_assert_and_release_drive_every_reset_source_by_polarity() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("rst0", NodeKind::Reset, PrimitiveParams::None, 11, 1),
+                NodeSpec::source("rst1", NodeKind::Reset, PrimitiveParams::None, 12, 1),
+            ],
+            &[(
+                "rst1",
+                NodeStimulus::Reset {
+                    active_low: true,
+                    value: Logic4::One,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(11),
+            &zero(1),
+            "高有效复位缺省为非激活电平（需求 §4.6.9）"
+        );
+        assert_eq!(sim.query_signal(12), &one(1));
+
+        sim.push(1, BucketEvent::ResetAssert);
+        let asserted: Vec<(SignalId, Logic4, EventKind)> = sim
+            .step_event()
+            .unwrap()
+            .events
+            .iter()
+            .map(|e| (e.signal, e.new.bits[0], e.kind))
+            .collect();
+        assert_eq!(
+            asserted,
+            vec![
+                (11, Logic4::One, EventKind::ResetAssert),
+                (12, Logic4::Zero, EventKind::ResetAssert),
+            ],
+            "低有效源在置位时取 0"
+        );
+
+        sim.push(2, BucketEvent::ResetRelease);
+        let released: Vec<(SignalId, Logic4, EventKind)> = sim
+            .step_event()
+            .unwrap()
+            .events
+            .iter()
+            .map(|e| (e.signal, e.new.bits[0], e.kind))
+            .collect();
+        assert_eq!(
+            released,
+            vec![
+                (11, Logic4::Zero, EventKind::ResetRelease),
+                (12, Logic4::One, EventKind::ResetRelease),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unevaluated_load_produces_no_follow_up_event() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("d", NodeKind::Input, PrimitiveParams::None, 1, 1),
+                NodeSpec::load("b0", NodeKind::Bram, PrimitiveParams::None, 1, 9, 1),
+            ],
+            &[("d", NodeStimulus::Input(one(1)))],
+        );
+        let mut sim = sim(netlist);
+        sim.drain_diagnostics();
+
+        sim.apply_now("d", NodeStimulus::Input(zero(1)));
+        let outcome = sim.step_event().unwrap();
+        assert_eq!(
+            outcome.events.len(),
+            1,
+            "未交付原语的输出恒 X，不该排进后继事件"
+        );
+        assert!(outcome.diagnostics.is_empty());
+        assert_eq!(sim.step_event().unwrap(), StepOutcome::empty());
+    }
+
+    #[test]
+    fn a_combinational_chain_settles_at_initialization() {
+        // Const(1) -> Not -> And(Const 1) -> net 7：整条链在 `new` 里就应稳定。
+        let netlist = fixture(
+            &[
+                NodeSpec::source("c1", NodeKind::Const, PrimitiveParams::Const(one(1)), 1, 1),
+                NodeSpec::source("c0", NodeKind::Const, PrimitiveParams::Const(zero(1)), 2, 1),
+                NodeSpec::load("n0", NodeKind::Not, PrimitiveParams::None, 1, 3, 1),
+                NodeSpec::load("a0", NodeKind::And, PrimitiveParams::None, 3, 7, 1)
+                    .with_input(PortKind::Data, 2),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(3), &zero(1), "非门在初始化期就求值");
+        assert_eq!(sim.query_signal(7), &zero(1), "两级链靠不动点迭代一次到位");
+        assert!(sim.drain_events().is_empty(), "初始化只记历史，不发事件");
+        assert!(sim.drain_diagnostics().is_empty(), "P0 运算不该报未交付");
+    }
+
+    #[test]
+    fn a_combinational_loop_settles_at_x_without_a_diagnostic() {
+        // net 1 <-> net 2 互相驱动：初始化期环上的值全是 X，而 P0 门对 X 是吸收态（`~X = X`、
+        // `X & 1 = X`），第一遍就不动了——环要靠「同值即停」在步进期才暴露，见下面的振荡用例。
+        let netlist = fixture(
+            &[
+                NodeSpec::load("n0", NodeKind::Not, PrimitiveParams::None, 2, 1, 1),
+                NodeSpec::load("n1", NodeKind::Not, PrimitiveParams::None, 1, 2, 1),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        assert!(sim.drain_diagnostics().is_empty(), "停在 X 不是不收敛");
+        assert_eq!(sim.query_signal(1), &unknown(1));
+        assert_eq!(sim.query_signal(2), &unknown(1));
+        assert_eq!(sim.step_event().unwrap(), StepOutcome::empty());
+    }
+
+    #[test]
+    fn an_oscillating_combinational_loop_hits_the_delta_limit() {
+        // net1 = net2 & g，net2 = ~net1。g=0 时反相被常量 0 钉住（`0 & X = 0`）有稳定解；
+        // g 改成 1 后环变成奇数反相环，没有稳定解，只能由 delta_limit 收口（设计 §7.2）。
+        let netlist = fixture(
+            &[
+                NodeSpec::source("g", NodeKind::Input, PrimitiveParams::None, 3, 1),
+                NodeSpec::load("a0", NodeKind::And, PrimitiveParams::None, 2, 1, 1)
+                    .with_input(PortKind::Data, 3),
+                NodeSpec::load("n0", NodeKind::Not, PrimitiveParams::None, 1, 2, 1),
+            ],
+            &[("g", NodeStimulus::Input(zero(1)))],
+        );
+        let mut sim = sim_with(
+            netlist,
+            SimConfig {
+                delta_limit: 6,
+                history_capacity: 64,
+            },
+        );
+        assert_eq!(sim.query_signal(1), &zero(1), "0 把环钉住");
+        assert_eq!(sim.query_signal(2), &one(1));
+        sim.apply_now("g", NodeStimulus::Input(one(1)));
+        // 一路步进到报错：队列先静下去就说明环有稳定解，那才是要防的回归。
+        let mut error = None;
+        for _ in 0..32 {
+            match sim.step_event() {
+                Ok(outcome) => assert!(!outcome.events.is_empty(), "振荡环上每一步都该有新跳变"),
+                Err(err) => {
+                    error = Some(err);
+                    break;
+                }
+            }
+        }
+        assert_eq!(
+            error,
+            Some(StepError::DeltaLimitExceeded { tick: 1 }),
+            "没有稳定解的环必须停在 delta 上限上"
+        );
+    }
+
+    #[test]
+    fn an_input_change_repropagates_through_delivered_logic() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("d", NodeKind::Input, PrimitiveParams::None, 1, 1),
+                NodeSpec::load("n0", NodeKind::Not, PrimitiveParams::None, 1, 4, 1),
+            ],
+            &[("d", NodeStimulus::Input(one(1)))],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(4), &zero(1));
+        sim.apply_now("d", NodeStimulus::Input(zero(1)));
+        let outcome = sim.step_event().unwrap();
+        assert_eq!(outcome.events.len(), 1, "Input 自身的跳变");
+        assert_eq!(sim.query_signal(4), &zero(1), "组合值排在 delta 1");
+        let next = sim.step_event().unwrap();
+        assert_eq!(next.events.len(), 1);
+        assert_eq!(next.events[0].delta, 1);
+        assert_eq!(next.events[0].signal, 4);
+        assert_eq!(sim.query_signal(4), &one(1));
+    }
+
+    #[test]
+    fn waveform_history_keeps_only_the_last_capacity_changes() {
+        let mut sim = sim_with(
+            one_net(),
+            SimConfig {
+                delta_limit: 1000,
+                history_capacity: 3,
+            },
+        );
+        for (tick, value) in [(6, zero(1)), (7, one(1)), (8, zero(1))] {
+            sim.push(
+                tick,
+                BucketEvent::SignalChange {
+                    delta: 0,
+                    signal: 1,
+                    new: value,
+                },
+            );
+            sim.step_event().unwrap();
+        }
+        let seen: Vec<u64> = sim.query_waveform(1).changes.iter().map(|c| c.0).collect();
+        assert_eq!(seen, vec![6, 7, 8], "容量外的旧变化被丢弃且切片视图连续");
+    }
+
+    #[test]
+    fn step_outcomes_copy_this_step_and_leave_the_queue_for_the_app() {
+        let mut sim = sim(clocked());
+        assert_eq!(sim.step_cycle().unwrap().events.len(), 3);
+        assert_eq!(
+            sim.step_cycle().unwrap().events.len(),
+            2,
+            "outcome 只带本次步进"
+        );
+        assert_eq!(sim.drain_events().len(), 5, "累积队列由 app 取走一次");
+    }
+
+    #[test]
+    fn stimulus_for_an_unknown_instance_is_ignored() {
+        let mut sim = sim(one_net());
+        sim.apply_now("ghost", NodeStimulus::Input(one(1)));
+        assert_eq!(sim.step_event().unwrap(), StepOutcome::empty());
+        assert_eq!(sim.query_signal(1), &one(1));
+    }
+
+    #[test]
+    fn only_an_explicit_primary_stimulus_makes_a_primary_clock() {
+        let netlist = fixture(
+            &[NodeSpec::source(
+                "clk",
+                NodeKind::Clock,
+                PrimitiveParams::None,
+                3,
+                1,
+            )],
+            &[("clk", running_clock(4))],
+        );
+        let sim = sim(netlist);
+        assert!(sim.has_primary_clock());
+        assert_eq!(sim.time().cycle, Some(0));
+    }
+
+    #[test]
+    fn a_non_primary_clock_is_neither_primary_nor_scheduled() {
+        let netlist = fixture(
+            &[NodeSpec::source(
+                "clk_1",
+                NodeKind::Clock,
+                PrimitiveParams::None,
+                3,
+                1,
+            )],
+            &[(
+                "clk_1",
+                NodeStimulus::Clock {
+                    period_cycles: 4,
+                    primary: false,
+                    running: true,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        assert!(!sim.has_primary_clock());
+        assert_eq!(sim.time().cycle, None);
+        assert_eq!(sim.query_signal(3), &undriven(1));
+        assert_eq!(sim.step_event().unwrap(), StepOutcome::empty());
+    }
+
+    /// 2 位向量，`low` 是最低位（`LogicVec.bits[0]`）。
+    fn pair(low: Logic4, high: Logic4) -> LogicVec {
+        LogicVec::from_slice(&[low, high])
+    }
+
+    fn dff_params(
+        edge: Edge,
+        reset: ResetKind,
+        enable: bool,
+        init: LogicVec,
+        reset_value: Option<LogicVec>,
+    ) -> PrimitiveParams {
+        PrimitiveParams::Dff {
+            edge,
+            reset,
+            enable,
+            init,
+            reset_value,
+        }
+    }
+
+    /// `d` = 2'b01、`q` 落在 `output` 的 DFF，`clk` 接 net 3、`rst` 接 net 11、`en` 接 net 13。
+    fn dff(
+        params: PrimitiveParams,
+        clk: Option<SignalId>,
+        rst: Option<SignalId>,
+        en: Option<SignalId>,
+        output: SignalId,
+    ) -> NodeSpec {
+        let mut spec = NodeSpec::load("ff", NodeKind::Dff, params, 5, output, 2);
+        for (kind, net) in [
+            (PortKind::Clock, clk),
+            (PortKind::Reset, rst),
+            (PortKind::Enable, en),
+        ] {
+            if let Some(net) = net {
+                spec = spec.with_input(kind, net);
+            }
+        }
+        spec
+    }
+
+    fn clock_source() -> NodeSpec {
+        NodeSpec::source("clk", NodeKind::Clock, PrimitiveParams::None, 3, 1)
+    }
+
+    fn data(value: LogicVec) -> NodeSpec {
+        NodeSpec::source("d", NodeKind::Const, PrimitiveParams::Const(value), 5, 2)
+    }
+
+    fn reset_source(name: &'static str) -> NodeSpec {
+        NodeSpec::source(name, NodeKind::Reset, PrimitiveParams::None, 11, 1)
+    }
+
+    #[test]
+    fn a_dff_starts_at_init_and_samples_d_on_the_rising_edge() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(one(2)),
+                dff(
+                    dff_params(Edge::Posedge, ResetKind::None, false, zero(2), None),
+                    Some(3),
+                    None,
+                    None,
+                    6,
+                ),
+            ],
+            &[("clk", running_clock(1))],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(6),
+            &zero(2),
+            "上电取 init，不在初始化期采样（需求 §4.6.6 步骤 1）"
+        );
+        let outcome = sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(6), &one(2), "上升沿采样 d");
+        let seen: Vec<(u64, u32)> = outcome
+            .events
+            .iter()
+            .filter(|e| e.signal == 6)
+            .map(|e| (e.time, e.delta))
+            .collect();
+        assert_eq!(seen, vec![(0, 1)], "q 的变化排在时钟沿之后的 delta 1");
+        assert!(
+            sim.step_cycle()
+                .unwrap()
+                .events
+                .iter()
+                .all(|e| e.signal != 6),
+            "d 不变就没有新的跳变"
+        );
+    }
+
+    #[test]
+    fn a_negedge_dff_holds_through_the_rising_edge() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(one(2)),
+                dff(
+                    dff_params(Edge::Negedge, ResetKind::None, false, zero(2), None),
+                    Some(3),
+                    None,
+                    None,
+                    6,
+                ),
+            ],
+            &[("clk", running_clock(1))],
+        );
+        let mut sim = sim(netlist);
+        let outcome = sim.step_cycle().unwrap();
+        let seen: Vec<u64> = outcome
+            .events
+            .iter()
+            .filter(|e| e.signal == 6)
+            .map(|e| e.time)
+            .collect();
+        assert_eq!(seen, vec![1], "negedge 只在 tick 1 的下降沿采样");
+        assert_eq!(sim.query_signal(6), &one(2));
+    }
+
+    #[test]
+    fn a_dff_holds_while_its_clock_never_edges() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(one(2)),
+                dff(
+                    dff_params(Edge::Posedge, ResetKind::None, false, zero(2), None),
+                    Some(3),
+                    None,
+                    None,
+                    6,
+                ),
+            ],
+            &[("clk", stopped_clock())],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(3), &undriven(1), "停止的时钟把 clk 留在 Z");
+        assert_eq!(sim.step_event().unwrap(), StepOutcome::empty());
+        assert_eq!(
+            sim.query_signal(6),
+            &zero(2),
+            "clk 恒 Z 则时序逻辑不推进（需求 §4.6.5）"
+        );
+    }
+
+    #[test]
+    fn a_dff_holds_while_enable_is_low() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(one(2)),
+                NodeSpec::source("en", NodeKind::Enable, PrimitiveParams::None, 13, 1),
+                dff(
+                    dff_params(Edge::Posedge, ResetKind::None, true, zero(2), None),
+                    Some(3),
+                    None,
+                    Some(13),
+                    6,
+                ),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "en",
+                    NodeStimulus::Enable {
+                        value: Logic4::Zero,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(6), &zero(2), "使能取 0 时沿不采样 d");
+        sim.apply_now("en", NodeStimulus::Enable { value: Logic4::One });
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(6), &one(2), "使能起来后的沿才写入");
+    }
+
+    #[test]
+    fn sync_reset_waits_for_the_edge_and_release_restores_sampling() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(one(2)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Sync,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::One, Logic4::One)),
+                    ),
+                    Some(3),
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "rst",
+                    NodeStimulus::Reset {
+                        active_low: false,
+                        value: Logic4::One,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(6),
+            &zero(2),
+            "同步复位不受电平影响，初始化仍是 init（需求 §4.6.9）"
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::One),
+            "复位有效时沿上写 reset_value"
+        );
+
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: false,
+                value: Logic4::Zero,
+            },
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(6), &one(2), "释放复位后的沿改回采样 d");
+    }
+
+    #[test]
+    fn async_reset_holds_without_a_clock_edge() {
+        let netlist = fixture(
+            &[
+                data(zero(2)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::One, Logic4::One)),
+                    ),
+                    None,
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(6), &zero(2), "非激活电平不写复位值");
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: false,
+                value: Logic4::One,
+            },
+        );
+        sim.step_event().unwrap();
+        sim.step_event().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::One),
+            "异步复位不等时钟沿，delta 收敛即生效（需求 §4.6.9）"
+        );
+    }
+
+    #[test]
+    fn an_async_reset_already_active_at_zero_takes_effect_at_init() {
+        let netlist = fixture(
+            &[
+                data(zero(2)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::One, Logic4::One)),
+                    ),
+                    None,
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[(
+                "rst",
+                NodeStimulus::Reset {
+                    active_low: false,
+                    value: Logic4::One,
+                },
+            )],
+        );
+        let sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::One),
+            "异步复位压过上电初值（需求 §4.6.6 步骤 1、3）"
+        );
+    }
+
+    #[test]
+    fn an_active_low_reset_asserts_at_zero() {
+        let netlist = fixture(
+            &[
+                data(zero(2)),
+                reset_source("rst_n"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::One, Logic4::One)),
+                    ),
+                    None,
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[(
+                "rst_n",
+                NodeStimulus::Reset {
+                    active_low: true,
+                    value: Logic4::One,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(11), &one(1), "低有效复位缺省取 1");
+        assert_eq!(sim.query_signal(6), &zero(2), "1 是低有效复位的非激活电平");
+        sim.push(1, BucketEvent::ResetAssert);
+        sim.step_event().unwrap();
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(11), &zero(1), "置位把低有效源推到 0");
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::One),
+            "有效电平由驱动该 net 的 Reset 源决定（需求 §4.6.9）"
+        );
+    }
+
+    #[test]
+    fn a_missing_reset_port_leaves_the_dff_at_init() {
+        // `reset: None` 时 rst 槽位不存在，复位网络上的跳动不该惊动 DFF。
+        let netlist = fixture(
+            &[
+                data(zero(2)),
+                reset_source("rst"),
+                dff(
+                    dff_params(Edge::Posedge, ResetKind::None, false, zero(2), None),
+                    None,
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: false,
+                value: Logic4::One,
+            },
+        );
+        while sim.step_event().unwrap() != StepOutcome::empty() {}
+        assert_eq!(sim.query_signal(6), &zero(2));
+    }
+
+    #[test]
+    fn the_reset_sequence_runs_the_five_documented_steps() {
+        // init = 00、d = 01、reset_value = 10：三个值互不相同，才能看出每一步写的是哪一个。
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(pair(Logic4::One, Logic4::Zero)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Sync,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::Zero, Logic4::One)),
+                    ),
+                    Some(3),
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "rst",
+                    NodeStimulus::Reset {
+                        active_low: false,
+                        value: Logic4::Zero,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(6), &pair(Logic4::One, Logic4::Zero));
+        assert_eq!(sim.time().tick, 2);
+
+        let outcome = sim.run_reset_sequence().unwrap();
+        let q_steps: Vec<(u64, LogicVec)> = outcome
+            .events
+            .iter()
+            .filter(|e| e.signal == 6)
+            .map(|e| (e.time, e.new.clone()))
+            .collect();
+        assert_eq!(
+            q_steps,
+            vec![(2, zero(2)), (4, pair(Logic4::Zero, Logic4::One)),],
+            "步骤 1 先写 init，步骤 3 的上升沿才把复位值盖上去"
+        );
+        assert_eq!(
+            sim.query_signal(11),
+            &zero(1),
+            "步骤 4 把复位源放回非激活电平"
+        );
+        assert_eq!(sim.time().tick, 4, "复位只推进一个周期，不重置 tick 计数");
+    }
+
+    #[test]
+    fn a_reset_sequence_without_a_primary_clock_skips_the_edge_step() {
+        // 需求 §4.6.6：无主时钟时执行 1、2、4、5——异步复位立即生效，同步复位不生效。
+        let netlist = fixture(
+            &[
+                data(pair(Logic4::One, Logic4::Zero)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::Zero, Logic4::One)),
+                    ),
+                    None,
+                    Some(11),
+                    None,
+                    6,
+                ),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Sync,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::Zero, Logic4::One)),
+                    ),
+                    None,
+                    Some(11),
+                    None,
+                    7,
+                ),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        let outcome = sim.run_reset_sequence().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::Zero, Logic4::One),
+            "异步复位不等时钟沿就覆盖 init"
+        );
+        assert_eq!(
+            sim.query_signal(7),
+            &zero(2),
+            "没有沿，同步复位停留在步骤 1 的 init"
+        );
+        assert_eq!(sim.query_signal(11), &zero(1));
+        assert_eq!(sim.time().tick, 0, "跳过步骤 3 就没有 tick 推进");
+        assert!(outcome.events.iter().any(|e| e.signal == 6));
+    }
+
+    #[test]
+    fn the_reset_sequence_reports_the_delta_limit_it_stirs_up() {
+        // net1 = net2 & rst、net2 = ~net1：rst=0 时被常量 0 钉住，步骤 2 置起复位后环没有稳定解，
+        // 只能由 delta_limit 收口（设计 §7.2「复位中 delta 超限 → Err 并保留状态」）。
+        let netlist = fixture(
+            &[
+                clock_source(),
+                reset_source("rst"),
+                NodeSpec::load("a0", NodeKind::And, PrimitiveParams::None, 2, 1, 1)
+                    .with_input(PortKind::Data, 11),
+                NodeSpec::load("n0", NodeKind::Not, PrimitiveParams::None, 1, 2, 1),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "rst",
+                    NodeStimulus::Reset {
+                        active_low: false,
+                        value: Logic4::Zero,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim_with(
+            netlist,
+            SimConfig {
+                delta_limit: 6,
+                history_capacity: 64,
+            },
+        );
+        assert_eq!(sim.query_signal(1), &zero(1), "复位非激活时环有稳定解");
+        assert_eq!(
+            sim.run_reset_sequence().unwrap_err(),
+            StepError::DeltaLimitExceeded { tick: 0 }
+        );
+        assert_eq!(
+            sim.query_signal(11),
+            &one(1),
+            "报错时已落地的复位电平不回滚"
+        );
+    }
+
+    #[test]
+    fn add_truncates_to_the_output_port_width() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source(
+                    "c3",
+                    NodeKind::Const,
+                    PrimitiveParams::Const(pair(Logic4::One, Logic4::One)),
+                    1,
+                    2,
+                ),
+                NodeSpec::source("c1", NodeKind::Const, PrimitiveParams::Const(one(1)), 2, 1),
+                NodeSpec::load("a0", NodeKind::Add, PrimitiveParams::None, 1, 7, 2)
+                    .with_input(PortKind::Data, 2),
+            ],
+            &[],
+        );
+        let sim = sim(netlist);
+        assert_eq!(
+            sim.query_signal(7),
+            &zero(2),
+            "3 + 1 = 4 在 2 位目标下丢弃进位（需求 §4.6.4）"
+        );
+    }
+
+    #[test]
+    fn a_port_slot_resolves_to_the_net_it_sits_on() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("c1", NodeKind::Const, PrimitiveParams::Const(one(1)), 2, 1),
+                NodeSpec::source("c2", NodeKind::Const, PrimitiveParams::Const(one(1)), 5, 1),
+                NodeSpec::load("a0", NodeKind::Add, PrimitiveParams::None, 2, 7, 1)
+                    .with_input(PortKind::Data, 5),
+            ],
+            &[],
+        );
+        let sim = sim(netlist);
+        // 输入侧的 net 只登记在 `loads` 里，输出侧只在 `ends` 里：读数入口必须两半都认。
+        assert_eq!(sim.signal_of_port(&InstancePath::root("a0"), 0), Some(2));
+        assert_eq!(sim.signal_of_port(&InstancePath::root("a0"), 1), Some(5));
+        assert_eq!(sim.signal_of_port(&InstancePath::root("a0"), 2), Some(7));
+        assert_eq!(sim.signal_of_port(&InstancePath::root("c1"), 0), Some(2));
+        assert_eq!(
+            sim.signal_of_port(&InstancePath(vec!["nope".into()]), 0),
+            None,
+            "不在本次降级网表里的实例不 panic"
+        );
+        assert_eq!(sim.signal_of_port(&InstancePath::root("c1"), 9), None);
+    }
+
+    /// 一张带 DFF 的时钟图：`init` 是 2'b00、`d` 接常量 `value`、`q` 落在 net 6。
+    fn dff_netlist(value: LogicVec) -> FlatNetlist {
+        fixture(
+            &[
+                clock_source(),
+                data(value),
+                dff(
+                    dff_params(Edge::Posedge, ResetKind::None, false, zero(2), None),
+                    Some(3),
+                    None,
+                    None,
+                    6,
+                ),
+            ],
+            &[("clk", running_clock(1))],
+        )
+    }
+
+    /// 把 `dff_netlist` 里那个 DFF 换个名或换个位宽，用来构造「匹配不上」的两种形态。
+    fn dff_as(name: &'static str, width: u32) -> FlatNetlist {
+        let params = dff_params(Edge::Posedge, ResetKind::None, false, zero(width), None);
+        let ff = NodeSpec {
+            name,
+            width,
+            ..dff(params, Some(3), None, None, 6)
+        };
+        fixture(
+            &[clock_source(), data(one(2)), ff],
+            &[("clk", running_clock(1))],
+        )
+    }
+
+    #[test]
+    fn a_rebuild_keeps_the_dff_state_and_the_time_cursor_and_restarts_history() {
+        let mut sim = sim(dff_netlist(one(2)));
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(6), &one(2), "上升沿把 q 采成 d");
+        assert!(!sim.query_waveform(6).changes.is_empty());
+
+        // 新网表把 d 换成 0：q 仍该是延续下来的 1，要等下一个上升沿才采到新 d。
+        sim.rebuild(dff_netlist(zero(2))).unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &one(2),
+            "匹配上的 DFF 保留状态（需求 §4.6.2）"
+        );
+        assert_eq!(
+            sim.query_signal(5),
+            &zero(2),
+            "运算节点按新网表重算，不受延续影响"
+        );
+        assert_eq!(sim.time().tick, 2, "换网表不回滚仿真时间");
+        assert_eq!(
+            sim.query_waveform(6).changes,
+            &[(2u64, one(2))][..],
+            "历史整块清空后从当前 tick 重新起记，旧记录一条都不留"
+        );
+
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &zero(2),
+            "延续下来的是状态，不是「从此不再采样」"
+        );
+        let fresh = Simulator::new(dff_netlist(zero(2)), SimConfig::default()).unwrap();
+        assert_eq!(
+            fresh.query_signal(6),
+            &zero(2),
+            "对照：新建才取 init，rebuild 不是重新上电"
+        );
+    }
+
+    #[test]
+    fn a_dff_the_new_netlist_does_not_have_resolves_to_x_not_its_init() {
+        let mut sim = sim(dff_netlist(one(2)));
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(6), &one(2));
+
+        // 匹配键是 InstancePath（末段即节点名）：改名等同删旧插新，旧状态无处可挂。
+        sim.rebuild(dff_as("ff2", 2)).unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &unknown(2),
+            "匹配不上的 DFF 初值为 X，不是 `init`（需求 §4.6.2）"
+        );
+        assert!(
+            sim.drain_diagnostics().is_empty(),
+            "X 是「这个实例没状态可延续」，不能报成原语未交付"
+        );
+    }
+
+    #[test]
+    fn a_widened_dff_cannot_carry_its_old_state_so_it_starts_at_x() {
+        let mut sim = sim(dff_netlist(one(2)));
+        sim.step_cycle().unwrap();
+
+        sim.rebuild(dff_as("ff", 4)).unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &unknown(4),
+            "位宽变了就沿用不了：截断与补零都是凭空造出来的值"
+        );
+    }
+
+    #[test]
+    fn a_rebuild_re_seeds_the_clock_from_the_new_stimulus() {
+        let mut sim = sim(dff_netlist(one(2)));
+        sim.step_cycle().unwrap();
+
+        let mut stopped = dff_netlist(one(2));
+        stopped
+            .stimulus
+            .insert(InstancePath::root("clk"), stopped_clock());
+        sim.rebuild(stopped).unwrap();
+        assert_eq!(
+            sim.query_signal(3),
+            &undriven(1),
+            "Clock 从 `StimulusConfig` 恢复：停下的时钟恒 Z"
+        );
+        assert_eq!(
+            sim.step_cycle().unwrap_err(),
+            StepError::NoPrimaryClock,
+            "恢复成停止态后时序不再推进（需求 §4.6.5）"
+        );
+    }
+
+    #[test]
+    fn an_incompatible_netlist_is_refused_without_touching_the_running_state() {
+        let mut sim = sim(dff_netlist(one(2)));
+        sim.step_cycle().unwrap();
+        let (tick, q) = (sim.time().tick, sim.query_signal(6).clone());
+
+        assert_eq!(
+            sim.rebuild(FlatNetlist::new()),
+            Err(RebuildError::IncompatibleNetlist(
+                "netlist has no nodes".into()
+            )),
+            "rebuild 的拒绝面只有 `IncompatibleNetlist`，文案取初始化自检的同一条（§4.10）"
+        );
+        assert_eq!(sim.time().tick, tick, "被拒的 rebuild 一字不改");
+        assert_eq!(sim.query_signal(6), &q);
+        assert_eq!(
+            sim.query_waveform(6).changes.len(),
+            2,
+            "历史也没被清空：调用方留着旧网表继续跑"
+        );
+    }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "verilite-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Verilite egui/eframe desktop application"
+
+[[bin]]
+name = "verilite"
+path = "src/main.rs"
+
+[dependencies]
+verilite-core.workspace = true
+verilite-sim.workspace = true
+verilite-frontend.workspace = true
+verilite-emit.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui-snarl.workspace = true
+egui_plot.workspace = true

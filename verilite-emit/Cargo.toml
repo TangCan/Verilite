@@ -1,0 +1,10 @@
+[package]
+name = "verilite-emit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Verilite CircuitGraph to structural Verilog emission"
+
+[dependencies]
+verilite-core.workspace = true
+thiserror.workspace = true

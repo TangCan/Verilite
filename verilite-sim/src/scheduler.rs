@@ -1,0 +1,156 @@
+//! 事件调度器（设计 §7.2）。桶按 tick 分片，同 tick 内按 delta 升序弹出。
+
+use std::collections::BTreeMap;
+
+use verilite_core::netlist::NodeStimulus;
+use verilite_core::{InstancePath, LogicVec, Phase, SignalId};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BucketEvent {
+    SignalChange {
+        delta: u32,
+        signal: SignalId,
+        new: LogicVec,
+    },
+    StimulusApply {
+        path: InstancePath,
+        value: NodeStimulus,
+    },
+    ClockEdge {
+        phase: Phase,
+    },
+    ResetAssert,
+    ResetRelease,
+}
+
+impl BucketEvent {
+    /// 非组合事件是 tick 级锚点（时钟沿、激励写入、复位翻转），排在同 tick 的所有 delta 之前。
+    pub(crate) fn delta(&self) -> u32 {
+        match self {
+            BucketEvent::SignalChange { delta, .. } => *delta,
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Scheduler {
+    buckets: BTreeMap<u64, Vec<BucketEvent>>,
+    next_clock_edge: Option<(u64, Phase)>,
+}
+
+impl Scheduler {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, tick: u64, event: BucketEvent) {
+        self.buckets.entry(tick).or_default().push(event);
+    }
+
+    /// 桶内最早的 tick；没有待办事件时为 `None`。
+    pub fn peek_tick(&self) -> Option<u64> {
+        self.buckets.keys().next().copied()
+    }
+
+    /// 弹出全局最早事件；空队列返回 `None`，即需求 §4.6.4 的正常静止态。
+    pub fn pop_earliest(&mut self) -> Option<(u64, BucketEvent)> {
+        self.pop_until(u64::MAX)
+    }
+
+    /// 弹出 tick 不晚于 `limit` 的最早事件；更晚的事件留在桶里，由调用方下个周期再取。
+    pub fn pop_until(&mut self, limit: u64) -> Option<(u64, BucketEvent)> {
+        let tick = self.peek_tick()?;
+        if tick > limit {
+            return None;
+        }
+        let (tick, mut bucket) = self.buckets.pop_first()?;
+        // 桶由 push 建、由本函数清空后移除，故此处不会拿到空桶。
+        let idx = bucket
+            .iter()
+            .enumerate()
+            .min_by_key(|(i, e)| (e.delta(), *i))
+            .map(|(i, _)| i)
+            .expect("bucket is never empty");
+        let event = bucket.remove(idx);
+        if !bucket.is_empty() {
+            self.buckets.insert(tick, bucket);
+        }
+        Some((tick, event))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.buckets.is_empty()
+    }
+
+    pub fn next_clock_edge(&self) -> Option<(u64, Phase)> {
+        self.next_clock_edge
+    }
+
+    pub fn set_next_clock_edge(&mut self, at: Option<(u64, Phase)>) {
+        self.next_clock_edge = at;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use verilite_core::Logic4;
+
+    fn change(delta: u32, signal: SignalId) -> BucketEvent {
+        BucketEvent::SignalChange {
+            delta,
+            signal,
+            new: LogicVec::from_slice(&[Logic4::One]),
+        }
+    }
+
+    #[test]
+    fn an_empty_scheduler_has_nothing_to_pop() {
+        let mut s = Scheduler::new();
+        assert!(s.is_empty());
+        assert_eq!(s.pop_earliest(), None);
+    }
+
+    #[test]
+    fn earlier_ticks_pop_first() {
+        let mut s = Scheduler::new();
+        s.push(7, change(0, 1));
+        s.push(3, change(0, 2));
+        let (tick, _) = s.pop_earliest().expect("两个桶都该有事件");
+        assert_eq!(tick, 3);
+    }
+
+    #[test]
+    fn same_tick_pops_clock_anchor_then_ascending_delta() {
+        let mut s = Scheduler::new();
+        s.push(5, change(2, 1));
+        s.push(5, change(0, 2));
+        s.push(
+            5,
+            BucketEvent::ClockEdge {
+                phase: Phase::Rising,
+            },
+        );
+        s.push(5, change(1, 3));
+        let order: Vec<u32> = (0..4)
+            .map(|_| s.pop_earliest().unwrap().1.delta())
+            .collect();
+        assert_eq!(
+            order,
+            vec![0, 0, 1, 2],
+            "时钟沿与 delta 0 先出，其后按 delta 升序"
+        );
+        assert!(s.is_empty(), "桶取空后应整块移除");
+    }
+
+    #[test]
+    fn the_pending_clock_edge_is_a_single_slot() {
+        let mut s = Scheduler::new();
+        assert_eq!(s.next_clock_edge(), None);
+        s.set_next_clock_edge(Some((2, Phase::Falling)));
+        assert_eq!(s.next_clock_edge(), Some((2, Phase::Falling)));
+        s.set_next_clock_edge(None);
+        assert_eq!(s.next_clock_edge(), None);
+    }
+}

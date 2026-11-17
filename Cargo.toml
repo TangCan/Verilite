@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "verilite-core",
+    "verilite-sim",
+    "verilite-frontend",
+    "verilite-emit",
+    "verilite-app",
+    "verilite-tests",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+verilite-core = { path = "verilite-core" }
+verilite-sim = { path = "verilite-sim" }
+verilite-frontend = { path = "verilite-frontend" }
+verilite-emit = { path = "verilite-emit" }
+
+thiserror = "2"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = { version = "1", features = ["serde"] }
+
+# egui-snarl 0.12 依赖 egui 0.36，eframe/egui_plot 必须同代（R-01）。
+eframe = { version = "0.36", default-features = false, features = ["wgpu", "default_fonts"] }
+egui = "0.36"
+egui-snarl = { version = "0.12", features = ["serde"] }
+egui_plot = "0.37"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

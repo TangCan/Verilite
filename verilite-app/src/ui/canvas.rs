@@ -1,0 +1,844 @@
+//! 积木画布：`CircuitGraph` 与 `egui-snarl` 的双向同步（设计 §7.7）。
+
+use std::collections::{HashMap, HashSet};
+
+use egui::{Pos2, Ui};
+use egui_snarl::ui::{PinInfo, SnarlPin, SnarlStyle, SnarlViewer};
+use egui_snarl::{InPin, InPinId, NodeId as SnarlNodeId, OutPin, OutPinId, Snarl};
+use verilite_core::{
+    CircuitGraph, Direction, GraphId, InstancePath, NodeId, NodeKind, PortId, Project, SignalId,
+    SubmoduleRef, WireId,
+};
+
+use crate::bridge::{EditorHandle, SimHandle};
+use crate::ui::echo;
+use crate::ui::palette::{self, PaletteItem};
+use crate::ui::properties;
+
+/// 本帧动过的节点（`Control::active`）的描边色（FR-GUI-08 活跃节点高亮）。
+/// 与五档取值色和 pending 提示色都不同：高亮说的是「谁在动」，不是「现在是什么」。
+pub const ACTIVE_TINT: egui::Color32 = egui::Color32::from_rgb(90, 210, 230);
+
+/// snarl 侧节点：持 core `NodeId` 与该方向内的端口顺序，pin 序号即此 Vec 下标。
+#[derive(Clone)]
+pub struct CanvasNode {
+    pub id: NodeId,
+    pub inputs: Vec<PortId>,
+    pub outputs: Vec<PortId>,
+}
+
+/// §7.7 LOD 三档。阈值 0.4 / 1.2 是需求侧口径，不得在别处另立。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lod {
+    Far,
+    Mid,
+    Near,
+}
+
+impl Lod {
+    pub fn from_scale(scale: f32) -> Self {
+        if scale < 0.4 {
+            Lod::Far
+        } else if scale < 1.2 {
+            Lod::Mid
+        } else {
+            Lod::Near
+        }
+    }
+}
+
+pub struct Canvas {
+    snarl: Snarl<CanvasNode>,
+    style: SnarlStyle,
+    index: HashMap<NodeId, SnarlNodeId>,
+    shown_graph: Option<GraphId>,
+    selected: Option<NodeId>,
+    /// viewer 回调内捕获的世界→屏幕变换；帧结束后查不到（§14.1 C-3）。
+    transform: Option<(f32, egui::Vec2)>,
+    rendered: usize,
+    /// 上一帧各节点的世界矩形，由 `final_node_rect` 收集，供命中测试用。
+    node_rects: Vec<(NodeId, egui::Rect)>,
+    /// 本帧按下时的屏幕位置与命中节点，留到释放帧判定点击。
+    press: Option<(egui::Pos2, Option<NodeId>)>,
+    /// 拖拽途中暂存的节点位置，松手那帧才一次性写回内核。
+    pending_moves: HashMap<NodeId, [f32; 2]>,
+    /// 波形聚焦：上一帧被点中的连线驱动端所属 net（FR-GUI-11「选中连线后聚焦」）。
+    focus: Option<SignalId>,
+    /// 本帧画出的连线取值片：`(net, 屏幕矩形)`，既是回显的观测口径，也是点击命中的靶子。
+    echo_rects: Vec<(SignalId, egui::Rect)>,
+}
+
+impl Canvas {
+    pub fn new() -> Self {
+        // 默认 max_scale=2.0 会顶住 LOD 近景档（§7.7 要求 scale≥1.2 可达且有余量）。
+        let style = SnarlStyle {
+            min_scale: Some(0.1),
+            max_scale: Some(4.0),
+            ..SnarlStyle::new()
+        };
+        Self {
+            snarl: Snarl::new(),
+            style,
+            index: HashMap::new(),
+            shown_graph: None,
+            selected: None,
+            transform: None,
+            rendered: 0,
+            node_rects: Vec::new(),
+            press: None,
+            pending_moves: HashMap::new(),
+            focus: None,
+            echo_rects: Vec::new(),
+        }
+    }
+
+    /// 换工程后重建：snarl 索引、视口变换与暂存位置都属于旧模型（§14.1 C-9 / C-11）。
+    pub fn reset_view(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn node_count(&self) -> usize {
+        self.index.len()
+    }
+
+    pub fn wire_count(&self) -> usize {
+        self.snarl.wires().count()
+    }
+
+    pub fn selected(&self) -> Option<NodeId> {
+        self.selected
+    }
+
+    pub fn select(&mut self, id: Option<NodeId>) {
+        self.selected = id;
+    }
+
+    /// 波形面板的聚焦来源：上一帧点中的连线所属 net。
+    pub fn focus(&self) -> Option<SignalId> {
+        self.focus
+    }
+
+    /// 本帧画出的连线取值片数（FR-GUI-08 回显的观测口径）。
+    pub fn echo_chip_count(&self) -> usize {
+        self.echo_rects.len()
+    }
+
+    /// LOD 分档用的缩放比（§14.1 C-3）。
+    pub fn scale(&self) -> f32 {
+        self.transform.map(|(s, _)| s).unwrap_or(1.0)
+    }
+
+    pub fn lod(&self) -> Lod {
+        Lod::from_scale(self.scale())
+    }
+
+    /// 上一帧真正进入 viewer 回调的节点数。与 `node_count()`（挂载数）相等即证明
+    /// 每帧只重绘挂载集合，视口裁剪的代价没有回流到未挂载节点上（§11.2 B1）。
+    pub fn rendered_node_count(&self) -> usize {
+        self.rendered
+    }
+
+    /// 当前挂载进 snarl 的节点（视口裁剪后的集合）。
+    pub fn mounted_ids(&self) -> Vec<NodeId> {
+        let mut v: Vec<NodeId> = self.index.keys().copied().collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// 屏幕点 → 世界点（§14.1 C-4：viewer 内的 `Ui` 已是世界坐标，落点须自己换算）。
+    pub fn world_at(&self, screen: Pos2) -> Pos2 {
+        let (scale, translation) = self.transform.unwrap_or((1.0, egui::Vec2::ZERO));
+        (screen - translation) / scale
+    }
+
+    /// 视口世界矩形，外扩一屏。`None` 表示还没有变换（图的首帧），
+    /// 此时必须全量挂载，否则 snarl 的 auto-fit 只看得到被裁掉的那部分。
+    fn visible_world(&self, screen: egui::Rect) -> Option<egui::Rect> {
+        self.transform?;
+        let view = egui::Rect::from_two_pos(self.world_at(screen.min), self.world_at(screen.max));
+        Some(view.expand2(view.size()))
+    }
+
+    /// 先 core→snarl 同步，再渲染，最后 snarl→core 回写。
+    ///
+    /// `sim` 与 `active` 是只读旁路：仿真回显取的是**已应用网表**的值（FR-GUI-08），
+    /// 画布既不步进也不改句柄，故与 `editor` 的可变借用互不相干。
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        editor: &mut EditorHandle,
+        sim: Option<&SimHandle>,
+        active: &HashSet<InstancePath>,
+        graph: GraphId,
+    ) {
+        if self.shown_graph != Some(graph) {
+            self.snarl = Snarl::new();
+            self.index.clear();
+            self.shown_graph = Some(graph);
+            self.selected = None;
+            // 每张图的 auto-fit 缩放互不相干；留着上一张的变换会让首帧错误裁剪。
+            self.transform = None;
+            self.pending_moves.clear();
+            // 聚焦的是 net ID，换图后同一 ID 属于另一张网表，留着会把波形指到别处。
+            self.focus = None;
+        }
+
+        // snarl 不给节点做视口裁剪（实测 500 节点全量进入 viewer 回调），
+        // §11.2 B1 只能由挂载集合自己控制。
+        let view = self.visible_world(ui.max_rect());
+        let mounted = match editor.project().graphs.get(&graph) {
+            Some(g) => self.mount_set(g, view),
+            None => HashSet::new(),
+        };
+        self.sync_from_core(editor.project(), graph, &mounted);
+
+        // egui 默认把 label 变成可选中文本，其拖拽选区会吞掉 snarl 的节点拖动（§14.1 C-1）。
+        ui.style_mut().interaction.selectable_labels = false;
+
+        let mut viewer = Viewer {
+            graph: editor.project().graphs.get(&graph),
+            project: editor.project(),
+            graph_id: graph,
+            sim,
+            active,
+            selected: self.selected,
+            lod: self.lod(),
+            transform: None,
+            rendered: 0,
+            node_rects: Vec::new(),
+        };
+        // snarl 的 auto-fit 变换与节点矩形存在 egui memory 里，键就是这个 id。多张图
+        // 共用一个 id 会让切过去的图拿到上一张的视图状态：实测不再 auto-fit（变换恒
+        // 1.0）、节点标题一个字都不画。每张图一份 id，顺带把各自的视口隔开。
+        let area = format!("verilite-canvas-{graph}");
+        self.snarl.show(&mut viewer, &self.style, &area, ui);
+        self.rendered = viewer.rendered;
+        self.node_rects = std::mem::take(&mut viewer.node_rects);
+        if viewer.transform.is_some() {
+            self.transform = viewer.transform;
+        }
+        self.draw_echo_chips(ui, editor.project(), graph, sim);
+
+        let dropped_from_palette = self.accept_palette_drop(ui, editor, graph);
+        if !dropped_from_palette {
+            self.detect_click_selection(ui);
+        }
+        // 拖拽判定必须在回写前读：松手帧的 `any_released()` 为真，`any_down()` 已为假。
+        let dragging = ui.input(|i| i.pointer.any_down());
+        self.write_back(editor, graph, dragging);
+
+        if let Some(id) = self.selected {
+            if !editor.project().graphs[&graph].nodes.contains_key(&id) {
+                self.selected = None;
+            }
+        }
+    }
+
+    /// 调色板拖入：屏幕落点换算为世界坐标后建节点（§14.1 C-4）。返回是否消费了本次释放。
+    fn accept_palette_drop(
+        &mut self,
+        ui: &mut Ui,
+        editor: &mut EditorHandle,
+        graph: GraphId,
+    ) -> bool {
+        // 不注册任何 widget：snarl 的背景拖拽会挡住后来者的 hover，
+        // 走 Response::dnd_release_payload 永远收不到载荷。
+        let rect = ui.max_rect();
+        if !ui.ctx().input(|i| i.pointer.any_released()) {
+            return false;
+        }
+        let Some(pos) = ui.ctx().pointer_interact_pos() else {
+            return false;
+        };
+        if !rect.contains(pos) {
+            return false;
+        }
+        let Some(item) = egui::DragAndDrop::take_payload::<PaletteItem>(ui.ctx()) else {
+            return false;
+        };
+        // 拖拽的按下发生在调色板面板里，不消费掉会污染下一帧的点击判定。
+        self.press = None;
+        let world = self.world_at(pos);
+
+        let kind = match item.0 {
+            NodeKind::Submodule(_) => {
+                let target = editor
+                    .project()
+                    .graphs
+                    .keys()
+                    .copied()
+                    .filter(|g| *g != graph)
+                    .min();
+                match target {
+                    Some(g) => NodeKind::Submodule(SubmoduleRef { graph: g }),
+                    None => return true,
+                }
+            }
+            other => other,
+        };
+        let name = palette::fresh_name(editor.project(), graph, kind);
+        let params = palette::default_params(kind);
+        let added = editor.editor().add_node(graph, kind, &name, params);
+        if let Ok(id) = added {
+            let _ = editor.editor().move_node(graph, id, [world.x, world.y]);
+            self.selected = Some(id);
+        }
+        true
+    }
+
+    /// 连线取值回显（FR-GUI-08）。
+    ///
+    /// egui-snarl 0.12 的 `has_wire_widget`/`show_wire_widget` 在整个 crate 里没有调用点
+    /// （§14.1 R-01 复核），连线上的文字只能由画布自己叠：在 snarl 的变换之外把世界中点
+    /// 换算回屏幕，再画进 Foreground 层。叠层只画不注册 widget，点击交给 `echo_rects`
+    /// 手动命中，否则会把 snarl 的引脚与连线交互挡掉（§14.1 C-7）。
+    fn draw_echo_chips(
+        &mut self,
+        ui: &Ui,
+        project: &Project,
+        graph: GraphId,
+        sim: Option<&SimHandle>,
+    ) {
+        self.echo_rects.clear();
+        let (Some(sim), Some(g)) = (sim, project.graphs.get(&graph)) else {
+            return;
+        };
+        // 远档画字只会糊成一团：那一档读的是电平分布，不是逐根连线（§7.7 LOD 三档）。
+        if self.lod() == Lod::Far || g.wires.is_empty() {
+            return;
+        }
+        let Some((scale, translation)) = self.transform else {
+            return;
+        };
+        let rects: HashMap<NodeId, egui::Rect> = self.node_rects.iter().copied().collect();
+        let painter = egui::Painter::new(
+            ui.ctx().clone(),
+            egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new(format!("verilite-echo-{graph}")),
+            ),
+            ui.clip_rect(),
+        );
+        // HashMap 的迭代顺序每帧变；固定顺序才能让命中测试与叠层内容和 `echo_chip_count` 稳定。
+        let mut wires: Vec<_> = g.wires.values().collect();
+        wires.sort_by_key(|w| (w.from.0, w.from.1, w.to.0));
+        for w in wires {
+            let (Some(from), Some(to)) = (rects.get(&w.from.0), rects.get(&w.to.0)) else {
+                continue;
+            };
+            let Some(signal) = echo::endpoint_signal(sim, project, graph, w.from.0, w.from.1)
+            else {
+                continue;
+            };
+            let value = sim.query_signal(signal);
+            let world = from.right_center().lerp(to.left_center(), 0.5);
+            let center = translation + world.to_vec2() * scale;
+            let rect = egui::Rect::from_center_size(center.to_pos2(), egui::vec2(18.0, 15.0));
+            let state = echo::state_of(value);
+            painter.rect_filled(rect, 2.0, egui::Color32::from_black_alpha(190));
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                echo::label(value),
+                egui::FontId::monospace(11.0),
+                state.color(),
+            );
+            self.echo_rects.push((signal, rect));
+        }
+    }
+
+    /// 本帧的连线取值片是否被点中；点中即把波形聚焦切到那条 net。
+    fn hit_test_echo(&self, screen: Pos2) -> Option<SignalId> {
+        self.echo_rects
+            .iter()
+            .rev()
+            .find(|(_, r)| r.contains(screen))
+            .map(|(s, _)| *s)
+    }
+
+    /// 手动命中测试选中节点：注册 widget 会挡住 snarl 的引脚交互（§14.1 C-7）。
+    /// egui 在释放帧就清空了 `press_origin`，故按下位置须自己跨帧记。
+    /// 位移超过 4px 视作拖拽而非点击；落在空白处取消选中。
+    fn detect_click_selection(&mut self, ui: &mut Ui) {
+        // 只认落在画布内的按下：属性面板等其它面板里的点击不得取消画布选中。
+        let canvas_rect = ui.max_rect();
+        let (pressed, released, pos) = ui.ctx().input(|i| {
+            (
+                i.pointer.button_pressed(egui::PointerButton::Primary),
+                i.pointer.button_released(egui::PointerButton::Primary),
+                i.pointer.interact_pos(),
+            )
+        });
+        let Some(pos) = pos else { return };
+        let scale = self.scale();
+        if pressed {
+            self.press = if canvas_rect.contains(pos) {
+                Some((pos, self.hit_test_node(self.world_at(pos))))
+            } else {
+                None
+            };
+            return;
+        }
+        if released {
+            let Some((origin, node)) = self.press.take() else {
+                return;
+            };
+            if !canvas_rect.contains(pos) || (pos - origin).length() > 4.0 / scale {
+                return;
+            }
+            // 连线片优先：它的矩形整个落在两节点之间，且「点连线」是波形聚焦唯一的入口。
+            // 命中连线就不动节点选中；点到节点或空白则同时清掉聚焦。
+            if let Some(signal) = self.hit_test_echo(pos) {
+                self.focus = Some(signal);
+            } else {
+                self.focus = None;
+                self.selected = node;
+            }
+        }
+    }
+
+    /// 后收集者在上，故反向找。
+    fn hit_test_node(&self, world: egui::Pos2) -> Option<NodeId> {
+        self.node_rects
+            .iter()
+            .rev()
+            .find(|(_, r)| r.contains(world))
+            .map(|(id, _)| *id)
+    }
+
+    /// 本帧应挂载进 snarl 的节点。
+    ///
+    /// 首帧（还没有变换）全量挂载，否则 snarl 的 auto-fit 只看得到被裁掉的局部。
+    /// 视口落在空白处时保留离视口中心最近的 1 个节点：变换只能从 viewer 回调里读到
+    /// （§14.1 C-3），一个都不挂就再也读不到新变换，视口会永久卡在旧位置。
+    fn mount_set(&self, g: &CircuitGraph, view: Option<egui::Rect>) -> HashSet<NodeId> {
+        let Some(view) = view else {
+            return g.nodes.keys().copied().collect();
+        };
+        let mut keep: HashSet<NodeId> = g
+            .nodes
+            .keys()
+            .filter(|id| view.contains(anchor(g, **id)) || self.selected == Some(**id))
+            .copied()
+            .collect();
+        if keep.is_empty() {
+            if let Some(id) = g.nodes.keys().min_by(|a, b| {
+                anchor(g, **a)
+                    .distance(view.center())
+                    .total_cmp(&anchor(g, **b).distance(view.center()))
+            }) {
+                keep.insert(*id);
+            }
+        }
+        keep
+    }
+
+    fn sync_from_core(&mut self, project: &Project, graph: GraphId, keep: &HashSet<NodeId>) {
+        let Some(g) = project.graphs.get(&graph) else {
+            return;
+        };
+
+        let live: Vec<NodeId> = g.nodes.keys().copied().collect();
+        let stale: Vec<NodeId> = self
+            .index
+            .keys()
+            .filter(|id| !keep.contains(id) || !g.nodes.contains_key(id))
+            .copied()
+            .collect();
+        for id in stale {
+            if let Some(sid) = self.index.remove(&id) {
+                self.snarl.remove_node(sid);
+            }
+        }
+
+        let mut sorted = live;
+        sorted.sort_unstable();
+        for id in sorted {
+            if self.index.contains_key(&id) || !keep.contains(&id) {
+                continue;
+            }
+            let node = &g.nodes[&id];
+            let mut inputs = Vec::new();
+            let mut outputs = Vec::new();
+            for pid in &node.ports {
+                match g.ports[pid].direction {
+                    Direction::In => inputs.push(*pid),
+                    Direction::Out => outputs.push(*pid),
+                }
+            }
+            let pos = g.layout.positions.get(&id).copied().unwrap_or([0.0, 0.0]);
+            let sid = self.snarl.insert_node(
+                Pos2::new(pos[0], pos[1]),
+                CanvasNode {
+                    id,
+                    inputs,
+                    outputs,
+                },
+            );
+            self.index.insert(id, sid);
+        }
+
+        let desired = desired_wires(g, &self.index);
+        let present: Vec<(OutPinId, InPinId)> = self.snarl.wires().collect();
+        for (o, i) in present {
+            if !desired.contains(&(o, i)) {
+                self.snarl.disconnect(o, i);
+            }
+        }
+        for (o, i) in desired {
+            if !self.snarl.wires().any(|w| w == (o, i)) {
+                self.snarl.connect(o, i);
+            }
+        }
+    }
+
+    fn write_back(&mut self, editor: &mut EditorHandle, graph: GraphId, dragging: bool) {
+        // 位置只在松手那帧提交一次：逐帧写回会让一次拖拽吃掉几十层撤销栈，
+        // Ctrl+Z 就退化成「撤销 1/20 次拖拽」。
+        let moved: Vec<(NodeId, [f32; 2])> = self
+            .snarl
+            .nodes_pos_ids()
+            .map(|(_, pos, n)| (n.id, [pos.x, pos.y]))
+            .collect();
+        for (id, pos) in moved {
+            let g = &editor.project().graphs[&graph];
+            if !g.nodes.contains_key(&id) {
+                continue;
+            }
+            // 内核没记录位置时按插入时的默认 [0,0] 比，否则每个新建节点都会
+            // 凭空产生一条 MoveNode 命令。
+            let current = g.layout.positions.get(&id).copied().unwrap_or([0.0, 0.0]);
+            if current != pos {
+                self.pending_moves.insert(id, pos);
+            }
+        }
+        if !dragging {
+            let flush: Vec<(NodeId, [f32; 2])> = self.pending_moves.drain().collect();
+            for (id, pos) in flush {
+                let _ = editor.editor().move_node(graph, id, pos);
+            }
+        }
+
+        let wanted = desired_wires(&editor.project().graphs[&graph], &self.index);
+        let actual: Vec<(OutPinId, InPinId)> = self.snarl.wires().collect();
+        for (o, i) in actual.iter().copied() {
+            if !wanted.contains(&(o, i)) {
+                if let Some((from, to)) = self.resolve_pins(editor.project(), graph, o, i) {
+                    let _ = editor.editor().connect(graph, from, to);
+                }
+            }
+        }
+
+        // 用户在画布上断开的连线：core 有、snarl 无。
+        let dropped: Vec<WireId> = editor.project().graphs[&graph]
+            .wires
+            .iter()
+            .filter(|(_, w)| {
+                match (
+                    pin_ids(
+                        &self.index,
+                        w.from.0,
+                        w.from.1,
+                        &editor.project().graphs[&graph],
+                    ),
+                    pin_ids(
+                        &self.index,
+                        w.to.0,
+                        w.to.1,
+                        &editor.project().graphs[&graph],
+                    ),
+                ) {
+                    (Some((sn, sp)), Some((dn, dp))) => {
+                        let o = OutPinId {
+                            node: sn,
+                            output: sp,
+                        };
+                        let i = InPinId {
+                            node: dn,
+                            input: dp,
+                        };
+                        wanted.contains(&(o, i)) && !actual.contains(&(o, i))
+                    }
+                    _ => false,
+                }
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in dropped {
+            let _ = editor.editor().disconnect(graph, id);
+        }
+    }
+
+    fn resolve_pins(
+        &self,
+        project: &Project,
+        graph: GraphId,
+        o: OutPinId,
+        i: InPinId,
+    ) -> Option<((NodeId, PortId), (NodeId, PortId))> {
+        let g = project.graphs.get(&graph)?;
+        let from = self.snarl.get_node(o.node)?;
+        let to = self.snarl.get_node(i.node)?;
+        Some((
+            (from.id, *from.outputs.get(o.output)?),
+            (to.id, *to.inputs.get(i.input)?),
+        ))
+        .filter(|((fn_, fp), (tn, tp))| {
+            g.nodes.contains_key(fn_)
+                && g.nodes.contains_key(tn)
+                && g.ports.contains_key(fp)
+                && g.ports.contains_key(tp)
+        })
+    }
+}
+
+impl Default for Canvas {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// 节点的裁剪锚点：世界坐标原点。外扩一屏的余量远大于单节点尺寸，不必算包围盒。
+fn anchor(g: &CircuitGraph, id: NodeId) -> Pos2 {
+    let [x, y] = g.layout.positions.get(&id).copied().unwrap_or([0.0, 0.0]);
+    Pos2::new(x, y)
+}
+
+fn pin_ids(
+    index: &HashMap<NodeId, SnarlNodeId>,
+    node: NodeId,
+    port: PortId,
+    g: &CircuitGraph,
+) -> Option<(SnarlNodeId, usize)> {
+    let sid = *index.get(&node)?;
+    let n = &g.nodes[&node];
+    let dir = g.ports[&port].direction;
+    let slot = n
+        .ports
+        .iter()
+        .filter(|p| g.ports[p].direction == dir)
+        .position(|p| *p == port)?;
+    Some((sid, slot))
+}
+
+fn desired_wires(
+    g: &CircuitGraph,
+    index: &HashMap<NodeId, SnarlNodeId>,
+) -> Vec<(OutPinId, InPinId)> {
+    let mut out: Vec<(OutPinId, InPinId)> = g
+        .wires
+        .values()
+        .filter_map(|w| {
+            let (sn, sp) = pin_ids(index, w.from.0, w.from.1, g)?;
+            let (dn, dp) = pin_ids(index, w.to.0, w.to.1, g)?;
+            Some((
+                OutPinId {
+                    node: sn,
+                    output: sp,
+                },
+                InPinId {
+                    node: dn,
+                    input: dp,
+                },
+            ))
+        })
+        .collect();
+    out.sort_by_key(|(o, i)| (o.node.0, o.output, i.node.0, i.input));
+    out
+}
+
+struct Viewer<'a> {
+    graph: Option<&'a CircuitGraph>,
+    project: &'a Project,
+    graph_id: GraphId,
+    sim: Option<&'a SimHandle>,
+    active: &'a HashSet<InstancePath>,
+    selected: Option<NodeId>,
+    lod: Lod,
+    transform: Option<(f32, egui::Vec2)>,
+    rendered: usize,
+    node_rects: Vec<(NodeId, egui::Rect)>,
+}
+
+impl Viewer<'_> {
+    fn port_label(&self, port: PortId) -> String {
+        if self.lod == Lod::Far {
+            return String::new();
+        }
+        let Some(g) = self.graph else {
+            return String::new();
+        };
+        let p = &g.ports[&port];
+        if p.width > 1 {
+            format!("{} [{}]", p.name, p.width)
+        } else {
+            p.name.clone()
+        }
+    }
+
+    fn capture_transform(&mut self, ui: &Ui) {
+        if let Some(t) = ui.ctx().layer_transform_to_global(ui.layer_id()) {
+            self.transform = Some((t.scaling, t.translation));
+        }
+    }
+
+    /// 某端口的当前生效值；没有仿真网表、非 root 图或端口不在本次降级的网表里都取不到。
+    fn endpoint_value(&self, node: NodeId, port: PortId) -> Option<verilite_core::LogicVec> {
+        let sim = self.sim?;
+        echo::endpoint_value(sim, self.project, self.graph_id, node, port)
+    }
+
+    /// 节点的驱动侧取值：远档的「信号色」取第一个解析得开的输出端口。
+    fn output_state(&self, node: NodeId) -> Option<echo::State> {
+        let g = self.graph?;
+        let n = g.nodes.get(&node)?;
+        for pid in &n.ports {
+            if g.ports[pid].direction != Direction::Out {
+                continue;
+            }
+            if let Some(value) = self.endpoint_value(node, *pid) {
+                return Some(echo::state_of(&value));
+            }
+        }
+        None
+    }
+
+    /// 该节点本帧是否动过：实例路径解析不到（非 root）就不高亮。
+    fn is_active(&self, node: NodeId) -> bool {
+        let Some(path) = echo::node_path(self.project, self.graph_id, node) else {
+            return false;
+        };
+        self.active.contains(&path)
+    }
+}
+
+impl SnarlViewer<CanvasNode> for Viewer<'_> {
+    fn title(&mut self, node: &CanvasNode) -> String {
+        let Some(g) = self.graph else {
+            return String::new();
+        };
+        let n = &g.nodes[&node.id];
+        if self.lod == Lod::Far {
+            return String::new();
+        }
+        let mark = if self.selected == Some(node.id) {
+            "● "
+        } else {
+            ""
+        };
+        format!("{mark}{}  {}", palette::kind_label(n.kind), n.name)
+    }
+
+    fn node_frame(
+        &mut self,
+        default: egui::Frame,
+        node: SnarlNodeId,
+        _inputs: &[InPin],
+        _outputs: &[OutPin],
+        snarl: &Snarl<CanvasNode>,
+    ) -> egui::Frame {
+        self.rendered += 1;
+        let Some(g) = self.graph else { return default };
+        let Some(cn) = snarl.get_node(node) else {
+            return default;
+        };
+        let Some(n) = g.nodes.get(&cn.id) else {
+            return default;
+        };
+        let mut frame = egui::Frame {
+            fill: palette::role_color(n.kind),
+            ..default
+        };
+        // 远档只留轮廓 + 信号色：这一档要看的是电平分布，不是元件种类（§7.7 LOD 三档）。
+        if self.lod == Lod::Far {
+            if let Some(state) = self.output_state(cn.id) {
+                frame.fill = state.color();
+                frame.stroke = egui::Stroke::new(2.0, state.color());
+            }
+        }
+        // 活跃高亮压过信号色：本帧谁动了，比它现在是什么更该先看见（FR-GUI-08）。
+        if self.is_active(cn.id) {
+            frame.stroke = egui::Stroke::new(3.0, ACTIVE_TINT);
+        }
+        frame
+    }
+
+    fn inputs(&mut self, node: &CanvasNode) -> usize {
+        node.inputs.len()
+    }
+
+    fn outputs(&mut self, node: &CanvasNode) -> usize {
+        node.outputs.len()
+    }
+
+    fn has_body(&mut self, _node: &CanvasNode) -> bool {
+        self.lod == Lod::Near
+    }
+
+    fn show_body(
+        &mut self,
+        node: SnarlNodeId,
+        _inputs: &[InPin],
+        _outputs: &[OutPin],
+        ui: &mut Ui,
+        snarl: &mut Snarl<CanvasNode>,
+    ) {
+        self.capture_transform(ui);
+        let Some(cn) = snarl.get_node(node) else {
+            return;
+        };
+        let id = cn.id;
+        let Some(g) = self.graph else { return };
+        let Some(n) = g.nodes.get(&id) else { return };
+
+        let text = properties::summary(n.kind, &n.params);
+        if !text.is_empty() {
+            ui.label(text);
+        }
+    }
+
+    /// 只收集节点世界矩形，不注册任何 widget：
+    /// 在这里 `ui.interact(rect, Sense::click())` 会挡住引脚右键（§14.1 C-7）。
+    fn final_node_rect(
+        &mut self,
+        node: SnarlNodeId,
+        rect: egui::Rect,
+        ui: &mut Ui,
+        snarl: &mut Snarl<CanvasNode>,
+    ) {
+        self.capture_transform(ui);
+        if let Some(cn) = snarl.get_node(node) {
+            self.node_rects.push((cn.id, rect));
+        }
+    }
+
+    fn show_input(
+        &mut self,
+        pin: &InPin,
+        ui: &mut Ui,
+        snarl: &mut Snarl<CanvasNode>,
+    ) -> impl SnarlPin + 'static {
+        self.capture_transform(ui);
+        let label = snarl
+            .get_node(pin.id.node)
+            .and_then(|n| n.inputs.get(pin.id.input).map(|p| self.port_label(*p)))
+            .unwrap_or_default();
+        ui.label(label);
+        PinInfo::circle()
+    }
+
+    fn show_output(
+        &mut self,
+        pin: &OutPin,
+        ui: &mut Ui,
+        snarl: &mut Snarl<CanvasNode>,
+    ) -> impl SnarlPin + 'static {
+        self.capture_transform(ui);
+        let label = snarl
+            .get_node(pin.id.node)
+            .and_then(|n| n.outputs.get(pin.id.output).map(|p| self.port_label(*p)))
+            .unwrap_or_default();
+        ui.label(label);
+        PinInfo::circle()
+    }
+}

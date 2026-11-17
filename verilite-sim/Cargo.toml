@@ -1,0 +1,10 @@
+[package]
+name = "verilite-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Verilite event-driven simulation kernel"
+
+[dependencies]
+verilite-core.workspace = true
+thiserror.workspace = true
