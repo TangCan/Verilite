@@ -8,9 +8,13 @@
 //! root 的保留名输入端口按 FR-VF-11 识别为 Clock/Reset/Enable **源节点**而不是边界：需求 §4.6.11
 //! 规定 root 边界恒 Data、子图内不得有源节点，故时钟/复位/使能语义在 root 只能由源节点表达。
 //!
-//! 本阶段不做的事（各有归属任务，见 003）：子图边界 PortKind 推断（T2-05）、Resize 插入（T2-06）、
-//! `check_all` 集成（T2-07）、自动布局（T2-08）。因此这里所有边界一律 `PortKind::Data`，
-//! 位宽不等一律报 `WidthMismatch` 而不是近似映射。
+//! 子图边界按用法推断 `PortKind`（需求 §4.6.11 / FR-VF-11）：`always` 敏感列表里的信号 → Clock，
+//! `if (p) q <= 常量; else q <= d;` 的条件 → Reset，Output 由驱动它的边界 Input 纯直通传递。
+//! 推断在整张图建完后一次定稿，故父图 `Submodule` 的端口形状读到的已是子图的最终 kind。
+//! root 边界恒 Data，不参与推断。
+//!
+//! 本阶段不做的事（各有归属任务，见 003）：Resize 插入（T2-06）、`check_all` 集成（T2-07）、
+//! 自动布局（T2-08）。位宽不等一律报 `WidthMismatch` 而不是近似映射。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -147,6 +151,25 @@ struct PortInfo {
     init: Option<LogicVec>,
     span: Span,
 }
+
+/// 边界 PortKind 推断的一条用法证据。`why` 是识别提示，拒收时逐条回显给使用者。
+struct KindUse {
+    kind: PortKind,
+    why: &'static str,
+    span: Span,
+}
+
+/// 建图期登记的边界节点。推断按**端口名**找用法证据：`Node.name` 经 `fresh` 可能被改写过，
+/// 而线网表与 `always` 里的信号名都是端口名。
+struct BoundaryRef {
+    name: String,
+    node: NodeId,
+    dir: Dir,
+    span: Span,
+}
+
+const CLOCK_USE: &str = "出现在 always 敏感列表";
+const RESET_USE: &str = "用作 `if (p) q <= 常量; else q <= d;` 的复位条件";
 
 struct Ctx<'a> {
     source: &'a Source,
@@ -346,6 +369,9 @@ struct Build<'a, 'c, 's> {
     pending: Vec<Pending>,
     used: HashSet<String>,
     is_root: bool,
+    /// 子图边界推断的用法证据，键为端口名。root 不收集（边界恒 Data）。
+    uses: HashMap<String, Vec<KindUse>>,
+    boundaries: Vec<BoundaryRef>,
 }
 
 impl<'a, 'c, 's> Build<'a, 'c, 's> {
@@ -367,6 +393,8 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
             pending: Vec::new(),
             used: HashSet::new(),
             is_root,
+            uses: HashMap::new(),
+            boundaries: Vec::new(),
         }
     }
 
@@ -393,6 +421,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
             }
         }
         self.connect_pending()?;
+        self.infer_boundary_kinds()?;
         self.g.rebuild_name_index();
         Ok(self.g)
     }
@@ -582,6 +611,8 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
         Ok(())
     }
 
+    /// 边界一律先落 `Data`：子图的真实 kind 要等语句读完才有证据，由 [`Build::infer_boundary_kinds`]
+    /// 在整张图定稿前改写。
     fn boundary(&mut self, p: &PortInfo) -> Result<(), Diagnostic> {
         let kind = if p.dir == Dir::Input {
             NodeKind::Input
@@ -596,6 +627,12 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
             s.width = p.width;
         }
         let node = self.make(kind, &p.name, params, specs);
+        self.boundaries.push(BoundaryRef {
+            name: p.name.clone(),
+            node,
+            dir: p.dir,
+            span: p.span,
+        });
         let ep = self.pin(node, 0);
         let drive = if p.dir == Dir::Input {
             (0..p.width)
@@ -635,6 +672,121 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
             });
         }
         Ok(())
+    }
+
+    // ---------- 子图边界 PortKind 推断 ----------
+
+    /// 记一条用法证据。root 边界恒 Data（需求 §4.6.11），故 root 不收集。
+    fn note_use(&mut self, name: &str, kind: PortKind, why: &'static str, span: Span) {
+        if self.is_root {
+            return;
+        }
+        self.uses
+            .entry(name.to_owned())
+            .or_default()
+            .push(KindUse { kind, why, span });
+    }
+
+    /// 需求 §4.6.11 / FR-VF-11 的推断算法，只作用于子图边界。必须在 `connect_pending` 之后、
+    /// 本图并入 `shared.graphs` 之前跑完：父图 `Submodule` 的端口形状由 `port_specs` 从子图边界读，
+    /// 子图先定稿，父图才不会把 `Data` 的旧值焊进实例端口。
+    fn infer_boundary_kinds(&mut self) -> Result<(), Diagnostic> {
+        if self.is_root {
+            return Ok(());
+        }
+        let mut input_kinds: HashMap<NodeId, PortKind> = HashMap::new();
+        for b in self.boundaries.iter().filter(|b| b.dir == Dir::Input) {
+            let uses = self.uses.get(&b.name).map_or(&[][..], Vec::as_slice);
+            let mut seen: Vec<PortKind> = Vec::new();
+            for u in uses {
+                if !seen.contains(&u.kind) {
+                    seen.push(u.kind);
+                }
+            }
+            let kind = match seen.as_slice() {
+                [] => PortKind::Data,
+                [one] => *one,
+                _ => return Err(self.ambiguous(b, uses)),
+            };
+            input_kinds.insert(b.node, kind);
+        }
+        let mut kinds: Vec<(NodeId, PortKind)> = Vec::new();
+        for b in &self.boundaries {
+            let kind = if b.dir == Dir::Input {
+                input_kinds[&b.node]
+            } else {
+                self.passthrough_kind(b, &input_kinds)
+                    .unwrap_or(PortKind::Data)
+            };
+            kinds.push((b.node, kind));
+        }
+        for (node, kind) in kinds {
+            if kind == PortKind::Data {
+                continue;
+            }
+            let ports = self.g.nodes[&node].ports.clone();
+            self.g.nodes.get_mut(&node).unwrap().params =
+                PrimitiveParams::Boundary { port_kind: kind };
+            for pid in ports {
+                self.g.ports.get_mut(&pid).unwrap().kind = kind;
+            }
+        }
+        Ok(())
+    }
+
+    /// Output 的「纯直通」：每 bit 恰一个驱动、全部来自同一个边界 Input、且位号逐位对齐。
+    /// 任一条件不满足即落 `Data`（需求 §4.6.11 的「否则 Data」），多驱动与位序重排都在此排除。
+    /// 驱动记的是线网引用（`assign` 允许前向引用），故先经 `resolve` 走到真实端口——
+    /// 与 `connect_pending` 建线时同一条解析路径，`buf` 别名因此也算直通。
+    fn passthrough_kind(
+        &self,
+        b: &BoundaryRef,
+        input_kinds: &HashMap<NodeId, PortKind>,
+    ) -> Option<PortKind> {
+        let net = self.nets.get(&b.name)?;
+        let mut from: Option<NodeId> = None;
+        for (i, drivers) in net.drive.iter().enumerate() {
+            let [only] = drivers.as_slice() else {
+                return None;
+            };
+            let resolved = self.resolve(only.clone(), b.span).ok()?;
+            let SrcRef::Ep(ep) = resolved.src else {
+                return None;
+            };
+            if resolved.bit != i as u32 || self.g.nodes[&ep.0].kind != NodeKind::Input {
+                return None;
+            }
+            match from {
+                None => from = Some(ep.0),
+                Some(prev) if prev == ep.0 => {}
+                _ => return None,
+            }
+        }
+        input_kinds.get(&from?).copied()
+    }
+
+    /// 竞争推断的拒收：逐条回显识别提示与源码位置，不静默落 Data（需求 §4.6.11）。
+    fn ambiguous(&self, b: &BoundaryRef, uses: &[KindUse]) -> Diagnostic {
+        let evidence: Vec<String> = uses
+            .iter()
+            .map(|u| {
+                let loc = self.ctx.source.locate(u.span.start);
+                format!(
+                    "{} ⇒ {:?}（{}:{}:{}）",
+                    u.why, u.kind, loc.file, loc.line, loc.column
+                )
+            })
+            .collect();
+        self.ctx.diag(
+            DiagCode::ParamInvalid,
+            format!(
+                "子图 `{}` 的边界端口 `{}` 无法唯一推断 PortKind（需求 §4.6.11 / FR-VF-11）：{}",
+                self.g.name,
+                b.name,
+                evidence.join("；")
+            ),
+            b.span,
+        )
     }
 
     // ---------- 建节点 ----------
@@ -1467,6 +1619,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
                 ));
             };
             self.touch(&id.text);
+            self.note_use(&id.text, PortKind::Reset, RESET_USE, id.span);
             rst_net = Some(id.text.clone());
         }
         let params = PrimitiveParams::Dff {
@@ -1490,6 +1643,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
         let d = self.operand(&nba.rhs, w, a.span)?;
         self.push_pending(&d, self.pin(node, 0), a.span)?;
         self.touch(&a.clock.text);
+        self.note_use(&a.clock.text, PortKind::Clock, CLOCK_USE, a.clock.span);
         self.pending.push(Pending {
             bits: vec![Src {
                 src: SrcRef::Net(a.clock.text.clone()),
@@ -1598,7 +1752,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
     }
 
     /// 别名（`buf` 直连）解析到真实端口；`resolving` 挡别名环。
-    fn resolve(&mut self, s: Src, span: Span) -> Result<Src, Diagnostic> {
+    fn resolve(&self, s: Src, span: Span) -> Result<Src, Diagnostic> {
         let mut cur = s;
         let mut resolving: HashSet<Src> = HashSet::new();
         loop {

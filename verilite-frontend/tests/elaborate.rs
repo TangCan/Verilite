@@ -1,5 +1,6 @@
-//! T2-03 / T2-04 判据（任务文档 §8.1）：两层嵌套样例展开通过、实例路径可查询；
-//! root 保留名输入端口识别为 Clock/Reset/Enable 源节点，第一个 Clock 置 primary。
+//! T2-03 / T2-04 / T2-05 判据（任务文档 §8.1）：两层嵌套样例展开通过、实例路径可查询；
+//! root 保留名输入端口识别为 Clock/Reset/Enable 源节点，第一个 Clock 置 primary；
+//! 子图边界按用法推断 PortKind，Output 纯直通传递，竞争推断报 `ParamInvalid`。
 //!
 //! 夹具是唯一来源：`verilite-tests/fixtures/verilog/`，与 T2-02 的解析判据同一批文件。
 //! 夹具覆盖不到的口径（参数特化、别名、多驱动、环与多顶层、拒收形状）用内联源码补，
@@ -121,14 +122,23 @@ fn assert_source(p: &Project, name: &str, kind: NodeKind, port_kind: PortKind) -
     id
 }
 
-/// root 边界节点断言：仍是 Input/Output，且 params 恒 `Boundary { port_kind }`。
+/// 边界节点断言：仍是 Input/Output，params 恒 `Boundary { port_kind }`，且端口 kind 与之一致
+/// （推断改的是两处，只改 params 会让 `check_submodule_port` 与兼容矩阵读到旧值）。
 fn assert_boundary(p: &Project, graph: GraphId, name: &str, kind: NodeKind, port_kind: PortKind) {
     let id = node_named(p, graph, name);
-    assert_eq!(p.graphs[&graph].nodes[&id].kind, kind);
+    let g = &p.graphs[&graph];
+    assert_eq!(g.nodes[&id].kind, kind);
+    assert_eq!(g.nodes[&id].params, PrimitiveParams::Boundary { port_kind });
     assert_eq!(
-        p.graphs[&graph].nodes[&id].params,
-        PrimitiveParams::Boundary { port_kind }
+        g.ports[&g.nodes[&id].ports[0]].kind, port_kind,
+        "边界 `{name}` 的端口 kind 应与 params 一致"
     );
+}
+
+/// 某节点某槽位端口的 PortKind：父图 Submodule 的端口 kind 由子图边界决定（需求 §4.6.11）。
+fn port_kind(p: &Project, graph: GraphId, node: NodeId, slot: usize) -> PortKind {
+    let g = &p.graphs[&graph];
+    g.ports[&g.nodes[&node].ports[slot]].kind
 }
 
 fn clock_stim(p: &Project, name: &str) -> ClockStimulus {
@@ -151,34 +161,16 @@ fn primary_names(p: &Project) -> Vec<String> {
     names
 }
 
-/// 结构不变量：除 T2-05 明确尚未做的一类外不得有 Error。
+/// 结构不变量：整张 Project 必须完全通过 `check_all`，**零豁免**。
 ///
-/// 唯一豁免「Data 连到 Clock / Reset / Enable」：子图边界 PortKind 推断属 T2-05，本阶段子图
-/// 边界一律 Data，而 `Dff.clk` / `Dff.rst` 按端口形状表恒为 Clock / Reset kind。
-/// root 侧自 T2-04 起已无豁免：保留名输入端口成了源节点，既不再触发「root 边界用了保留名」，
-/// 也不再触发 Data→Clock。其余不变量（连线位宽与方向、子模块端口与子图边界一致、图名唯一、
-/// DFF 参数归一化、id 水位）在本阶段就必须成立。
-fn assert_sound(p: &Project) {
-    assert_no_errors_except(
-        p,
-        &[
-            "connects Data to Clock",
-            "connects Data to Reset",
-            "connects Data to Enable",
-        ],
-    );
-}
-
-/// 零豁免：整张 Project 必须完全通过 `check_all`。
+/// 豁免随任务逐条撤销：T2-03 交付时挂着「root 边界用了保留名」与「Data 连到 Clock/Reset/Enable」
+/// 两类，T2-04 撤销前者（root 保留名输入成了源节点），T2-05 撤销后者（子图边界按用法推断）。
+/// 其余不变量（连线位宽与方向、子模块端口与子图边界一致、图名唯一、DFF 参数归一化、id 水位）
+/// 自阶段 0 起就必须成立。
 fn assert_fully_sound(p: &Project) {
-    assert_no_errors_except(p, &[]);
-}
-
-fn assert_no_errors_except(p: &Project, deferred: &[&str]) {
     let bad: Vec<String> = validate::check_all(p)
         .into_iter()
         .filter(|d| d.severity == Severity::Error)
-        .filter(|d| !deferred.iter().any(|s| d.message.contains(s)))
         .map(|d| d.message)
         .collect();
     assert!(bad.is_empty(), "结构不变量被破坏：{}", bad.join(" / "));
@@ -473,14 +465,21 @@ fn v5_two_level_hierarchy_and_queryable_instance_paths() {
     assert_eq!(init, LogicVec::filled(2, Logic4::X));
     assert_eq!(rv, None);
 
-    // T2-04 只认 root：顶层 clk 是 Clock 源；子图的同名 clk 仍是 Data 边界，推断属 T2-05。
-    // Clock→Submodule 的 Data 端口属兼容矩阵的「仅观察」，故 root 侧无豁免。
+    // T2-04 只认 root：顶层 clk 是 Clock 源。T2-05 起子图的同名 clk 按用法推断为 Clock **边界**
+    // （不是源节点——需求 §4.6.11 禁止子图内出现源节点），父图实例端口随子图边界同步。
     let clk = assert_source(&p, "clk", NodeKind::Clock, PortKind::Clock);
-    assert_boundary(&p, reg, "clk", NodeKind::Input, PortKind::Data);
+    assert_boundary(&p, reg, "clk", NodeKind::Input, PortKind::Clock);
+    assert_eq!(count_kind(&p, reg, |k| matches!(k, NodeKind::Clock)), 0);
+    assert_eq!(port_kind(&p, root, u_slice, 0), PortKind::Clock);
+    assert_eq!(port_kind(&p, root, u_slice, 1), PortKind::Data);
+    // q 由 Dff 驱动而不是边界 Input 纯直通，故仍是 Data。
+    assert_boundary(&p, reg, "q", NodeKind::Output, PortKind::Data);
+    assert_eq!(port_kind(&p, root, u_slice, 2), PortKind::Data);
     assert_eq!(wires_into(&p, root, u_slice, 0), vec![(clk, 0, 1)]);
     assert_eq!(primary_names(&p), vec!["clk".to_owned()]);
     assert_eq!(p.stimulus.clock.len(), 1);
-    assert_sound(&p);
+    // 子图边界推断落地后，V5 的「Data 连到 Clock」豁免撤销：整张 Project 零 Error。
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -617,15 +616,16 @@ fn reset_and_enable_sources_take_their_default_stimulus() {
 fn submodule_ports_named_clk_are_not_recognized_as_sources() {
     let p = inline(
         "module leaf(input clk, input d, output reg q);\n  always @(posedge clk) q <= d;\nendmodule\n\
-         module top(input c, input d, output q);\n  leaf u (.clk(c), .d(d), .q(q));\nendmodule\n",
+         module top(input clk, input d, output q);\n  leaf u (.clk(clk), .d(d), .q(q));\nendmodule\n",
     );
     let leaf = graph_named(&p, "leaf");
-    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Data);
-    assert_boundary(&p, p.root, "c", NodeKind::Input, PortKind::Data);
+    // 名字识别只作用于 root（T2-04）；子图同名端口走用法推断，落 Clock **边界**而非源节点。
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Clock);
+    assert_source(&p, "clk", NodeKind::Clock, PortKind::Clock);
     assert_eq!(count_kind(&p, leaf, |k| matches!(k, NodeKind::Clock)), 0);
-    assert_eq!(count_kind(&p, p.root, |k| matches!(k, NodeKind::Clock)), 0);
-    assert!(p.stimulus.clock.is_empty());
-    assert_sound(&p);
+    assert_eq!(count_kind(&p, p.root, |k| matches!(k, NodeKind::Clock)), 1);
+    assert_eq!(p.stimulus.clock.len(), 1);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -676,6 +676,197 @@ fn the_recognized_primary_clock_reaches_the_lowered_netlist() {
     );
 }
 
+// ---------- 子图边界 PortKind 推断（T2-05） ----------
+
+#[test]
+fn submodule_reset_port_is_inferred_from_the_if_condition() {
+    let p = inline(
+        "module leaf(input clk, input rst, input d, output reg q);\n\
+         \x20 always @(posedge clk) if (rst) q <= 1'b0; else q <= d;\nendmodule\n\
+         module top(input clk, input rst, input d, output q);\n\
+         \x20 leaf u (.clk(clk), .rst(rst), .d(d), .q(q));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Clock);
+    assert_boundary(&p, leaf, "rst", NodeKind::Input, PortKind::Reset);
+    assert_boundary(&p, leaf, "d", NodeKind::Input, PortKind::Data);
+    // q 由 Dff 驱动，不是边界 Input 纯直通 ⇒ 仍是 Data。
+    assert_boundary(&p, leaf, "q", NodeKind::Output, PortKind::Data);
+    let u = node_named(&p, p.root, "u");
+    assert_eq!(port_kind(&p, p.root, u, 0), PortKind::Clock);
+    assert_eq!(port_kind(&p, p.root, u, 1), PortKind::Reset);
+    assert_eq!(port_kind(&p, p.root, u, 2), PortKind::Data);
+    assert_eq!(port_kind(&p, p.root, u, 3), PortKind::Data);
+    let q = node_named(&p, leaf, "q_q");
+    let (_, reset, _, _, rv) = dff_params(&p, leaf, q);
+    assert_eq!(reset, ResetKind::Sync);
+    assert_eq!(rv, Some(zeros(1)));
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn output_boundary_takes_the_kind_of_its_passthrough_input() {
+    let p = inline(
+        "module leaf(input clk, input rst, input d, output clk_out, output rst_out, output reg q);\n\
+         \x20 assign clk_out = clk;\n\x20 assign rst_out = rst;\n\
+         \x20 always @(posedge clk) if (rst) q <= 1'b0; else q <= d;\nendmodule\n\
+         module top(input clk, input rst, input d, output c2, output r2, output q);\n\
+         \x20 leaf u (.clk(clk), .rst(rst), .d(d), .clk_out(c2), .rst_out(r2), .q(q));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    assert_boundary(&p, leaf, "clk_out", NodeKind::Output, PortKind::Clock);
+    assert_boundary(&p, leaf, "rst_out", NodeKind::Output, PortKind::Reset);
+    let u = node_named(&p, p.root, "u");
+    assert_eq!(port_kind(&p, p.root, u, 3), PortKind::Clock);
+    assert_eq!(port_kind(&p, p.root, u, 4), PortKind::Reset);
+    // root 边界恒 Data：Clock/Reset 接进来属兼容矩阵的「仅观察」，不改 root 侧 kind。
+    assert_boundary(&p, p.root, "c2", NodeKind::Output, PortKind::Data);
+    assert_boundary(&p, p.root, "r2", NodeKind::Output, PortKind::Data);
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn a_replicated_passthrough_is_not_bit_aligned_and_stays_data() {
+    let p = inline(
+        "module leaf(input clk, input d, output [1:0] y, output reg q);\n\
+         \x20 always @(posedge clk) q <= d;\n\
+         \x20 assign y[0] = clk;\n\x20 assign y[1] = clk;\nendmodule\n\
+         module top(input clk, input d, output [1:0] y, output q);\n\
+         \x20 leaf u (.clk(clk), .d(d), .y(y), .q(q));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Clock);
+    // y[1] 由 clk 的 bit 0 驱动，位号不对齐 ⇒ 不是纯直通。
+    assert_boundary(&p, leaf, "y", NodeKind::Output, PortKind::Data);
+    let u = node_named(&p, p.root, "u");
+    assert_eq!(port_kind(&p, p.root, u, 2), PortKind::Data);
+    // 不做零豁免断言：非对齐位要经 Concat 承接，而运算节点端口恒 Data，Clock→Data 进 Concat
+    // 由兼容矩阵拒收（需求 §7.5.2）。这个形状本就不是合法图，这里只钉推断结果。
+}
+
+#[test]
+fn a_multi_driver_output_is_not_pure_passthrough() {
+    let p = inline(
+        "module leaf(input clk, input d, output y, output reg q);\n\
+         \x20 always @(posedge clk) q <= d;\n\
+         \x20 assign y = clk;\n\x20 assign y = d;\nendmodule\n\
+         module top(input clk, input d, output y, output q);\n\
+         \x20 leaf u (.clk(clk), .d(d), .y(y), .q(q));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Clock);
+    assert_boundary(&p, leaf, "y", NodeKind::Output, PortKind::Data);
+    // 多驱动本身只出 Warning（需求 FR-SIM-13），推断落 Data 不是 Error。
+    assert!(validate::check_all(&p)
+        .iter()
+        .any(|d| d.code == DiagCode::MultiDriver));
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn conflicting_clock_and_reset_usage_is_param_invalid() {
+    let d = inline_err(
+        "module leaf(input clk, input p, input d, output reg q, output reg r);\n\
+         \x20 always @(posedge p) r <= d;\n\
+         \x20 always @(posedge clk) if (p) q <= 1'b0; else q <= d;\nendmodule\n\
+         module top(input clk, input p, input d, output q, output r);\n\
+         \x20 leaf u (.clk(clk), .p(p), .d(d), .q(q), .r(r));\nendmodule\n",
+    );
+    assert_eq!(d.code, DiagCode::ParamInvalid);
+    assert!(
+        d.message.contains("无法唯一推断 PortKind")
+            && d.message.contains("§4.6.11")
+            && d.message.contains("FR-VF-11"),
+        "应点名推断义务与出处：{}",
+        d.message
+    );
+    assert!(
+        d.message.contains("leaf") && d.message.contains("`p`"),
+        "{}",
+        d.message
+    );
+    // 识别提示：两条竞争证据各自回显用法与源码位置，而不是只说「推断失败」。
+    assert!(d.message.contains("敏感列表 ⇒ Clock"), "{}", d.message);
+    assert!(d.message.contains("复位条件 ⇒ Reset"), "{}", d.message);
+    assert_eq!(d.message.matches("inline.v:2:").count(), 1, "{}", d.message);
+    assert_eq!(d.message.matches("inline.v:3:").count(), 1, "{}", d.message);
+    let loc = d.source.expect("诊断须带源码定位");
+    assert_eq!(loc.file, "inline.v");
+    assert_eq!(loc.line, 1);
+}
+
+#[test]
+fn the_same_kind_used_twice_is_not_a_conflict() {
+    let p = inline(
+        "module leaf(input clk, input d, output reg q, output reg r);\n\
+         \x20 always @(posedge clk) q <= d;\n\x20 always @(posedge clk) r <= d;\nendmodule\n\
+         module top(input clk, input d, output q, output r);\n\
+         \x20 leaf u (.clk(clk), .d(d), .q(q), .r(r));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Clock);
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn a_root_feeder_without_a_reserved_name_cannot_drive_an_inferred_clock() {
+    let p = inline(
+        "module leaf(input clk, input d, output reg q);\n\
+         \x20 always @(posedge clk) q <= d;\nendmodule\n\
+         module top(input c, input d, output q);\n\
+         \x20 leaf u (.clk(c), .d(d), .q(q));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    // root 边界恒 Data 且不参与推断，故 `c` 不是时钟；子图 clk 仍按用法推断为 Clock。
+    assert_boundary(&p, p.root, "c", NodeKind::Input, PortKind::Data);
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Clock);
+    let u = node_named(&p, p.root, "u");
+    assert_eq!(port_kind(&p, p.root, u, 0), PortKind::Clock);
+    // 展开期不重复拒收：Data→Clock 由兼容矩阵在 validate 侧判 Error（需求 §7.5.2）。
+    let bad: Vec<String> = validate::check_all(&p)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].contains("connects Data to Clock"), "{}", bad[0]);
+}
+
+#[test]
+fn enable_shape_in_a_submodule_is_still_unsupported() {
+    // FR-VF-11 的 Enable 分支（`if (p) q <= d;`）在 P0 导入侧不可达：需求 §4.6.10 把 enable
+    // 导入排 P1，该形状在 always 映射处先出 UnsupportedSyntax，故子图里推不出 Enable 边界。
+    let d = inline_err(
+        "module leaf(input clk, input en, input d, output reg q);\n\
+         \x20 always @(posedge clk) if (en) q <= d;\nendmodule\n\
+         module top(input clk, input en, input d, output q);\n\
+         \x20 leaf u (.clk(clk), .en(en), .d(d), .q(q));\nendmodule\n",
+    );
+    assert_eq!(d.code, DiagCode::UnsupportedSyntax);
+    assert!(d.message.contains("使能形状"), "{}", d.message);
+    assert!(d.message.contains("§4.6.10"), "{}", d.message);
+}
+
+#[test]
+fn inferred_clock_boundaries_reach_the_lowered_netlist() {
+    let p = elaborate_ok("V5_two_level.v");
+    let flat = verilite_core::lower_to_flat(&p, p.root).expect("V5 应可降级");
+    // 推断出的 Clock 边界已连上父图时钟 ⇒ 不触发 FR-SIM-12 的未连接警告。
+    assert!(verilite_core::clock_boundary_warnings(&flat).is_empty());
+
+    let unconnected = inline(
+        "module leaf(input clk, input d, output reg q);\n\
+         \x20 always @(posedge clk) q <= d;\nendmodule\n\
+         module top(input clk, input d, output q);\n\
+         \x20 leaf u (.clk(), .d(d), .q(q));\nendmodule\n",
+    );
+    assert_fully_sound(&unconnected);
+    let flat = verilite_core::lower_to_flat(&unconnected, unconnected.root).expect("应可降级");
+    let warns = verilite_core::clock_boundary_warnings(&flat);
+    assert_eq!(warns.len(), 1, "{warns:?}");
+    assert_eq!(warns[0].code, DiagCode::ClockBoundaryUnconnected);
+}
+
 // ---------- 层次与实例路径 ----------
 
 #[test]
@@ -698,7 +889,7 @@ fn three_level_hierarchy_yields_multi_segment_instance_paths() {
             ),
         ]
     );
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -737,7 +928,7 @@ fn equal_parameter_environments_share_one_subgraph() {
             NodeKind::Submodule(r) if r.graph == blk
         ));
     }
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -771,7 +962,7 @@ fn different_parameter_environments_get_distinct_named_graphs() {
     assert!(matches!(p.graphs[&root].nodes[&u0].kind, NodeKind::Submodule(r) if r.graph == small));
     assert!(matches!(p.graphs[&root].nodes[&u1].kind, NodeKind::Submodule(r) if r.graph == big));
     // 图名唯一是 check_project 的 Error 项，特化命名必须避开它。
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -788,7 +979,7 @@ fn derived_parameter_uses_the_overridden_value() {
     let y = node_named(&p, blk, "y");
     assert_ports(&p, blk, a, &[("Input.out", Direction::Out, 8)]);
     assert_ports(&p, blk, y, &[("Output.in0", Direction::In, 8)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -802,7 +993,7 @@ fn positional_parameter_override_follows_declaration_order() {
     let blk = graph_named(&p, "blk#W=3");
     let a = node_named(&p, blk, "a");
     assert_ports(&p, blk, a, &[("Input.out", Direction::Out, 3)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 // ---------- 数据路径映射 ----------
@@ -818,7 +1009,7 @@ fn buf_is_a_zero_node_alias() {
     let a = node_named(&p, root, "a");
     let y = node_named(&p, root, "y");
     assert_eq!(wires_into(&p, root, y, 0), vec![(a, 0, 1)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -833,7 +1024,7 @@ fn forward_reference_is_resolved_by_the_second_pass() {
     let and = node_named(&p, root, "And");
     assert_eq!(wires_into(&p, root, and, 0), vec![(a, 0, 1)]);
     assert_eq!(wires_into(&p, root, and, 1), vec![(a, 0, 1)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -857,7 +1048,7 @@ fn multi_driver_is_kept_as_two_wires_and_only_warns() {
         "多驱动应由 validate 出 Warning：{}",
         render(&diags)
     );
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -883,7 +1074,7 @@ fn ternary_maps_to_mux_with_yes_on_in1() {
     assert_eq!(wires_into(&p, root, mux, 0), vec![(b, 0, 1)]);
     assert_eq!(wires_into(&p, root, mux, 1), vec![(a, 0, 1)]);
     assert_eq!(wires_into(&p, root, mux, 2), vec![(s, 0, 1)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -903,7 +1094,7 @@ fn comparison_output_is_one_bit_while_inputs_keep_operand_width() {
     );
     let y = node_named(&p, root, "y");
     assert_eq!(wires_into(&p, root, y, 0), vec![(eq, 2, 1)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -926,7 +1117,7 @@ fn unsized_literal_takes_the_context_width() {
         &p.graphs[&root].nodes[&konst].params,
         PrimitiveParams::Const(v) if v.width == 4
     ));
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -951,7 +1142,7 @@ fn part_select_becomes_a_slice_with_the_real_source_width() {
     let y = node_named(&p, root, "y");
     assert_eq!(wires_into(&p, root, slice, 0), vec![(a, 0, 8)]);
     assert_eq!(wires_into(&p, root, y, 0), vec![(slice, 1, 3)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -975,7 +1166,7 @@ fn concat_lvalue_splits_the_source_across_targets() {
     for s in slices {
         assert_eq!(wires_into(&p, root, s, 0), vec![(d, 0, 2)]);
     }
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
@@ -1000,7 +1191,7 @@ fn reset_value_differing_from_init_is_kept() {
     );
     let rst = node_named(&p, root, "rst");
     assert_eq!(wires_into(&p, root, q, 2), vec![(rst, 0, 1)]);
-    assert_sound(&p);
+    assert_fully_sound(&p);
 }
 
 #[test]
