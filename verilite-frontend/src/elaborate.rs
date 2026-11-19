@@ -13,15 +13,18 @@
 //! 推断在整张图建完后一次定稿，故父图 `Submodule` 的端口形状读到的已是子图的最终 kind。
 //! root 边界恒 Data，不参与推断。
 //!
-//! 本阶段不做的事（各有归属任务，见 003）：Resize 插入（T2-06）、`check_all` 集成（T2-07）、
-//! 自动布局（T2-08）。位宽不等一律报 `WidthMismatch` 而不是近似映射。
+//! 位宽适配按需求 §4.6.4 / FR-VF-10 插入 `Resize`：源窄于目标取 `ZeroExtend`、源宽于目标取
+//! `Truncate`。P0 无 signed，故永不取 `SignExtend`（P1）。无位宽字面量与参数名取上下文位宽，
+//! 不需要 Resize；`assign` 的目标位宽就是 RHS 的上下文位宽（LHS→RHS 回传）。
+//!
+//! 本阶段不做的事（各有归属任务，见 003）：`check_all` 集成（T2-07）、自动布局（T2-08）。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use verilite_core::{
     is_reserved, port_specs, CircuitGraph, ClockStimulus, DiagCode, Diagnostic, Direction,
     EnableStimulus, GraphId, InstancePath, Logic4, LogicVec, Node, NodeId, NodeKind, Port, PortId,
-    PortKind, PortSpec, PrimitiveParams, Project, ResetKind, ResetStimulus, SmallVec,
+    PortKind, PortSpec, PrimitiveParams, Project, ResetKind, ResetStimulus, ResizeMode, SmallVec,
     StimulusConfig, SubmoduleRef, Wire,
 };
 
@@ -941,9 +944,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
     fn width_err(&self, got: u32, want: u32, span: Span) -> Diagnostic {
         self.ctx.diag(
             DiagCode::WidthMismatch,
-            format!(
-                "位宽不一致：源 {got} 位、目标 {want} 位；需要插入 Resize（属 T2-06 / FR-VF-10）"
-            ),
+            format!("位宽不一致：源 {got} 位、目标 {want} 位"),
             span,
         )
     }
@@ -1261,13 +1262,39 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
         Ok((lsb as u32, (msb - lsb + 1) as u32))
     }
 
-    /// 操作数：按上下文位宽求值，位宽不等即报 `WidthMismatch`（Resize 插入属 T2-06）。
+    /// 操作数：按上下文位宽求值，位宽不等即插入 `Resize`（需求 §4.6.4 / FR-VF-10）。
     fn operand(&mut self, e: &Expr, w: u32, span: Span) -> Result<Val, Diagnostic> {
         let v = self.lower(e, w)?;
-        if v.width != w {
-            return Err(self.width_err(v.width, w, span));
+        self.resize(&v, w, span)
+    }
+
+    /// 宽度适配：把一段视图接到 `Resize` 节点上，返回其输出视图。
+    ///
+    /// 源可能是线网别名或位选视图，故走 `push_pending` 而不是直接建线——第二遍的 `wire_runs`
+    /// 会先按需插 `Slice` 取出那一段，再喂进 Resize 的输入端口。
+    fn resize(&mut self, v: &Val, want: u32, span: Span) -> Result<Val, Diagnostic> {
+        if v.width == want {
+            return Ok(v.clone());
         }
-        Ok(v)
+        let mode = if v.width < want {
+            ResizeMode::ZeroExtend
+        } else {
+            ResizeMode::Truncate
+        };
+        let params = PrimitiveParams::Resize {
+            target_width: want,
+            mode,
+        };
+        let mut specs = self.specs(NodeKind::Resize, &params);
+        // 表里 Resize 输入默认 1 位；按真实源位宽改写，否则 check_wire 判不匹配。
+        specs[0].width = v.width;
+        let node = self.make(NodeKind::Resize, "Resize", params, specs);
+        self.push_pending(v, self.pin(node, 0), span)?;
+        Ok(Val {
+            src: SrcRef::Ep(self.pin(node, 1)),
+            lsb: 0,
+            width: want,
+        })
     }
 
     // ---------- 赋值 ----------
@@ -1319,9 +1346,7 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
         let slots = self.lhs_slots(&a.lhs)?;
         let want = slots.len() as u32;
         let v = self.lower(&a.rhs, want)?;
-        if v.width != want {
-            return Err(self.width_err(v.width, want, a.span));
-        }
+        let v = self.resize(&v, want, a.span)?;
         for (i, (name, bit)) in slots.iter().enumerate() {
             self.drive(name, *bit, v.at(i as u32), a.span)?;
         }
@@ -1521,7 +1546,17 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
                 })?;
                 let targets = self.lhs_slots(&lhs)?;
                 if targets.len() as u32 != s.width {
-                    return Err(self.width_err(targets.len() as u32, s.width, inst.span));
+                    // 适配只作用于表达式源；输出端口接的是赋值目标，两侧位宽都由声明定死。
+                    return Err(self.ctx.diag(
+                        DiagCode::WidthMismatch,
+                        format!(
+                            "子模块输出端口 `{}` 为 {} 位、接到的目标为 {} 位；输出侧不做宽度适配",
+                            s.name,
+                            s.width,
+                            targets.len()
+                        ),
+                        inst.span,
+                    ));
                 }
                 for (i, (name, bit)) in targets.iter().enumerate() {
                     self.drive(
@@ -1843,9 +1878,6 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
 
 // ---------- 自由函数 ----------
 
-/// 图名：默认环境就是模块名；参数特化后追加 `#名=值`（按参数名排序）。
-/// `#` 与 `=` 不是合法标识符字符，故特化名不可能与任何模块名相撞——`validate::check_project`
-/// 把重名图判 Error，而同一模块的不同特化必须各占一张图。
 /// FR-VF-11 识别集。与 `naming::is_reserved` 的保留名集是同一批名字（需求 §7.7 规则三），
 /// 故先用它做门禁再分类，避免两处各写一份名单。
 fn root_source_kind(name: &str) -> Option<NodeKind> {
@@ -1861,6 +1893,9 @@ fn root_source_kind(name: &str) -> Option<NodeKind> {
     })
 }
 
+/// 图名：默认环境就是模块名；参数特化后追加 `#名=值`（按参数名排序）。
+/// `#` 与 `=` 不是合法标识符字符，故特化名不可能与任何模块名相撞——`validate::check_project`
+/// 把重名图判 Error，而同一模块的不同特化必须各占一张图。
 fn graph_name(module: &str, env: &Env) -> String {
     if env.is_empty() {
         return module.to_owned();

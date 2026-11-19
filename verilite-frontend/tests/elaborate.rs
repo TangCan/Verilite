@@ -1,6 +1,7 @@
-//! T2-03 / T2-04 / T2-05 判据（任务文档 §8.1）：两层嵌套样例展开通过、实例路径可查询；
+//! T2-03 / T2-04 / T2-05 / T2-06 判据（任务文档 §8.1）：两层嵌套样例展开通过、实例路径可查询；
 //! root 保留名输入端口识别为 Clock/Reset/Enable 源节点，第一个 Clock 置 primary；
-//! 子图边界按用法推断 PortKind，Output 纯直通传递，竞争推断报 `ParamInvalid`。
+//! 子图边界按用法推断 PortKind，Output 纯直通传递，竞争推断报 `ParamInvalid`；
+//! 位宽不等处插入 Resize（窄→宽 ZeroExtend、宽→窄 Truncate），五个 V 夹具全部展开通过。
 //!
 //! 夹具是唯一来源：`verilite-tests/fixtures/verilog/`，与 T2-02 的解析判据同一批文件。
 //! 夹具覆盖不到的口径（参数特化、别名、多驱动、环与多顶层、拒收形状）用内联源码补，
@@ -9,7 +10,7 @@
 use verilite_core::{
     validate, ClockStimulus, DiagCode, Diagnostic, Direction, Edge, EnableStimulus, GraphId,
     InstancePath, Logic4, LogicVec, NodeId, NodeKind, NodeStimulus, PortKind, PrimitiveParams,
-    Project, ResetKind, ResetStimulus, Severity,
+    Project, ResetKind, ResetStimulus, ResizeMode, Severity,
 };
 use verilite_frontend::elaborate::{elaborate, instance_paths};
 use verilite_frontend::parse::parse;
@@ -46,10 +47,6 @@ fn err(source: &Source) -> Diagnostic {
 
 fn elaborate_ok(name: &str) -> Project {
     ok(&fixture(name))
-}
-
-fn elaborate_err(name: &str) -> Diagnostic {
-    err(&fixture(name))
 }
 
 fn inline(text: &str) -> Project {
@@ -195,6 +192,25 @@ fn dff_params(
 
 fn zeros(w: u32) -> LogicVec {
     LogicVec::filled(w, Logic4::Zero)
+}
+
+fn resize_params(p: &Project, graph: GraphId, node: NodeId) -> (u32, ResizeMode) {
+    match &p.graphs[&graph].nodes[&node].params {
+        PrimitiveParams::Resize { target_width, mode } => (*target_width, *mode),
+        other => panic!("节点应为 Resize，实为 {other:?}"),
+    }
+}
+
+/// 图内全部 Resize 节点，按建节点顺序（`Resize`、`Resize_2`…）。
+fn resizes(p: &Project, graph: GraphId) -> Vec<NodeId> {
+    let mut hits: Vec<NodeId> = p.graphs[&graph]
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.kind == NodeKind::Resize)
+        .map(|(id, _)| *id)
+        .collect();
+    hits.sort_unstable();
+    hits
 }
 
 /// 指向某节点某槽位端口的连线（按 `to` 找）。
@@ -483,23 +499,40 @@ fn v5_two_level_hierarchy_and_queryable_instance_paths() {
 }
 
 #[test]
-fn v2_width_mismatch_points_at_the_resize_marker() {
-    let d = elaborate_err("V2_ripple_adder.v");
-    assert_eq!(d.code, DiagCode::WidthMismatch);
-    assert!(
-        d.message.contains("源 4 位、目标 8 位"),
-        "应指出真实位宽差：{}",
-        d.message
+fn v2_inserts_zero_extend_resize_at_the_implicit_widening() {
+    let p = elaborate_ok("V2_ripple_adder.v");
+    assert_eq!(p.graphs.len(), 3);
+    let root = p.root;
+    assert_eq!(p.graphs[&root].name, "v2_width_top");
+
+    // `assign wide[7:0] = sum;`：sum 是 4 位，wide 是 8 位 → 一个 ZeroExtend。
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 1, "隐式扩展只应插一个 Resize");
+    assert_eq!(resize_params(&p, root, rz[0]), (8, ResizeMode::ZeroExtend));
+    // 输入端口位宽必须改写成真实源位宽（port_specs 表里默认 1 位）。
+    assert_ports(
+        &p,
+        root,
+        rz[0],
+        &[
+            ("Resize.in0", Direction::In, 4),
+            ("Resize.out", Direction::Out, 8),
+        ],
     );
-    assert!(
-        d.message.contains("Resize") && d.message.contains("T2-06"),
-        "应把 Resize 插入指给归属任务：{}",
-        d.message
+
+    let u = node_named(&p, root, "u_add");
+    let wide = node_named(&p, root, "wide");
+    assert_eq!(
+        wires_into(&p, root, rz[0], 0),
+        vec![(u, 3, 4)],
+        "Resize 输入应接 u_add.sum（第 4 个端口）"
     );
-    let loc = d.source.expect("诊断须带源码定位");
-    assert_eq!(loc.file, "V2_ripple_adder.v");
-    assert_eq!(loc.line, 39);
-    assert!(d.message.contains("assign wide[7:0] = sum;"));
+    assert_eq!(
+        wires_into(&p, root, wide, 0),
+        vec![(rz[0], 1, 8)],
+        "wide 边界应由 Resize 输出驱动"
+    );
+    assert_fully_sound(&p);
 }
 
 // ---------- root 端口名识别与 primary 置位（T2-04） ----------
@@ -865,6 +898,150 @@ fn inferred_clock_boundaries_reach_the_lowered_netlist() {
     let warns = verilite_core::clock_boundary_warnings(&flat);
     assert_eq!(warns.len(), 1, "{warns:?}");
     assert_eq!(warns[0].code, DiagCode::ClockBoundaryUnconnected);
+}
+
+// ---------- 宽度适配与 Resize 插入（T2-06） ----------
+
+#[test]
+fn a_wider_source_is_truncated_to_the_target() {
+    let p = inline(
+        "module top(input [7:0] a, output [3:0] y);\n  assign y[3:0] = a[7:0];\nendmodule\n",
+    );
+    let root = p.root;
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 1);
+    assert_eq!(resize_params(&p, root, rz[0]), (4, ResizeMode::Truncate));
+    assert_ports(
+        &p,
+        root,
+        rz[0],
+        &[
+            ("Resize.in0", Direction::In, 8),
+            ("Resize.out", Direction::Out, 4),
+        ],
+    );
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn lhs_width_back_propagates_into_both_add_operands() {
+    // FR-VF-10 的进位判据形状：8 位 + 8 位落到 9 位目标，两个操作数各补一个 ZeroExtend。
+    let p = inline(
+        "module top(input [7:0] a, b, output [8:0] c);\n\
+         \x20 assign c[8:0] = a[7:0] + b[7:0];\nendmodule\n",
+    );
+    let root = p.root;
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 2, "两个操作数各一个 Resize");
+    for id in &rz {
+        assert_eq!(resize_params(&p, root, *id), (9, ResizeMode::ZeroExtend));
+        assert_ports(
+            &p,
+            root,
+            *id,
+            &[
+                ("Resize.in0", Direction::In, 8),
+                ("Resize.out", Direction::Out, 9),
+            ],
+        );
+    }
+    let add = node_named(&p, root, "Add");
+    assert_ports(
+        &p,
+        root,
+        add,
+        &[
+            ("Add.in0", Direction::In, 9),
+            ("Add.in1", Direction::In, 9),
+            ("Add.out", Direction::Out, 9),
+        ],
+    );
+    assert_eq!(wires_into(&p, root, add, 0), vec![(rz[0], 1, 9)]);
+    assert_eq!(wires_into(&p, root, add, 1), vec![(rz[1], 1, 9)]);
+    let c = node_named(&p, root, "c");
+    assert_eq!(wires_into(&p, root, c, 0), vec![(add, 2, 9)]);
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn nested_expressions_resize_at_every_level() {
+    let p = inline(
+        "module top(input [3:0] a, b, input [7:0] c, output [8:0] y);\n\
+         \x20 assign y[8:0] = (a[3:0] + b[3:0]) + c[7:0];\nendmodule\n",
+    );
+    let root = p.root;
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 3, "内层两个 4→9、外层一个 8→9");
+    assert_eq!(resize_params(&p, root, rz[0]), (9, ResizeMode::ZeroExtend));
+    assert_eq!(resize_params(&p, root, rz[1]), (9, ResizeMode::ZeroExtend));
+    assert_eq!(resize_params(&p, root, rz[2]), (9, ResizeMode::ZeroExtend));
+    assert_eq!(count_kind(&p, root, |k| matches!(k, NodeKind::Add)), 2);
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn a_sized_literal_narrower_than_the_target_is_zero_extended() {
+    let p = inline("module top(output [7:0] y);\n  assign y[7:0] = 4'b0001;\nendmodule\n");
+    let root = p.root;
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 1);
+    assert_eq!(resize_params(&p, root, rz[0]), (8, ResizeMode::ZeroExtend));
+    let konst = node_named(&p, root, "Const");
+    assert_ports(&p, root, konst, &[("Const.out", Direction::Out, 4)]);
+    assert_eq!(wires_into(&p, root, rz[0], 0), vec![(konst, 0, 4)]);
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn an_unsized_literal_never_needs_a_resize() {
+    let p = inline("module top(output [7:0] y);\n  assign y[7:0] = 1;\nendmodule\n");
+    let root = p.root;
+    assert!(resizes(&p, root).is_empty(), "无位宽字面量取上下文位宽");
+    let konst = node_named(&p, root, "Const");
+    assert_ports(&p, root, konst, &[("Const.out", Direction::Out, 8)]);
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn a_part_select_source_is_sliced_before_it_is_resized() {
+    let p = inline(
+        "module top(input [7:0] a, output [7:0] y);\n  assign y[7:0] = a[3:0];\nendmodule\n",
+    );
+    let root = p.root;
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 1);
+    assert_eq!(resize_params(&p, root, rz[0]), (8, ResizeMode::ZeroExtend));
+    let slice = node_named(&p, root, "Slice");
+    assert_ports(
+        &p,
+        root,
+        slice,
+        &[
+            ("Slice.in0", Direction::In, 8),
+            ("Slice.out", Direction::Out, 4),
+        ],
+    );
+    assert_eq!(
+        wires_into(&p, root, rz[0], 0),
+        vec![(slice, 1, 4)],
+        "Resize 的源是位选视图，故先 Slice 再 Resize"
+    );
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn a_dff_operand_is_adapted_to_the_register_width() {
+    let p = inline(
+        "module top(input clk, input [3:0] a, output reg [7:0] q);\n\
+         \x20 always @(posedge clk) q <= a[3:0];\nendmodule\n",
+    );
+    let root = p.root;
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 1);
+    assert_eq!(resize_params(&p, root, rz[0]), (8, ResizeMode::ZeroExtend));
+    let dff = node_named(&p, root, "q_q");
+    assert_eq!(wires_into(&p, root, dff, 0), vec![(rz[0], 1, 8)]);
+    assert_fully_sound(&p);
 }
 
 // ---------- 层次与实例路径 ----------
@@ -1331,13 +1508,38 @@ fn unknown_submodule_port_is_rejected() {
 }
 
 #[test]
-fn width_mismatch_between_instance_port_and_signal_is_reported() {
-    let d = inline_err(
+fn instance_input_port_adapts_a_narrower_signal_by_zero_extension() {
+    let p = inline(
         "module blk(input [1:0] a, output [1:0] y);\n  assign y = a;\nendmodule\n\
-         module top(input d, output q);\n  blk u (.a(d), .y(q));\nendmodule\n",
+         module top(input d, output [1:0] q);\n  blk u (.a(d), .y(q));\nendmodule\n",
+    );
+    let root = p.root;
+    let rz = resizes(&p, root);
+    assert_eq!(rz.len(), 1);
+    assert_eq!(resize_params(&p, root, rz[0]), (2, ResizeMode::ZeroExtend));
+    assert_ports(
+        &p,
+        root,
+        rz[0],
+        &[
+            ("Resize.in0", Direction::In, 1),
+            ("Resize.out", Direction::Out, 2),
+        ],
+    );
+    let u = node_named(&p, root, "u");
+    assert_eq!(wires_into(&p, root, u, 0), vec![(rz[0], 1, 2)]);
+    assert_fully_sound(&p);
+}
+
+#[test]
+fn instance_output_port_width_mismatch_is_still_rejected() {
+    // 适配只作用于表达式源；输出端口接的是赋值目标，两侧位宽都由声明定死（需求 §4.6.4）。
+    let d = inline_err(
+        "module blk(input d, output [1:0] y);\n  assign y = {d, d};\nendmodule\n\
+         module top(input d, output q);\n  blk u (.d(d), .y(q));\nendmodule\n",
     );
     assert_eq!(d.code, DiagCode::WidthMismatch);
-    assert!(d.message.contains("源 1 位、目标 2 位"), "{}", d.message);
+    assert!(d.message.contains("输出侧不做宽度适配"), "{}", d.message);
 }
 
 #[test]
@@ -1360,8 +1562,10 @@ fn port_and_body_decl_widths_must_agree() {
 
 #[test]
 fn every_diagnostic_carries_file_line_and_column() {
-    let d = elaborate_err("V2_ripple_adder.v");
+    // 五个 V 夹具自 T2-06 起全部展开通过，定位判据改用内联拒收形状。
+    let d = inline_err("module top(a, y);\n  input a;\n  assign y = a;\nendmodule\n");
     let loc = d.source.expect("须带定位");
+    assert_eq!(loc.file, "inline.v");
     assert!(d
         .message
         .contains(&format!("{}:{}:{}", loc.file, loc.line, loc.column)));
