@@ -16,14 +16,6 @@ impl Span {
     pub fn new(start: usize, end: usize) -> Self {
         Self { start, end }
     }
-
-    /// 覆盖两端的最小区间（`a[3:0]` 这类由多个 token 拼成的构造用它）。
-    pub fn join(self, other: Span) -> Self {
-        Self {
-            start: self.start.min(other.start),
-            end: self.end.max(other.end),
-        }
-    }
 }
 
 /// 一个输入文件：名字、全文、行首偏移表。

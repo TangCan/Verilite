@@ -349,6 +349,35 @@ fn load_error_diagnostics(e: &LoadError) -> Vec<Diagnostic> {
     }
 }
 
+/// 导入 Verilog；成功与失败两侧的诊断都汇入 Sink（设计 §5.2 / §9.3）。
+/// 失败返回 `None`，调用方据此保持当前工程不动（需求 FR-VF-01）。
+pub fn import_verilog_file(path: &str, sink: &mut DiagnosticSink) -> Option<Project> {
+    match verilite_frontend::import(std::path::Path::new(path)) {
+        Ok(loaded) => {
+            sink.push_many(loaded.diagnostics);
+            Some(loaded.project)
+        }
+        Err(e) => {
+            sink.push_many(import_error_diagnostics(&e, path));
+            None
+        }
+    }
+}
+
+/// `ImportError::Io` 不自带诊断，按 §9.3「app 转换」条就地转一条；其余三类原样汇入、不重复转换。
+fn import_error_diagnostics(e: &verilite_frontend::ImportError, path: &str) -> Vec<Diagnostic> {
+    use verilite_frontend::ImportError;
+    match e {
+        ImportError::Io(err) => vec![Diagnostic::error(
+            DiagCode::Other,
+            format!("read `{path}` failed: {err}"),
+        )],
+        ImportError::Parse(ds) | ImportError::Elaborate(ds) | ImportError::Validate(ds) => {
+            ds.clone()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

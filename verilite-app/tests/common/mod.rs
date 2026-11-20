@@ -53,7 +53,7 @@ pub struct Gui {
     pub sim: Option<SimHandle>,
     pub control: Control,
     pub wave: Wave,
-    pub path: String,
+    pub paths: project::Paths,
     pub sink: DiagnosticSink,
     pub graph: GraphId,
 }
@@ -72,7 +72,7 @@ impl Gui {
             sim: None,
             control: Control::new(),
             wave: Wave::new(),
-            path: String::new(),
+            paths: project::Paths::default(),
             sink: DiagnosticSink::new(),
             graph: 0,
         }
@@ -132,7 +132,7 @@ impl Gui {
             egui::Panel::top("menu").show(ui, |ui| {
                 project::show(
                     ui,
-                    &mut self.path,
+                    &mut self.paths,
                     &mut self.editor,
                     &mut self.sim,
                     &mut self.canvas,

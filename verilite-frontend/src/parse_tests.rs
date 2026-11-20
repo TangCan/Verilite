@@ -3,14 +3,14 @@
 //!
 //! 夹具是唯一来源：`verilite-tests/fixtures/verilog/`，后续仿真与导出回读测试复用同一批文件。
 
-use verilite_core::{DiagCode, Diagnostic, Severity};
-use verilite_frontend::ast::{
+use crate::ast::{
     AlwaysBody, Ast, Callee, Conn, Dir, Expr, GateKind, Instance, Item, Lhs, Module, NetKind,
     PortList, Sel,
 };
-use verilite_frontend::lex::Base;
-use verilite_frontend::parse::parse;
-use verilite_frontend::span::Source;
+use crate::lex::Base;
+use crate::parse::parse;
+use crate::span::Source;
+use verilite_core::{DiagCode, Diagnostic, Severity};
 
 // ---------- 辅助 ----------
 
@@ -88,7 +88,7 @@ fn ports(module: &Module) -> Vec<&str> {
     }
 }
 
-fn always_of(module: &Module) -> &verilite_frontend::ast::Always {
+fn always_of(module: &Module) -> &crate::ast::Always {
     module
         .items
         .iter()
@@ -179,7 +179,7 @@ fn v1_assign_expression_subset_is_grouped_by_precedence() {
     // `(a & ~b) | (~a & b)`：最外层是 Bor，两个操作数各是 Band。
     match rhs {
         Expr::Binary { op, lhs, rhs, .. } => {
-            use verilite_frontend::ast::BinOp;
+            use crate::ast::BinOp;
             assert_eq!(*op, BinOp::Bor);
             for side in [&**lhs, &**rhs] {
                 match side {
@@ -382,7 +382,7 @@ fn v4_if_else_becomes_cond_body_with_both_branches() {
 #[test]
 fn v4_declared_net_keeps_its_own_range_and_init() {
     let ast = parse_ok("V4_shift8.v");
-    let nets: Vec<&verilite_frontend::ast::NetDecl> = ast.modules[0]
+    let nets: Vec<&crate::ast::NetDecl> = ast.modules[0]
         .items
         .iter()
         .filter_map(|i| match i {
@@ -454,7 +454,7 @@ fn v5_parametrized_range_keeps_expressions() {
     let range = decls[1].range.as_ref().expect("`[W-1:0]` 区间丢失");
     match (&range.msb, &range.lsb) {
         (Expr::Binary { op, lhs, rhs, .. }, Expr::Num { lit, .. }) => {
-            use verilite_frontend::ast::BinOp;
+            use crate::ast::BinOp;
             assert_eq!(*op, BinOp::Sub);
             match &**lhs {
                 Expr::Name(name) => assert_eq!(name.text, "W"),

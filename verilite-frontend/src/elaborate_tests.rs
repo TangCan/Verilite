@@ -7,14 +7,14 @@
 //! 夹具覆盖不到的口径（参数特化、别名、多驱动、环与多顶层、拒收形状）用内联源码补，
 //! 内联源码只写形状，不重复夹具已覆盖的组合。
 
+use crate::elaborate::{elaborate, instance_paths};
+use crate::parse::parse;
+use crate::span::Source;
 use verilite_core::{
     validate, ClockStimulus, DiagCode, Diagnostic, Direction, Edge, EnableStimulus, GraphId,
     InstancePath, Logic4, LogicVec, NodeId, NodeKind, NodeStimulus, PortKind, PrimitiveParams,
     Project, ResetKind, ResetStimulus, ResizeMode, Severity,
 };
-use verilite_frontend::elaborate::{elaborate, instance_paths};
-use verilite_frontend::parse::parse;
-use verilite_frontend::span::Source;
 
 fn fixture(name: &str) -> Source {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

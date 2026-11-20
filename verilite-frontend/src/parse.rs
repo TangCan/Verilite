@@ -1199,3 +1199,7 @@ fn describe(tok: &Tok) -> String {
         Tok::Eof => "文件结尾".to_owned(),
     }
 }
+
+#[cfg(test)]
+#[path = "parse_tests.rs"]
+mod tests;

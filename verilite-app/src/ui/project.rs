@@ -1,18 +1,27 @@
-//! 工程文件栏（设计 §13.1 GUI 骨架「保存 / 加载」）。
+//! 工程文件栏（设计 §13.1 GUI 骨架「保存 / 加载」）与 Verilog 导入入口（设计 §5.2）。
 //!
 //! 需求与设计都未规定选路交互（对话框、快捷键、默认路径均未定），阶段 0 先把路径做成
 //! 显式输入：路径是用户可见状态，成败一律出诊断，不在 UI 侧造文件策略。
+//! 工程 JSON 与 Verilog 各用一个路径框——两者格式不同，共用一个框会让「打开」读到 .v 时报
+//! 一条与用户意图无关的 JSON 解析错。
 
 use egui::Ui;
-use verilite_core::GraphId;
+use verilite_core::{GraphId, Project};
 
 use crate::bridge::{self, EditorHandle, SimHandle};
 use crate::diag::DiagnosticSink;
 use crate::ui::canvas::Canvas;
 
+/// 顶栏两个路径框的用户可见状态。
+#[derive(Default)]
+pub struct Paths {
+    pub project: String,
+    pub verilog: String,
+}
+
 pub fn show(
     ui: &mut Ui,
-    path: &mut String,
+    paths: &mut Paths,
     editor: &mut EditorHandle,
     sim: &mut Option<SimHandle>,
     canvas: &mut Canvas,
@@ -21,22 +30,43 @@ pub fn show(
 ) {
     ui.horizontal(|ui| {
         ui.add(
-            egui::TextEdit::singleline(path)
+            egui::TextEdit::singleline(&mut paths.project)
                 .desired_width(150.0)
                 .hint_text("project path"),
         );
         if ui.button("保存工程").clicked() {
-            bridge::save_project_file(editor.project(), path, sink);
+            bridge::save_project_file(editor.project(), &paths.project, sink);
         }
         if ui.button("打开工程").clicked() {
-            if let Some(p) = bridge::load_project_file(path, sink) {
-                let root = p.root;
-                editor.open_project(p);
-                // 换工程 = 旧网表作废：句柄与画布视图一起重建，否则回显读的是上一个工程。
-                *sim = None;
-                canvas.reset_view();
-                *current_graph = root;
+            if let Some(p) = bridge::load_project_file(&paths.project, sink) {
+                open(p, editor, sim, canvas, current_graph);
+            }
+        }
+        ui.separator();
+        ui.add(
+            egui::TextEdit::singleline(&mut paths.verilog)
+                .desired_width(150.0)
+                .hint_text("verilog path"),
+        );
+        if ui.button("导入 Verilog").clicked() {
+            if let Some(p) = bridge::import_verilog_file(&paths.verilog, sink) {
+                open(p, editor, sim, canvas, current_graph);
             }
         }
     });
+}
+
+/// 换工程 = 旧网表作废：句柄与画布视图一起重建，否则回显读的是上一个工程。
+fn open(
+    p: Project,
+    editor: &mut EditorHandle,
+    sim: &mut Option<SimHandle>,
+    canvas: &mut Canvas,
+    current_graph: &mut GraphId,
+) {
+    let root = p.root;
+    editor.open_project(p);
+    *sim = None;
+    canvas.reset_view();
+    *current_graph = root;
 }

@@ -84,8 +84,8 @@ pub struct VeriliteApp {
     pub properties: Properties,
     pub graphs: Graphs,
     pub stimulus: Stimulus,
-    /// 工程文件路径（§13.1 保存 / 加载）。
-    pub path: String,
+    /// 顶栏两个路径框（§13.1 保存 / 加载、§5.2 Verilog 导入）。
+    pub paths: project::Paths,
     /// 右栏当前页签。
     pub inspector: Inspector,
     pub current_graph: GraphId,
@@ -109,7 +109,7 @@ impl VeriliteApp {
             properties: Properties::new(),
             graphs: Graphs::new(),
             stimulus: Stimulus::new(),
-            path: String::new(),
+            paths: project::Paths::default(),
             inspector: Inspector::Properties,
             current_graph: 0,
             started: Instant::now(),
@@ -158,7 +158,7 @@ impl eframe::App for VeriliteApp {
         egui::Panel::top("menu").show(ui, |ui| {
             project::show(
                 ui,
-                &mut self.path,
+                &mut self.paths,
                 &mut self.editor,
                 &mut self.sim,
                 &mut self.canvas,

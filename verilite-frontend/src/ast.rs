@@ -21,21 +21,10 @@ pub struct Ident {
     pub span: Span,
 }
 
-impl Ident {
-    pub fn new(text: impl Into<String>, span: Span) -> Self {
-        Self {
-            text: text.into(),
-            span,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dir {
     Input,
     Output,
-    /// `inout` 不属 P0 导入子集（需求 §9.1.1 把三态原语列为 P2），由解析器直接拒收。
-    Inout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

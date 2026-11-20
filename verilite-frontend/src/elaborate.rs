@@ -17,7 +17,7 @@
 //! `Truncate`。P0 无 signed，故永不取 `SignExtend`（P1）。无位宽字面量与参数名取上下文位宽，
 //! 不需要 Resize；`assign` 的目标位宽就是 RHS 的上下文位宽（LHS→RHS 回传）。
 //!
-//! 本阶段不做的事（各有归属任务，见 003）：`check_all` 集成（T2-07）、自动布局（T2-08）。
+//! 本阶段不做的事（各有归属任务，见 003）：自动布局（T2-08）。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -42,6 +42,8 @@ pub fn elaborate(ast: &Ast, source: &Source) -> Result<Project, Vec<Diagnostic>>
 
 /// 从 root 深度优先列出全部子模块实例的路径与所指子图。路径是 `Node.name` 链，
 /// 与 `lower_to_flat` 的 `InstancePath` 同口径（root 层节点即单段路径）。
+/// 收口后生产代码暂无消费方，只由判据测试使用。
+#[cfg(test)]
 pub fn instance_paths(project: &Project) -> Vec<(InstancePath, GraphId)> {
     let mut out = Vec::new();
     walk(
@@ -54,6 +56,7 @@ pub fn instance_paths(project: &Project) -> Vec<(InstancePath, GraphId)> {
     out
 }
 
+#[cfg(test)]
 fn walk(
     project: &Project,
     graph: GraphId,
@@ -2088,3 +2091,7 @@ fn lit_vec(lit: &Num, want: u32) -> Result<LogicVec, String> {
     bits.resize(w as usize, pad);
     Ok(LogicVec::from_slice(&bits))
 }
+
+#[cfg(test)]
+#[path = "elaborate_tests.rs"]
+mod tests;
