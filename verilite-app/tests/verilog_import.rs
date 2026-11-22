@@ -7,6 +7,9 @@
 //! 与 `verilite-tests/tests/t2_07_import.rs` 的分工：那里判 `import()` 的四类返回与诊断向量，
 //! 这里只判 app 侧那一跳——Sink 汇入、面板渲染、以及失败时不换工程。
 //! `ImportError::Io` 不带诊断，按设计 §9.3「app 转换」条就地转一条 `Other`，故它也要出现在面板上。
+//!
+//! 末条 `importing_through_the_toolbar_lays_out_every_node` 属 **T2-08**：它不判分层本身，只判
+//! 「顶栏导入这一跳之后画布拿得到位置」——分层判据在 `verilite-tests/tests/t2_08_layout.rs`。
 
 mod common;
 
@@ -155,10 +158,15 @@ fn importing_drops_the_sim_handle_and_rebuilds_the_canvas() {
     assert_ne!(g.editor.project(), &before, "导入本身要真的换工程");
     assert!(g.sim.is_none(), "换工程 = 旧网表作废");
     assert_eq!(g.canvas.selected(), None, "选中应被清空");
-    assert_eq!(
-        g.canvas.node_count(),
-        g.node_count(),
-        "snarl 索引应换成新工程的节点集合"
+    // T2-08 之后这一条不能再用「挂载数 == 节点数」：自动布局把节点铺到 0..640 图空间，而视口裁剪
+    // 只挂载落在可见世界矩形内的节点（`ui/canvas.rs` 的 `visible_world`）。此前所有节点叠在原点，
+    // 等号成立只是重叠的副产品。这里改判「索引确已换成新工程的集合」。
+    let graph = &g.editor.project().graphs[&g.editor.project().root];
+    let mounted = g.canvas.mounted_ids();
+    assert!(!mounted.is_empty(), "画布应仍挂载新工程的节点");
+    assert!(
+        mounted.iter().all(|id| graph.nodes.contains_key(id)),
+        "snarl 索引里残留了不属于新工程的节点：{mounted:?}"
     );
     assert!(
         has_text(&out, "无仿真网表：先「应用修改」"),
@@ -181,4 +189,38 @@ fn a_replaced_project_keeps_the_previous_zoom() {
     assert_ne!(zoomed, Canvas::new().scale(), "缩放应已生效");
     tap_import(&mut g);
     assert_eq!(g.canvas.scale(), zoomed, "现状：缩放跨工程残留");
+    // T2-08 让这条残留从「不好看」变成「看不见」：布局把节点铺到 0..640，残留在 3.0 的视口只挂载
+    // 最左列（实测 mounted=[0,1]、nodes=4）。D-13 关闭后这一条要跟着改成「全图都在索引里」。
+    assert!(
+        g.canvas.node_count() < g.node_count(),
+        "现状：布局铺开后被残留缩放裁掉，此处应仍少挂载"
+    );
+}
+
+#[test]
+fn importing_through_the_toolbar_lays_out_every_node() {
+    // T2-08 的 GUI 侧一跳：画布读的是 `layout.positions`，缺位置时回落到 `[0.0, 0.0]`
+    // （`ui/canvas.rs` 的三处 `unwrap_or`）。故只要顶栏导入后每个节点都有各自的槽位，
+    // 画布就不可能再把整份导入画成一坨。分层的判据本体在 `t2_08_layout.rs`。
+    let mut g = occupied();
+    set_verilog_path(&mut g, &tmp_v("layout", Some(CLEAN)));
+    tap_import(&mut g);
+    let p = g.editor.project();
+    let graph = &p.graphs[&p.root];
+    assert_eq!(
+        graph.layout.positions.len(),
+        graph.nodes.len(),
+        "GUI 导入后仍有节点没排上位置"
+    );
+    let slots: std::collections::HashSet<(u32, u32)> = graph
+        .layout
+        .positions
+        .values()
+        .map(|[x, y]| (x.to_bits(), y.to_bits()))
+        .collect();
+    assert_eq!(slots.len(), graph.nodes.len(), "导入的节点彼此重叠");
+    assert!(
+        graph.layout.positions.values().all(|p| *p != [0.0, 0.0]),
+        "仍有节点落在回落原点"
+    );
 }

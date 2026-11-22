@@ -24,7 +24,9 @@ pub use graph::{
     CircuitGraph, Direction, Edge, FlatNodeId, GraphId, Node, NodeId, NodeKind, Port, PortId,
     PortKind, PrimitiveParams, ResetKind, ResizeMode, SignalId, SubmoduleRef, Wire, WireId,
 };
-pub use layout::{Bookmark, LayoutData, Viewport};
+pub use layout::{
+    auto_layout, Bookmark, LayoutData, Viewport, LAYOUT_COLUMN_SPACING, LAYOUT_ROW_SPACING,
+};
 pub use logic::{Logic4, LogicVec};
 pub use lower::{clock_boundary_warnings, lower_to_flat};
 pub use naming::{

@@ -1,11 +1,12 @@
-//! Verilog 导入入口（设计 §5.2 / §6.4）：读文件 → `parse` → `elaborate` → `check_all`。
+//! Verilog 导入入口（设计 §5.2 / §6.4）：读文件 → `parse` → `elaborate` → `check_all` → 自动布局。
 //!
 //! 成功与失败两侧都携带诊断，由调用方（app）汇入 `DiagnosticSink`——frontend 不访问 Sink。
 //! 含 `Severity::Error` 即整次拒收，不改动调用方的当前 `Project`（需求 FR-VF-01）。
+//! 布局只给成功产物写位置（需求 FR-CG-08）：它是呈现层数据，不参与仿真语义（设计 §6.2.1）。
 
 use std::path::Path;
 
-use verilite_core::{validate, Diagnostic, LoadedProject, Severity};
+use verilite_core::{auto_layout, validate, Diagnostic, LoadedProject, Severity};
 
 use crate::elaborate::elaborate;
 use crate::parse::parse;
@@ -34,10 +35,14 @@ pub fn import(path: &Path) -> Result<LoadedProject, ImportError> {
         .unwrap_or_else(|| path.display().to_string());
     let source = Source::new(name, text);
     let ast = parse(&source).map_err(ImportError::Parse)?;
-    let project = elaborate(&ast, &source).map_err(ImportError::Elaborate)?;
+    let mut project = elaborate(&ast, &source).map_err(ImportError::Elaborate)?;
     let diagnostics = validate::check_all(&project);
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         return Err(ImportError::Validate(diagnostics));
+    }
+    for graph in project.graphs.values_mut() {
+        let slots = auto_layout(graph);
+        graph.layout.positions.extend(slots);
     }
     Ok(LoadedProject {
         project,
