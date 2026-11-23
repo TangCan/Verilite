@@ -7,8 +7,8 @@ use egui::Key;
 use verilite_app::ui::canvas::Lod;
 use verilite_core::{Direction, NodeKind, PrimitiveParams};
 
-/// 画布面板的中心：左调色板 140 / 右属性 240，屏幕 1280×800。
-const CANVAS_CENTER: Pos2 = Pos2::new(590.0, 400.0);
+// 画布面板的中心见 `common::canvas_center`：左调色板 140 / 左子图 210 / 右检视器 280，
+// 底栏波形与诊断还占掉一截，屏幕正中并不落在画布里。缩放与平移都以画布内为锚。
 
 /// 朝目标档位缩放，到了就停；返回变换收敛后的那一帧。
 /// 先一路缩到远档再往回走：LOD 随缩放单调，单向逼近才是确定的。
@@ -22,13 +22,19 @@ fn zoom_until(g: &mut Gui, want: Lod) -> egui::FullOutput {
             Lod::Near => 2,
         }
     }
+    // 锚点要靠上一帧的变换与画布矩形才算得出：首帧之前两者都没有。
+    let mut out = g.settle();
+    let at = content_center(g);
     for _ in 0..200 {
-        if g.canvas.lod() == Lod::Far {
+        let prev = g.canvas.scale();
+        out = g.zoom_at(at, -3.0, 1);
+        // 远档是开区间：目标就是远档时要缩到缩放比不再动（min_scale 底），
+        // 刚跨过 0.4 那一档并没有把整张图收回视口。
+        let parked = (g.canvas.scale() - prev).abs() < 1e-6;
+        if parked || (g.canvas.lod() == Lod::Far && want != Lod::Far) {
             break;
         }
-        g.frame(wheel_at(CANVAS_CENTER, -3.0));
     }
-    let mut out = g.settle_transform();
     if want != Lod::Far {
         for _ in 0..600 {
             if g.canvas.lod() == want {
@@ -39,8 +45,7 @@ fn zoom_until(g: &mut Gui, want: Lod) -> egui::FullOutput {
             } else {
                 -0.5
             };
-            g.frame(wheel_at(CANVAS_CENTER, step));
-            out = g.settle_transform();
+            out = g.zoom_at(at, step, 1);
         }
     }
     assert_eq!(g.canvas.lod(), want, "缩放没能到达档位 {want:?}");
@@ -173,7 +178,8 @@ fn panning_swaps_the_mounted_set() {
     );
 
     // 平移远超「外扩一屏」的余量，挂载集合必须整块换掉。
-    g.drag(CANVAS_CENTER, CANVAS_CENTER + egui::vec2(6000.0, 6000.0));
+    let at = canvas_center(&g);
+    g.drag(at, at + egui::vec2(6000.0, 6000.0));
     let after = g.canvas.mounted_ids();
     assert!(!after.is_empty(), "平移到别处后应当仍有节点挂载");
     assert!(

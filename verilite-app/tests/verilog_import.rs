@@ -176,24 +176,29 @@ fn importing_drops_the_sim_handle_and_rebuilds_the_canvas() {
 }
 
 #[test]
-fn a_replaced_project_keeps_the_previous_zoom() {
-    // 已知缺口（本快照 §4.11 登记，待作者定）：`Canvas::reset_view()` 只重建 `Snarl` 与
-    // `transform`，而 snarl 的视口状态存在 egui memory 里、键是 `verilite-canvas-<graph>`
-    // （见 `ui/canvas.rs` 里 §14.1 C-11 那条注释）。换工程后 graph 仍是 0，故 id 不变、
-    // 上一份缩放被原样读回。「换工程 = 视口重建」这条 `ui::project::open()` 的注释口径
-    // 实际只对句柄与索引成立。此处如实钉住现状，不是规定它应当如此。
+fn a_replaced_project_gets_a_fresh_viewport() {
+    // §15 D-13 于本版关闭：`Canvas::reset_view()` 递增工程代际，视口存储键随之换成
+    // `verilite-canvas-<epoch>-<graph>`（见 `ui/canvas.rs`）。换工程后根图 id 仍是 0，
+    // 但键里的代际变了，上一份工程的缩放不再被读回。此前该测试钉的是残留现状。
     let mut g = occupied();
     set_verilog_path(&mut g, &tmp_v("zoom", Some(CLEAN)));
     g.zoom(3.0, 4);
     let zoomed = g.canvas.scale();
     assert_ne!(zoomed, Canvas::new().scale(), "缩放应已生效");
     tap_import(&mut g);
-    assert_eq!(g.canvas.scale(), zoomed, "现状：缩放跨工程残留");
-    // T2-08 让这条残留从「不好看」变成「看不见」：布局把节点铺到 0..640，残留在 3.0 的视口只挂载
-    // 最左列（实测 mounted=[0,1]、nodes=4）。D-13 关闭后这一条要跟着改成「全图都在索引里」。
+    let out = g.settle_transform();
+    let after = g.canvas.scale();
+    assert_ne!(after, zoomed, "换工程后不应读回上一份工程的缩放");
     assert!(
-        g.canvas.node_count() < g.node_count(),
-        "现状：布局铺开后被残留缩放裁掉，此处应仍少挂载"
+        after < zoomed,
+        "新工程首帧应由 snarl auto-fit 重新取景，实测缩放 {after} 不小于残留值 {zoomed}：{:?}",
+        all_texts(&out)
+    );
+    // 视口干净了，T2-08 铺开的 0..640 图空间才该整张进索引（D-13 未关时被裁到只剩最左列）。
+    assert_eq!(
+        g.canvas.node_count(),
+        g.node_count(),
+        "全新视口下整张图都应挂载"
     );
 }
 

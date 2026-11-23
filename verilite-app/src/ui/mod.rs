@@ -7,6 +7,7 @@ pub mod echo;
 pub mod graphs;
 pub mod inspector;
 pub mod keys;
+pub mod nav;
 pub mod palette;
 pub mod project;
 pub mod properties;

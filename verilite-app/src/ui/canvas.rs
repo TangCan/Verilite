@@ -60,12 +60,22 @@ pub struct Canvas {
     node_rects: Vec<(NodeId, egui::Rect)>,
     /// 本帧按下时的屏幕位置与命中节点，留到释放帧判定点击。
     press: Option<(egui::Pos2, Option<NodeId>)>,
+    /// 上一帧画布占用的屏幕矩形（观测口径）：无头测试靠它把缩放锚点落在内容上。
+    area: Option<egui::Rect>,
     /// 拖拽途中暂存的节点位置，松手那帧才一次性写回内核。
     pending_moves: HashMap<NodeId, [f32; 2]>,
     /// 波形聚焦：上一帧被点中的连线驱动端所属 net（FR-GUI-11「选中连线后聚焦」）。
     focus: Option<SignalId>,
     /// 本帧画出的连线取值片：`(net, 屏幕矩形)`，既是回显的观测口径，也是点击命中的靶子。
     echo_rects: Vec<(SignalId, egui::Rect)>,
+    /// 工程代际：换工程时递增，与 `graph` 一起组成视口存储键（§14.1 C-11 / §15 D-13）。
+    /// 根图 id 恒为 0，只用图 id 做键会让新工程读回上一份的缩放。
+    epoch: u64,
+    /// 本帧双击命中的 Submodule 实例所指子图，等调用方换图（FR-GUI-12）。
+    /// 与 `ui::diag` 的 pending 定位同一口径：画布收输入、app 改 `current_graph`。
+    pending_enter: Option<GraphId>,
+    /// 上一次画布按下的 `(节点, 时刻)`，双击进入的判据用它算间隔。
+    last_press: Option<(NodeId, f64)>,
 }
 
 impl Canvas {
@@ -86,15 +96,23 @@ impl Canvas {
             rendered: 0,
             node_rects: Vec::new(),
             press: None,
+            area: None,
             pending_moves: HashMap::new(),
             focus: None,
             echo_rects: Vec::new(),
+            epoch: 0,
+            pending_enter: None,
+            last_press: None,
         }
     }
 
     /// 换工程后重建：snarl 索引、视口变换与暂存位置都属于旧模型（§14.1 C-9 / C-11）。
+    /// 代际递增把 egui memory 里的旧视口键整体换掉——根图 id 在新工程里还是 0，
+    /// 不换代际就会读回上一份工程的缩放（§15 D-13）。
     pub fn reset_view(&mut self) {
+        let epoch = self.epoch + 1;
         *self = Self::new();
+        self.epoch = epoch;
     }
 
     pub fn node_count(&self) -> usize {
@@ -111,6 +129,11 @@ impl Canvas {
 
     pub fn select(&mut self, id: Option<NodeId>) {
         self.selected = id;
+    }
+
+    /// 双击进入子图的意图（FR-GUI-12 / §7.7）：取走即清，换图由调用方做。
+    pub fn take_enter(&mut self) -> Option<GraphId> {
+        self.pending_enter.take()
     }
 
     /// 波形面板的聚焦来源：上一帧点中的连线所属 net。
@@ -143,6 +166,11 @@ impl Canvas {
         let mut v: Vec<NodeId> = self.index.keys().copied().collect();
         v.sort_unstable();
         v
+    }
+
+    /// 上一帧画布占用的屏幕矩形；首帧之前是 `None`。
+    pub fn area(&self) -> Option<egui::Rect> {
+        self.area
     }
 
     /// 屏幕点 → 世界点（§14.1 C-4：viewer 内的 `Ui` 已是世界坐标，落点须自己换算）。
@@ -181,11 +209,18 @@ impl Canvas {
             self.pending_moves.clear();
             // 聚焦的是 net ID，换图后同一 ID 属于另一张网表，留着会把波形指到别处。
             self.focus = None;
+            // 双击进入的那一按留在 `press` 里：换图后紧跟的释放帧会拿父图的节点 ID
+            // 去选子图里的同号节点（ID 是工程级计数，跨图会撞）。
+            self.press = None;
+            // 双击的两击必须在同一张图的同一节点上：留着上一张图的按下会让跨图的两击连成进入。
+            self.last_press = None;
         }
 
         // snarl 不给节点做视口裁剪（实测 500 节点全量进入 viewer 回调），
         // §11.2 B1 只能由挂载集合自己控制。
-        let view = self.visible_world(ui.max_rect());
+        let rect = ui.max_rect();
+        self.area = Some(rect);
+        let view = self.visible_world(rect);
         let mounted = match editor.project().graphs.get(&graph) {
             Some(g) => self.mount_set(g, view),
             None => HashSet::new(),
@@ -209,8 +244,9 @@ impl Canvas {
         };
         // snarl 的 auto-fit 变换与节点矩形存在 egui memory 里，键就是这个 id。多张图
         // 共用一个 id 会让切过去的图拿到上一张的视图状态：实测不再 auto-fit（变换恒
-        // 1.0）、节点标题一个字都不画。每张图一份 id，顺带把各自的视口隔开。
-        let area = format!("verilite-canvas-{graph}");
+        // 1.0）、节点标题一个字都不画。每张图一份 id，顺带把各自的视口隔开；再叠上
+        // 工程代际，换工程后旧键整段失效（§15 D-13）。
+        let area = format!("verilite-canvas-{}-{}", self.epoch, graph);
         self.snarl.show(&mut viewer, &self.style, &area, ui);
         self.rendered = viewer.rendered;
         self.node_rects = std::mem::take(&mut viewer.node_rects);
@@ -221,7 +257,7 @@ impl Canvas {
 
         let dropped_from_palette = self.accept_palette_drop(ui, editor, graph);
         if !dropped_from_palette {
-            self.detect_click_selection(ui);
+            self.detect_click_selection(ui, editor.project(), graph);
         }
         // 拖拽判定必须在回写前读：松手帧的 `any_released()` 为真，`any_down()` 已为假。
         let dragging = ui.input(|i| i.pointer.any_down());
@@ -359,24 +395,40 @@ impl Canvas {
     /// 手动命中测试选中节点：注册 widget 会挡住 snarl 的引脚交互（§14.1 C-7）。
     /// egui 在释放帧就清空了 `press_origin`，故按下位置须自己跨帧记。
     /// 位移超过 4px 视作拖拽而非点击；落在空白处取消选中。
-    fn detect_click_selection(&mut self, ui: &mut Ui) {
+    /// 同一节点上的第二击（egui 的 `click_count == 2`）若是 Submodule 实例，转成换图意图。
+    fn detect_click_selection(&mut self, ui: &mut Ui, project: &Project, graph: GraphId) {
         // 只认落在画布内的按下：属性面板等其它面板里的点击不得取消画布选中。
         let canvas_rect = ui.max_rect();
-        let (pressed, released, pos) = ui.ctx().input(|i| {
+        let (pressed, released, pos, now) = ui.ctx().input(|i| {
             (
                 i.pointer.button_pressed(egui::PointerButton::Primary),
                 i.pointer.button_released(egui::PointerButton::Primary),
                 i.pointer.interact_pos(),
+                i.time,
             )
         });
         let Some(pos) = pos else { return };
         let scale = self.scale();
         if pressed {
-            self.press = if canvas_rect.contains(pos) {
-                Some((pos, self.hit_test_node(self.world_at(pos))))
-            } else {
-                None
+            if !canvas_rect.contains(pos) {
+                self.press = None;
+                self.last_press = None;
+                return;
+            }
+            let hit = self.hit_test_node(self.world_at(pos));
+            self.press = Some((pos, hit));
+            // 进入判据放在按下帧而非释放帧：双击的计数是按下时递增的，
+            // 等释放就要把「第二击后拖出节点」也算成进入。
+            // 不用 egui 的 `button_double_clicked`：它按屏幕位移累计点击数，不认命中的是不是
+            // 同一个节点，而「双击进入」判的是实例节点本身（FR-GUI-12）。
+            let doubled = match (hit, self.last_press) {
+                (Some(id), Some((prev, at))) => id == prev && now - at < DOUBLE_CLICK_WINDOW,
+                _ => false,
             };
+            self.last_press = hit.map(|id| (id, now));
+            if doubled {
+                self.pending_enter = submodule_child(project, graph, hit);
+            }
             return;
         }
         if released {
@@ -596,6 +648,21 @@ impl Default for Canvas {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// 双击进入的判据窗口（秒）：两次按在同一节点上、间隔小于它才算进入。
+/// egui 0.36 没把这个时长按钮开放成可配项，故画布自带一个常量；
+/// 无头测试按 `verilite_app::ui::canvas::DOUBLE_CLICK_WINDOW` 引用同一个数造帧。
+pub const DOUBLE_CLICK_WINDOW: f64 = 0.3;
+
+/// 双击进入的目标：命中的节点是指向现存子图的 Submodule 实例才给换图意图。
+/// 子图不在 `project.graphs` 里时不给：那条链只能由「删除仍被引用计数拦住」的
+/// core 判定产生，真出现时宁可什么都不做，也不把画布切到空图上。
+fn submodule_child(project: &Project, graph: GraphId, node: Option<NodeId>) -> Option<GraphId> {
+    let NodeKind::Submodule(r) = &project.graphs.get(&graph)?.nodes.get(&node?)?.kind else {
+        return None;
+    };
+    project.graphs.contains_key(&r.graph).then_some(r.graph)
 }
 
 /// 节点的裁剪锚点：世界坐标原点。外扩一屏的余量远大于单节点尺寸，不必算包围盒。

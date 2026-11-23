@@ -12,6 +12,7 @@ use crate::ui::diag::Diag;
 use crate::ui::graphs::Graphs;
 use crate::ui::inspector::{self, Inspector};
 use crate::ui::keys;
+use crate::ui::nav::Nav;
 use crate::ui::palette;
 use crate::ui::project;
 use crate::ui::properties::Properties;
@@ -89,6 +90,8 @@ pub struct VeriliteApp {
     /// 右栏当前页签。
     pub inspector: Inspector,
     pub current_graph: GraphId,
+    /// 层次导航链（FR-GUI-12）：面包屑与双击进入共用的一份视图状态。
+    pub nav: Nav,
     started: Instant,
     first_frame_ms: Option<f32>,
     frames: FrameMeter,
@@ -112,6 +115,7 @@ impl VeriliteApp {
             paths: project::Paths::default(),
             inspector: Inspector::Properties,
             current_graph: 0,
+            nav: Nav::default(),
             started: Instant::now(),
             first_frame_ms: None,
             frames: FrameMeter::default(),
@@ -155,6 +159,10 @@ impl eframe::App for VeriliteApp {
 
         shortcuts::handle(ui.ctx(), &mut self.editor);
 
+        // 导航链每帧对齐：子图面板点图名、诊断定位、换工程都是不经面包屑的跳切（§7.7）。
+        self.nav.sync(self.current_graph);
+        let mut crumb = None;
+
         egui::Panel::top("menu").show(ui, |ui| {
             project::show(
                 ui,
@@ -168,6 +176,10 @@ impl eframe::App for VeriliteApp {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.strong("Verilite");
+                ui.separator();
+                if let Some(idx) = self.nav.bar(ui, self.editor.project()) {
+                    crumb = self.nav.back_to(idx);
+                }
                 ui.separator();
                 ui.label(format!("graph: {}", self.current_graph));
                 ui.separator();
@@ -198,6 +210,11 @@ impl eframe::App for VeriliteApp {
                 }
             });
         });
+
+        // 面包屑的返回落在画布之前：本帧就按目标图绘制，不必多等一帧。
+        if let Some(graph) = crumb {
+            self.current_graph = graph;
+        }
 
         // 第二条顶栏：菜单栏只管工程与视图，步进与读数集中在这一行（FR-GUI-09）。
         egui::Panel::top("control").show(ui, |ui| {
@@ -288,6 +305,11 @@ impl eframe::App for VeriliteApp {
                 active,
                 self.current_graph,
             );
+            // 双击进入子图：换图取在画布之后，与 `diag` 的 pending 定位同一条通道（§7.7）。
+            if let Some(child) = self.canvas.take_enter() {
+                self.nav.enter(child);
+                self.current_graph = child;
+            }
         });
 
         // 定位的选中要落在画布之后：同帧换图会把画布选中清掉（见 ui::diag 的 pending）。

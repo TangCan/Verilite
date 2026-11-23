@@ -14,6 +14,7 @@ use verilite_app::ui::diag::Diag;
 use verilite_app::ui::graphs::Graphs;
 use verilite_app::ui::inspector::{self, Inspector};
 use verilite_app::ui::keys;
+use verilite_app::ui::nav::Nav;
 use verilite_app::ui::palette;
 use verilite_app::ui::project;
 use verilite_app::ui::properties::Properties;
@@ -56,7 +57,18 @@ pub struct Gui {
     pub paths: project::Paths,
     pub sink: DiagnosticSink,
     pub graph: GraphId,
+    /// 层次导航链；与 `VeriliteApp::nav` 同构（FR-GUI-12）。
+    pub nav: Nav,
+    /// 装置自走的时钟（秒）：每帧 `Event::Time` 前进 `FRAME_DT`，见 `double_click`。
+    clock: f64,
 }
+
+/// 每帧推进的虚拟时钟步长：一帧 1/60 秒，与真实 60fps 同量级。
+/// snarl 的缩放动画按这个时间收敛，故不能给 0（动画永不走完）也不能给整秒（帧间插值失焦）。
+const FRAME_DT: f64 = 1.0 / 60.0;
+
+/// 单击之后要空推的时间：超过应用的双击窗口，装置里两次独立的 `click` 才连不成一次双击。
+const SINGLE_CLICK_GAP: f64 = verilite_app::ui::canvas::DOUBLE_CLICK_WINDOW * 1.2;
 
 impl Gui {
     pub fn new(p: Project) -> Self {
@@ -75,6 +87,8 @@ impl Gui {
             paths: project::Paths::default(),
             sink: DiagnosticSink::new(),
             graph: 0,
+            nav: Nav::default(),
+            clock: 0.0,
         }
     }
 
@@ -122,13 +136,26 @@ impl Gui {
     /// 与 `app.rs` 同构的布局：顶栏工程文件 + 控制栏 / 底栏诊断 + 波形 /
     /// 左调色板 + 子图管理 / 右检视器（属性｜激励｜已删除键页签）/ 中画布。
     pub fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
+        let t = self.clock;
+        self.clock += FRAME_DT;
+        self.frame_at(t, events)
+    }
+
+    /// 按给定帧时刻跑一帧。egui 的双击判定读 `RawInput::time`，装置不给时间戳它就恒为
+    /// 0，任意两次点击都会串成双击——故 `frame` 每步推进 `FRAME_DT`，需要落在双击窗口
+    /// 内的手势走 `double_click` 显式给时刻。
+    fn frame_at(&mut self, t: f64, events: Vec<Event>) -> egui::FullOutput {
         let input = RawInput {
             screen_rect: Some(SCREEN),
+            time: Some(t),
             events,
             ..Default::default()
         };
+        let mut crumb = None;
         let mut out = self.ctx.run_ui(input, |ui| {
             shortcuts::handle(ui.ctx(), &mut self.editor);
+            // 与 app.rs 同构：每帧先对齐导航链，再画面包屑（FR-GUI-12）。
+            self.nav.sync(self.graph);
             egui::Panel::top("menu").show(ui, |ui| {
                 project::show(
                     ui,
@@ -139,7 +166,17 @@ impl Gui {
                     &mut self.graph,
                     &mut self.sink,
                 );
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if let Some(idx) = self.nav.bar(ui, self.editor.project()) {
+                        crumb = self.nav.back_to(idx);
+                    }
+                });
             });
+            // 与 app.rs 同序：返回落在画布之前，本帧就按目标图绘制。
+            if let Some(graph) = crumb {
+                self.graph = graph;
+            }
             egui::Panel::top("control").show(ui, |ui| {
                 self.control
                     .show(ui, &mut self.editor, &mut self.sim, &mut self.sink);
@@ -213,6 +250,11 @@ impl Gui {
                 let active = self.control.active();
                 self.canvas
                     .show(ui, &mut self.editor, self.sim.as_ref(), active, graph);
+                // 与 app.rs 同序：双击进入的换图取在画布之后。
+                if let Some(child) = self.canvas.take_enter() {
+                    self.nav.enter(child);
+                    self.graph = child;
+                }
             });
             // 与 app.rs 同序：定位的选中落在画布之后，否则会被同帧换图清掉。
             if let Some((_, id)) = self.diag.take_locate() {
@@ -266,6 +308,23 @@ impl Gui {
     pub fn click(&mut self, pos: Pos2) {
         self.frame(vec![Event::PointerMoved(pos), button(pos, true, false)]);
         self.frame(vec![Event::PointerMoved(pos), button(pos, false, false)]);
+        // 两次独立单击之间要留出一个双击窗口，否则按 `ui::canvas` 的判据就是双击。
+        self.pause(SINGLE_CLICK_GAP);
+    }
+
+    /// 一次不按窗口留空的按下/释放：两帧只推进 `2 / 60` 秒，故连着两次 `quick_click`
+    /// 仍落在 `DOUBLE_CLICK_WINDOW` 之内。用来单独钉「同一节点」这一要件——
+    /// 两击都很快，但落点分属两个节点时不该被当成双击。
+    pub fn quick_click(&mut self, pos: Pos2) {
+        self.frame(vec![Event::PointerMoved(pos), button(pos, true, false)]);
+        self.frame(vec![Event::PointerMoved(pos), button(pos, false, false)]);
+    }
+
+    /// 空推 `secs` 秒：只走帧时钟，不喂事件。用于把手势之间的间隔推到某个判据窗口之外。
+    fn pause(&mut self, secs: f64) {
+        for _ in 0..(secs / FRAME_DT).ceil() as usize {
+            self.frame(vec![]);
+        }
     }
 
     /// egui-snarl 的断连手势：右键点引脚（§14.1 C-6）。
@@ -274,12 +333,40 @@ impl Gui {
         self.frame(vec![Event::PointerMoved(pos), button(pos, false, true)]);
     }
 
-    /// Ctrl+滚轮缩放：`lines` 为正放大。缩放以指针位置为锚，故先移动指针。
-    pub fn zoom(&mut self, lines: f32, steps: usize) -> egui::FullOutput {
-        for _ in 0..steps {
-            self.frame(wheel_at(SCREEN.center(), lines));
+    /// 双击：两对按下/释放，四帧的时刻间隔落在应用的双击窗口内（`ui::canvas::DOUBLE_CLICK_WINDOW`）。
+    /// 帧时钟每步 1/60 秒（`FRAME_DT`），不给时刻就凑不出窗口内的两击；手势结束后把时钟
+    /// 接到最后一击之后一步，`emath::History` 不接受时间倒退。
+    pub fn double_click(&mut self, pos: Pos2) -> egui::FullOutput {
+        let w = verilite_app::ui::canvas::DOUBLE_CLICK_WINDOW;
+        let t0 = self.clock;
+        let span = [
+            (0.0, true),
+            (w * 0.1, false),
+            (w * 0.2, true),
+            (w * 0.3, false),
+        ];
+        for (dt, pressed) in span {
+            self.frame_at(
+                t0 + dt,
+                vec![Event::PointerMoved(pos), button(pos, pressed, false)],
+            );
         }
+        self.clock = t0 + w * 0.3 + FRAME_DT;
         self.settle()
+    }
+
+    /// Ctrl+滚轮缩放：`lines` 为正放大，锚点取当前图的内容重心（`content_center`），
+    /// 这样放大过程中要看的那个节点不会被推出视口。
+    pub fn zoom(&mut self, lines: f32, steps: usize) -> egui::FullOutput {
+        self.zoom_at(content_center(self), lines, steps)
+    }
+
+    /// 以给定屏幕点为锚的 Ctrl+滚轮缩放，返回变换收敛后的那一帧。
+    pub fn zoom_at(&mut self, at: Pos2, lines: f32, steps: usize) -> egui::FullOutput {
+        for _ in 0..steps {
+            self.frame(wheel_at(at, lines));
+        }
+        self.settle_transform()
     }
 
     pub fn key(&mut self, key: Key, modifiers: Modifiers) -> egui::FullOutput {
@@ -318,6 +405,47 @@ impl Gui {
 
     pub fn codes(&self) -> Vec<verilite_core::DiagCode> {
         self.sink.iter().map(|d| d.code).collect()
+    }
+}
+
+/// 画布面板的中心（上一帧的观测值）。缩放与平移都得出画布，屏幕正中会扎进波形栏。
+pub fn canvas_center(g: &Gui) -> Pos2 {
+    g.canvas
+        .area()
+        .map(|r| r.center())
+        .unwrap_or(SCREEN.center())
+}
+
+/// 世界点 → 屏幕点。`Canvas::world_at` 是线性的，取两个屏幕点的像就能反解出缩放与平移，
+/// 装置因此不需要画布再开一个反向口子。
+pub fn screen_at(g: &Gui, world: Pos2) -> Pos2 {
+    let a = g.canvas.world_at(Pos2::ZERO);
+    let b = g.canvas.world_at(Pos2::new(1.0, 0.0));
+    let scale = 1.0 / (b.x - a.x);
+    let screen = (world - a) * scale;
+    Pos2::new(screen.x, screen.y)
+}
+
+/// 内容中心（屏幕点）：当前图各节点布局位置的重心换算到屏幕。
+/// snarl 把指针下的世界点钉住，缩放锚在内容中心才不会把节点推出视口——
+/// 画布正中不等于内容正中，差得远时放大一圈就有节点被裁掉。
+/// 内容铺得比视口还大、或首帧还没有观测值时，重心落点不在画布里（甚至在世界坐标量级），
+/// 那时退回画布中心——滚轮落在画布外 snarl 收不到。
+pub fn content_center(g: &Gui) -> Pos2 {
+    let area = g.canvas.area();
+    let positions = &g.editor.project().graphs[&g.graph].layout.positions;
+    let Some(first) = positions.values().next().copied() else {
+        return canvas_center(g);
+    };
+    let [x, y] = positions
+        .values()
+        .fold(first, |acc, p| [acc[0] + p[0], acc[1] + p[1]]);
+    let n = positions.len() as f32;
+    let at = screen_at(g, Pos2::new(x / n, y / n));
+    match area {
+        Some(r) if r.contains(at) => at,
+        Some(r) => r.center(),
+        None => SCREEN.center(),
     }
 }
 

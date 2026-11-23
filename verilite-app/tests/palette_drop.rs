@@ -233,7 +233,10 @@ fn selecting_a_node_by_clicking_its_body_opens_its_parameters() {
         .unwrap();
     g.editor.editor().move_node(0, id, [0.0, 0.0]).unwrap();
     g.settle();
-    let out = g.settle();
+    // 参数摘要只在近景画，而单节点图的 auto-fit 停在 1.105（中档）：以标题为锚放大，
+    // snarl 钉住指针下的世界点，节点不会被推出视口。
+    let title = find_text(&g.settle_transform(), "Const  c");
+    let out = g.zoom_at(title, 1.0, 3);
     // 节点体渲染参数摘要，点它即选中。
     let body = find_text(&out, "= 1'b0") + egui::vec2(4.0, 4.0);
     g.click(body);
