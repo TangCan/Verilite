@@ -242,11 +242,14 @@ impl eframe::App for VeriliteApp {
             .resizable(true)
             .default_size(210.0)
             .show(ui, |ui| {
+                // 画布在面板之后才绘制：这一帧拿到的选中是上一帧的快照，与属性面板同一条滞后通道。
+                let picked = self.canvas.selected_set();
                 self.graphs.show(
                     ui,
                     &mut self.editor,
                     &mut self.sink,
                     &mut self.current_graph,
+                    &picked,
                 );
             });
 

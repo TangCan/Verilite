@@ -201,8 +201,9 @@ impl Gui {
                 .resizable(false)
                 .default_size(210.0)
                 .show(ui, |ui| {
+                    let picked = self.canvas.selected_set();
                     self.graphs
-                        .show(ui, &mut self.editor, &mut self.sink, &mut self.graph);
+                        .show(ui, &mut self.editor, &mut self.sink, &mut self.graph, &picked);
                 });
             // 属性、激励与已删除键按页签共用一列，与 app.rs 同构。
             egui::Panel::right("inspector")
@@ -309,6 +310,35 @@ impl Gui {
         self.frame(vec![Event::PointerMoved(pos), button(pos, true, false)]);
         self.frame(vec![Event::PointerMoved(pos), button(pos, false, false)]);
         // 两次独立单击之间要留出一个双击窗口，否则按 `ui::canvas` 的判据就是双击。
+        self.pause(SINGLE_CLICK_GAP);
+    }
+
+    /// Shift+点击：用于成组选择（FR-GUI-18）。
+    pub fn shift_click(&mut self, pos: Pos2) {
+        self.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+            },
+        ]);
+        self.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+            },
+        ]);
         self.pause(SINGLE_CLICK_GAP);
     }
 

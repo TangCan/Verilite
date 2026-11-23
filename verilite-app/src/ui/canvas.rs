@@ -76,6 +76,9 @@ pub struct Canvas {
     pending_enter: Option<GraphId>,
     /// 上一次画布按下的 `(节点, 时刻)`，双击进入的判据用它算间隔。
     last_press: Option<(NodeId, f64)>,
+    /// 成组选中的节点（Shift+点击逐个加入，再点一次移出），封装子模块的入参（FR-GUI-18）。
+    /// 与 `selected` 分开存：属性面板只管单选，成组不该把用户正在编辑的属性带走。
+    group: Vec<NodeId>,
 }
 
 impl Canvas {
@@ -103,6 +106,7 @@ impl Canvas {
             epoch: 0,
             pending_enter: None,
             last_press: None,
+            group: Vec::new(),
         }
     }
 
@@ -129,6 +133,21 @@ impl Canvas {
 
     pub fn select(&mut self, id: Option<NodeId>) {
         self.selected = id;
+        self.group.clear();
+    }
+
+    /// 成组选中的节点，按点击顺序。
+    pub fn group(&self) -> &[NodeId] {
+        &self.group
+    }
+
+    /// 封装的入参（FR-GUI-18）：成组优先，没成组就是单选的那一个。
+    pub fn selected_set(&self) -> Vec<NodeId> {
+        if self.group.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            self.group.clone()
+        }
     }
 
     /// 双击进入子图的意图（FR-GUI-12 / §7.7）：取走即清，换图由调用方做。
@@ -214,6 +233,8 @@ impl Canvas {
             self.press = None;
             // 双击的两击必须在同一张图的同一节点上：留着上一张图的按下会让跨图的两击连成进入。
             self.last_press = None;
+            // 成组同理：节点 ID 跨图会撞，留着上一张图的组等于把封装目标指到别的图上。
+            self.group.clear();
         }
 
         // snarl 不给节点做视口裁剪（实测 500 节点全量进入 viewer 回调），
@@ -237,6 +258,7 @@ impl Canvas {
             sim,
             active,
             selected: self.selected,
+            group: self.group.clone(),
             lod: self.lod(),
             transform: None,
             rendered: 0,
@@ -442,9 +464,20 @@ impl Canvas {
             // 命中连线就不动节点选中；点到节点或空白则同时清掉聚焦。
             if let Some(signal) = self.hit_test_echo(pos) {
                 self.focus = Some(signal);
+            } else if ui.ctx().input(|i| i.modifiers.shift) {
+                // Shift+点击只增减成组、不动单选：封装的节点组是逐个点出来的（FR-GUI-18）。
+                self.focus = None;
+                if let Some(id) = node {
+                    if let Some(at) = self.group.iter().position(|x| *x == id) {
+                        self.group.remove(at);
+                    } else {
+                        self.group.push(id);
+                    }
+                }
             } else {
                 self.focus = None;
                 self.selected = node;
+                self.group.clear();
             }
         }
     }
@@ -470,7 +503,11 @@ impl Canvas {
         let mut keep: HashSet<NodeId> = g
             .nodes
             .keys()
-            .filter(|id| view.contains(anchor(g, **id)) || self.selected == Some(**id))
+            .filter(|id| {
+                view.contains(anchor(g, **id))
+                    || self.selected == Some(**id)
+                    || self.group.contains(id)
+            })
             .copied()
             .collect();
         if keep.is_empty() {
@@ -489,6 +526,8 @@ impl Canvas {
         let Some(g) = project.graphs.get(&graph) else {
             return;
         };
+        // 删掉节点后组里会留下野 ID：封装的入参必须只含这张图上真实存在的节点。
+        self.group.retain(|id| g.nodes.contains_key(id));
 
         let live: Vec<NodeId> = g.nodes.keys().copied().collect();
         let stale: Vec<NodeId> = self
@@ -721,6 +760,7 @@ struct Viewer<'a> {
     sim: Option<&'a SimHandle>,
     active: &'a HashSet<InstancePath>,
     selected: Option<NodeId>,
+    group: Vec<NodeId>,
     lod: Lod,
     transform: Option<(f32, egui::Vec2)>,
     rendered: usize,
@@ -788,7 +828,7 @@ impl SnarlViewer<CanvasNode> for Viewer<'_> {
         if self.lod == Lod::Far {
             return String::new();
         }
-        let mark = if self.selected == Some(node.id) {
+        let mark = if self.selected == Some(node.id) || self.group.contains(&node.id) {
             "● "
         } else {
             ""

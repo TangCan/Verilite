@@ -1,6 +1,6 @@
 //! 图编辑 API、命令与撤销/重做（设计 §6.2.1 / §6.2.6 / §6.8 / §7.1）。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use smallvec::SmallVec;
 
@@ -67,6 +67,10 @@ pub enum Change {
     SubmoduleInstantiated {
         parent: GraphId,
         id: NodeId,
+    },
+    Encapsulated {
+        parent: GraphId,
+        child: GraphId,
     },
     StimulusSet {
         path: InstancePath,
@@ -650,6 +654,15 @@ pub enum EditCommand {
         prev_next_port: u64,
         consumed_keys: Vec<(usize, RemovedInstanceKey)>,
     },
+    Encapsulate {
+        parent: GraphId,
+        child: GraphId,
+        prev_parent: CircuitGraph,
+        next_parent: CircuitGraph,
+        next_child: CircuitGraph,
+        prev_next_graph: u64,
+        migrated: Vec<(Slot, InstancePath, InstancePath)>,
+    },
     SetStimulus {
         path: InstancePath,
         old: Option<StimulusEntry>,
@@ -795,6 +808,20 @@ impl Command for EditCommand {
                 for (_, key) in consumed_keys.iter().rev() {
                     project.stimulus.removed_instance_keys.retain(|k| k != key);
                 }
+            }
+            Self::Encapsulate {
+                parent,
+                child,
+                next_parent,
+                next_child,
+                migrated,
+                ..
+            } => {
+                project.graphs.insert(*child, next_child.clone());
+                let g = project.graphs.get_mut(parent).expect("graph exists");
+                *g = next_parent.clone();
+                project.next_graph_id = child + 1;
+                migrate(project, migrated, false);
             }
             Self::SetStimulus { path, old, new } => {
                 if let Some(old) = old {
@@ -948,6 +975,20 @@ impl Command for EditCommand {
                         .insert(*i, key.clone());
                 }
             }
+            Self::Encapsulate {
+                parent,
+                child,
+                prev_parent,
+                prev_next_graph,
+                migrated,
+                ..
+            } => {
+                project.graphs.remove(child);
+                let g = project.graphs.get_mut(parent).expect("graph exists");
+                *g = prev_parent.clone();
+                project.next_graph_id = *prev_next_graph;
+                migrate(project, migrated, true);
+            }
             Self::SetStimulus { path, old, new } => {
                 new.remove(project, path);
                 if let Some(old) = old {
@@ -998,9 +1039,271 @@ impl Command for EditCommand {
             Self::CreateSubgraph { graph, .. } | Self::DeleteSubgraph { graph, .. } => {
                 vec![EntityRef::Graph(*graph)]
             }
+            Self::Encapsulate { parent, child, .. } => {
+                vec![EntityRef::Graph(*parent), EntityRef::Graph(*child)]
+            }
             Self::SetStimulus { .. } | Self::DropRemovedKey { .. } => Vec::new(),
         }
     }
+}
+
+/// 一次封装要落进 `CommandHistory` 的全部数据：两份父图快照、新子图、新实例 id、激励键迁移表。
+///
+/// 用整图快照而不是逐条增量，是为了让 §7.1 的「严格等价」由构造保证——`undo` 就是把快照换回去。
+struct Encapsulation {
+    inst: NodeId,
+    prev_parent: CircuitGraph,
+    next_parent: CircuitGraph,
+    next_child: CircuitGraph,
+    migrated: Vec<(Slot, InstancePath, InstancePath)>,
+}
+
+/// 封装时新边界节点的落点间距：横向让开被迁入的节点，纵向按槽位铺开。
+const ENC_GAP_X: f32 = 140.0;
+const ENC_STEP_Y: f32 = 60.0;
+
+/// 一条跨界连线：`inside` 是组内那一端的 `(节点, 端口)`，`leaves` 表示信号离开组。
+struct Crossing {
+    wire: WireId,
+    inside: (NodeId, PortId),
+    leaves: bool,
+    width: u32,
+    port_kind: PortKind,
+    counterpart: String,
+    boundary: String,
+}
+
+impl Encapsulation {
+    fn build(
+        project: &Project,
+        parent: GraphId,
+        picked: &[NodeId],
+        child: GraphId,
+        name: &str,
+    ) -> Self {
+        let g = &project.graphs[&parent];
+        let set: HashSet<NodeId> = picked.iter().copied().collect();
+        let prev_parent = g.clone();
+        let mut sub = CircuitGraph::new(child, name);
+        for id in picked {
+            let n = &g.nodes[id];
+            sub.nodes.insert(*id, n.clone());
+            for pid in &n.ports {
+                if let Some(p) = g.ports.get(pid) {
+                    sub.ports.insert(*pid, p.clone());
+                }
+            }
+            if let Some(pos) = g.layout.positions.get(id) {
+                sub.layout.positions.insert(*id, *pos);
+            }
+            if g.layout.collapsed.contains(id) {
+                sub.layout.collapsed.insert(*id);
+            }
+        }
+
+        let mut crossings: Vec<Crossing> = Vec::new();
+        let mut moved_wires: Vec<WireId> = Vec::new();
+        for (wid, w) in sorted_wires(g, |_| true) {
+            let fin = set.contains(&w.from.0);
+            let tin = set.contains(&w.to.0);
+            if fin && tin {
+                sub.wires.insert(wid, w.clone());
+                moved_wires.push(wid);
+            } else if fin != tin {
+                let (inside, leaves) = if fin { (w.from, true) } else { (w.to, false) };
+                let outside = if leaves { w.to.0 } else { w.from.0 };
+                crossings.push(Crossing {
+                    wire: wid,
+                    inside,
+                    leaves,
+                    width: w.width,
+                    port_kind: g.ports[&inside.1].kind,
+                    counterpart: g.nodes[&outside].name.clone(),
+                    boundary: String::new(),
+                });
+            }
+        }
+        bump_ids(&mut sub);
+
+        let (min_x, min_y, max_x, max_y) = extent(g, picked);
+        let mut taken: HashSet<String> = sub.nodes.values().map(|n| n.name.clone()).collect();
+        for (slot, c) in crossings.iter_mut().enumerate() {
+            let kind = if c.leaves {
+                NodeKind::Output
+            } else {
+                NodeKind::Input
+            };
+            let params = PrimitiveParams::Boundary {
+                port_kind: c.port_kind,
+            };
+            let bid = sub.next_node_id;
+            // 只改默认位宽，名字 / 方向 / 槽位顺序一律以 §6.2.1 的形状表为准。
+            let mut specs = port_specs(&HashMap::new(), kind, &params);
+            specs[0].width = c.width;
+            let ports = make_ports(specs, bid, sub.next_port_id);
+            let bp = ports[0].0;
+            sub.next_node_id += 1;
+            sub.next_port_id += 1;
+            c.boundary = unique_name(&mut taken, &c.counterpart);
+            insert_node(
+                &mut sub,
+                bid,
+                &Node {
+                    kind,
+                    name: c.boundary.clone(),
+                    ports: SmallVec::from_vec(vec![bp]),
+                    params,
+                },
+                &ports,
+            );
+            let inner = if c.leaves {
+                Wire {
+                    from: c.inside,
+                    to: (bid, bp),
+                    width: c.width,
+                }
+            } else {
+                Wire {
+                    from: (bid, bp),
+                    to: c.inside,
+                    width: c.width,
+                }
+            };
+            sub.wires.insert(sub.next_wire_id, inner);
+            sub.next_wire_id += 1;
+            let x = if c.leaves {
+                max_x + ENC_GAP_X
+            } else {
+                min_x - ENC_GAP_X
+            };
+            sub.layout
+                .positions
+                .insert(bid, [x, min_y + slot as f32 * ENC_STEP_Y]);
+        }
+
+        let mut next_parent = prev_parent.clone();
+        for wid in &moved_wires {
+            next_parent.wires.remove(wid);
+        }
+        for id in picked {
+            let ports: Vec<PortId> = next_parent.nodes[id].ports.iter().copied().collect();
+            next_parent.nodes.remove(id);
+            for pid in ports {
+                next_parent.ports.remove(&pid);
+            }
+            next_parent.layout.positions.remove(id);
+            next_parent.layout.collapsed.remove(id);
+        }
+
+        let specs = {
+            let mut graphs = HashMap::new();
+            graphs.insert(child, sub.clone());
+            port_specs(
+                &graphs,
+                NodeKind::Submodule(crate::graph::SubmoduleRef { graph: child }),
+                &PrimitiveParams::None,
+            )
+        };
+        let inst = next_parent.next_node_id;
+        let ports = make_ports(specs, inst, next_parent.next_port_id);
+        let by_name: HashMap<String, PortId> = ports
+            .iter()
+            .map(|(pid, p)| (p.name.clone(), *pid))
+            .collect();
+        for c in &crossings {
+            let ip = by_name[&c.boundary];
+            let w = next_parent.wires.get_mut(&c.wire).expect("wire exists");
+            if c.leaves {
+                w.from = (inst, ip);
+            } else {
+                w.to = (inst, ip);
+            }
+        }
+        next_parent.next_node_id = inst + 1;
+        next_parent.next_port_id = ports.last().map_or(prev_parent.next_port_id, |(p, _)| p + 1);
+        insert_node(
+            &mut next_parent,
+            inst,
+            &Node {
+                kind: NodeKind::Submodule(crate::graph::SubmoduleRef { graph: child }),
+                name: name.into(),
+                ports: ports.iter().map(|(pid, _)| *pid).collect(),
+                params: PrimitiveParams::None,
+            },
+            &ports,
+        );
+        next_parent
+            .layout
+            .positions
+            .insert(inst, [(min_x + max_x) / 2.0, (min_y + max_y) / 2.0]);
+
+        let mut migrated: Vec<(Slot, InstancePath, InstancePath)> = Vec::new();
+        for (slot, key) in stimulus_keys(project) {
+            for id in picked {
+                for p in instance_paths(project, parent, &g.nodes[id].name) {
+                    if has_prefix(&key, &p) {
+                        let mut to = key.clone();
+                        to.0.insert(p.0.len() - 1, name.to_owned());
+                        migrated.push((slot, key.clone(), to));
+                    }
+                }
+            }
+        }
+        migrated.sort_by_key(|a| (a.0, a.1.to_string()));
+
+        Self {
+            inst,
+            prev_parent,
+            next_parent,
+            next_child: sub,
+            migrated,
+        }
+    }
+}
+
+/// 图上现有的最大 id 抬到计数器之上，新建实体才不会撞上进来的节点。
+fn bump_ids(g: &mut CircuitGraph) {
+    if let Some(m) = g.nodes.keys().max() {
+        g.next_node_id = g.next_node_id.max(m + 1);
+    }
+    if let Some(m) = g.ports.keys().max() {
+        g.next_port_id = g.next_port_id.max(m + 1);
+    }
+    if let Some(m) = g.wires.keys().max() {
+        g.next_wire_id = g.next_wire_id.max(m + 1);
+    }
+    g.rebuild_name_index();
+}
+
+/// 被选中那组节点在布局上的外接矩形；没有布局数据时退化成原点。
+fn extent(g: &CircuitGraph, picked: &[NodeId]) -> (f32, f32, f32, f32) {
+    let pos: Vec<[f32; 2]> = picked
+        .iter()
+        .filter_map(|id| g.layout.positions.get(id).copied())
+        .collect();
+    if pos.is_empty() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    let at = |col: usize, max: bool| {
+        let (init, fold): (f32, fn(f32, f32) -> f32) = if max {
+            (f32::NEG_INFINITY, f32::max)
+        } else {
+            (f32::INFINITY, f32::min)
+        };
+        pos.iter().fold(init, |acc, p| fold(acc, p[col]))
+    };
+    (at(0, false), at(1, false), at(0, true), at(1, true))
+}
+
+/// 基名撞车时加 `_2`、`_3`……直到在本图内唯一（同图重名会撞 §7.6 的 duplicate node name）。
+fn unique_name(taken: &mut HashSet<String>, base: &str) -> String {
+    let mut cand = base.to_owned();
+    let mut n = 2;
+    while !taken.insert(cand.clone()) {
+        cand = format!("{base}_{n}");
+        n += 1;
+    }
+    cand
 }
 
 pub struct GraphEditor<'a> {
@@ -1404,6 +1707,77 @@ impl<'a> GraphEditor<'a> {
         };
         self.commit(cmd, Change::SubmoduleInstantiated { parent, id })?;
         Ok(id)
+    }
+
+    /// FR-GUI-18「封装子模块」：把 `ids` 那组节点切到新子图，父图原地留一个 `Submodule` 实例。
+    ///
+    /// 跨界连线的归属：连线**留在父图且 `WireId` 不变**，组内那一端改接新实例的对应端口，
+    /// 腾出的位置由新建的边界 `Input` / `Output` 节点接管，并在子图内补一条连线。
+    /// 完全落在组内的连线随节点迁入子图，`WireId` 同样不变。口径见 §6.2.1。
+    pub fn encapsulate(
+        &mut self,
+        parent: GraphId,
+        ids: &[NodeId],
+        name: &str,
+    ) -> Result<(GraphId, NodeId), EditError> {
+        let mut picked: Vec<NodeId> = ids.to_vec();
+        picked.sort_unstable();
+        picked.dedup();
+        if picked.is_empty() {
+            return Err(self.reject(Diagnostic::error(
+                DiagCode::ParamInvalid,
+                "encapsulation needs at least one node",
+            )));
+        }
+        let (missing, movable) = {
+            let g = self
+                .project
+                .graphs
+                .get(&parent)
+                .ok_or(EditError::UnknownGraph(parent))?;
+            (
+                picked.iter().copied().find(|id| !g.nodes.contains_key(id)),
+                picked.iter().find_map(|id| {
+                    let n = g.nodes.get(id)?;
+                    matches!(
+                        n.kind,
+                        NodeKind::Input
+                            | NodeKind::Output
+                            | NodeKind::Clock
+                            | NodeKind::Reset
+                            | NodeKind::Enable
+                    )
+                    .then(|| n.name.clone())
+                }),
+            )
+        };
+        if let Some(id) = missing {
+            return Err(EditError::UnknownNode(id));
+        }
+        if let Some(node) = movable {
+            return Err(self.reject(Diagnostic::error(
+                DiagCode::ParamInvalid,
+                format!("boundary and root-source node `{node}` cannot be encapsulated"),
+            )));
+        }
+
+        let child = self.project.next_graph_id;
+        let plan = Encapsulation::build(self.project, parent, &picked, child, name);
+        if let Some(d) = migration_conflict(self.project, &plan.migrated) {
+            return Err(self.reject(d));
+        }
+        let inst = plan.inst;
+        let cmd = EditCommand::Encapsulate {
+            parent,
+            child,
+            prev_parent: plan.prev_parent,
+            next_parent: plan.next_parent,
+            next_child: plan.next_child,
+            prev_next_graph: child,
+            migrated: plan.migrated,
+        };
+        self.commit(cmd, Change::Encapsulated { parent, child })?;
+        Ok((child, inst))
     }
 
     pub fn set_clock(&mut self, path: InstancePath, s: ClockStimulus) -> Result<(), EditError> {
@@ -2422,5 +2796,283 @@ mod tests {
         assert_eq!(p.graphs[&0].nodes.len(), 120);
         assert_eq!(r, 120);
         let _ = original;
+    }
+
+    /// root：`Input a → And g → Not n → Output z`；封装 `{g, n}` 时 `g → n` 落在组内，另两根跨界。
+    fn chain(e: &mut GraphEditor<'_>) -> [NodeId; 4] {
+        let a = e
+            .add_node(0, NodeKind::Input, "a", boundary(PortKind::Data))
+            .unwrap();
+        let g = e
+            .add_node(0, NodeKind::And, "g", PrimitiveParams::None)
+            .unwrap();
+        let n = e
+            .add_node(0, NodeKind::Not, "n", PrimitiveParams::None)
+            .unwrap();
+        let z = e
+            .add_node(0, NodeKind::Output, "z", boundary(PortKind::Data))
+            .unwrap();
+        let ends = {
+            let gr = &e.project.graphs[&0];
+            [
+                (a, gr.nodes[&a].ports[0], g, gr.nodes[&g].ports[0]),
+                (g, gr.nodes[&g].ports[2], n, gr.nodes[&n].ports[0]),
+                (n, gr.nodes[&n].ports[1], z, gr.nodes[&z].ports[0]),
+            ]
+        };
+        for (fid, fp, tid, tp) in ends {
+            e.connect(0, (fid, fp), (tid, tp)).unwrap();
+        }
+        [a, g, n, z]
+    }
+
+    fn sorted_ids<T: Ord + Copy, C: IntoIterator<Item = T>>(v: C) -> Vec<T> {
+        let mut out: Vec<T> = v.into_iter().collect();
+        out.sort_unstable();
+        out
+    }
+
+    fn names(g: &CircuitGraph) -> Vec<String> {
+        let mut v: Vec<String> = g.nodes.values().map(|n| n.name.clone()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn encapsulate_moves_the_group_and_keeps_crossing_wires_in_the_parent() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let [_, g, n, _] = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            chain(&mut e)
+        };
+        let before = sorted_ids(p.graphs[&0].wires.keys().copied());
+        let (sub, _) = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.encapsulate(0, &[g, n], "block").unwrap()
+        };
+        assert_eq!(sub, 1);
+        assert_eq!(p.next_graph_id, 2);
+        let parent = &p.graphs[&0];
+        let child = &p.graphs[&sub];
+        assert_eq!(before, vec![0, 1, 2]);
+        assert_eq!(names(parent), ["a", "block", "z"]);
+        assert_eq!(names(child), ["a", "g", "n", "z"]);
+        // 跨界的两根连线留在父图，`WireId` 不变。
+        assert_eq!(sorted_ids(parent.wires.keys().copied()), vec![0, 2]);
+        // 组内那根随节点迁入子图，`WireId` 同样不变；子图再补上跨界那两端的内部连线。
+        assert_eq!(sorted_ids(child.wires.keys().copied()), vec![1, 2, 3]);
+        assert_eq!(
+            validate::check_all(&p)
+                .iter()
+                .filter(|x| x.severity == Severity::Error)
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn boundary_ports_are_named_after_the_node_on_the_far_side() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let (sub, inst) = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let [_, g, n, _] = chain(&mut e);
+            e.encapsulate(0, &[g, n], "block").unwrap()
+        };
+        let child = &p.graphs[&sub];
+        let parent = &p.graphs[&0];
+        // 边界节点名 = 对端节点名（§6.2.5 规则三），实例端口名再由边界节点名得出。
+        let bid = child.name_index["a"];
+        let b = &child.nodes[&bid];
+        assert_eq!(b.kind, NodeKind::Input);
+        assert_eq!(b.params, boundary(PortKind::Data));
+        assert_eq!(child.ports[&b.ports[0]].direction, Direction::Out);
+        assert_eq!(child.ports[&b.ports[0]].width, 1);
+        let zod = child.name_index["z"];
+        assert_eq!(child.nodes[&zod].kind, NodeKind::Output);
+        assert_eq!(child.ports[&child.nodes[&zod].ports[0]].direction, Direction::In);
+        let ip: Vec<String> = parent.nodes[&inst]
+            .ports
+            .iter()
+            .map(|pid| parent.ports[pid].name.clone())
+            .collect();
+        assert_eq!(ip, ["a", "z"]);
+    }
+
+    #[test]
+    fn crossing_wires_now_run_to_the_instance_ports() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let (a, z, inst) = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let [a, g, n, z] = chain(&mut e);
+            let (_, inst) = e.encapsulate(0, &[g, n], "block").unwrap();
+            (a, z, inst)
+        };
+        let parent = &p.graphs[&0];
+        let w_in = &parent.wires[&0];
+        assert_eq!((w_in.from.0, w_in.to.0), (a, inst));
+        assert_eq!(parent.ports[&w_in.to.1].name, "a");
+        assert_eq!(parent.ports[&w_in.to.1].direction, Direction::In);
+        let w_out = &parent.wires[&2];
+        assert_eq!((w_out.from.0, w_out.to.0), (inst, z));
+        assert_eq!(parent.ports[&w_out.from.1].name, "z");
+        assert_eq!(parent.ports[&w_out.from.1].direction, Direction::Out);
+    }
+
+    #[test]
+    fn encapsulate_fanout_of_one_driver_gets_distinct_boundaries() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let sub = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let c = e
+                .add_node(
+                    0,
+                    NodeKind::Const,
+                    "c",
+                    PrimitiveParams::Const(LogicVec::from_slice(&[Logic4::One])),
+                )
+                .unwrap();
+            let g = e.add_node(0, NodeKind::And, "g", PrimitiveParams::None).unwrap();
+            let co = e.project.graphs[&0].nodes[&c].ports[0];
+            let ports: Vec<PortId> = e.project.graphs[&0].nodes[&g].ports[..2].to_vec();
+            for pid in ports {
+                e.connect(0, (c, co), (g, pid)).unwrap();
+            }
+            e.encapsulate(0, &[g], "block").unwrap().0
+        };
+        assert_eq!(names(&p.graphs[&sub]), ["c", "c_2", "g"]);
+        assert!(validate::check_all(&p)
+            .iter()
+            .all(|x| x.severity != Severity::Error));
+    }
+
+    #[test]
+    fn encapsulate_undoes_and_redoes_without_drift() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let (g, n) = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let [_, g, n, _] = chain(&mut e);
+            (g, n)
+        };
+        let before = p.clone();
+        {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.encapsulate(0, &[g, n], "block").unwrap();
+        }
+        let after = p.clone();
+        {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.undo().unwrap();
+        }
+        assert_eq!(p, before);
+        assert!(!p.graphs.contains_key(&1));
+        assert_eq!(p.next_graph_id, 1);
+        {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.redo().unwrap();
+        }
+        assert_eq!(p, after);
+    }
+
+    #[test]
+    fn encapsulate_refuses_boundary_and_root_source_nodes() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let a = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let [a, ..] = chain(&mut e);
+            a
+        };
+        let before = p.clone();
+        let (hist, rev) = (h.len(), r);
+        let err = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.encapsulate(0, &[a, 1], "block").unwrap_err()
+        };
+        assert!(
+            matches!(err, EditError::Diagnostic(ref dg) if dg.code == DiagCode::ParamInvalid),
+            "{err}"
+        );
+        assert_eq!(p, before);
+        assert_eq!(h.len(), hist);
+        assert_eq!(r, rev);
+        let err = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.encapsulate(0, &[], "block").unwrap_err()
+        };
+        assert!(matches!(err, EditError::Diagnostic(_)));
+        assert_eq!(p, before);
+    }
+
+    #[test]
+    fn encapsulated_boundary_keeps_the_clock_port_kind() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let sub = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let c = e
+                .add_node(0, NodeKind::Clock, "c", PrimitiveParams::None)
+                .unwrap();
+            let f = e
+                .add_node(0, NodeKind::Dff, "f", dff_params(false))
+                .unwrap();
+            let co = e.project.graphs[&0].nodes[&c].ports[0];
+            let ck = e.project.graphs[&0].nodes[&f].ports[1];
+            e.connect(0, (c, co), (f, ck)).unwrap();
+            e.encapsulate(0, &[f], "stage").unwrap().0
+        };
+        let child = &p.graphs[&sub];
+        let bid = child.name_index["c"];
+        assert_eq!(child.nodes[&bid].params, boundary(PortKind::Clock));
+        let b = &child.ports[&child.nodes[&bid].ports[0]];
+        assert_eq!((b.direction, b.kind), (Direction::Out, PortKind::Clock));
+        assert!(validate::check_all(&p)
+            .iter()
+            .all(|x| x.severity != Severity::Error));
+    }
+
+    #[test]
+    fn encapsulate_moves_stimulus_keys_under_the_new_instance() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let u0 = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let leaf = e.create_subgraph("leaf").unwrap();
+            e.add_node(leaf, NodeKind::Input, "a", boundary(PortKind::Data))
+                .unwrap();
+            let u0 = e.instantiate_submodule(0, leaf, "u0").unwrap();
+            e.set_input(
+                InstancePath(vec!["u0".to_owned(), "a".to_owned()]),
+                LogicVec::from_slice(&[Logic4::One]),
+            )
+            .unwrap();
+            u0
+        };
+        assert_eq!(
+            p.stimulus.inputs.keys().collect::<Vec<_>>(),
+            vec![&InstancePath(vec!["u0".to_owned(), "a".to_owned()])]
+        );
+        {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.encapsulate(0, &[u0], "block").unwrap();
+        }
+        assert_eq!(
+            p.stimulus.inputs.keys().collect::<Vec<_>>(),
+            vec![&InstancePath(vec![
+                "block".to_owned(),
+                "u0".to_owned(),
+                "a".to_owned()
+            ])]
+        );
+        let after = p.clone();
+        {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.undo().unwrap();
+        }
+        assert_eq!(
+            p.stimulus.inputs.keys().collect::<Vec<_>>(),
+            vec![&InstancePath(vec!["u0".to_owned(), "a".to_owned()])]
+        );
+        {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            e.redo().unwrap();
+        }
+        assert_eq!(p, after);
     }
 }

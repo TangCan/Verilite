@@ -1,16 +1,16 @@
 //! 子图管理面板（FR-GUI-20 / FR-GUI-23，设计 §7.7 / §7.8）。
 //!
-//! 列出全部图（含 root）与各自的引用计数，提供新建 / 打开 / 实例化 / 删除四个入口。
+//! 列出全部图（含 root）与各自的引用计数，提供新建 / 打开 / 实例化 / 删除 / 封装五个入口。
 //! 打开走点图名切换：双击画布进入子图的层次导航是阶段 2（T2-09），阶段 0 没有它
 //! 就建完子图无处可编。
 //!
-//! 删除、新建能否落地一律由 core 判定后回传诊断（`SubgraphReferenced` /
-//! 图名重复），面板只负责入口与展示，不另立一套校验。
+//! 删除、新建、封装能否落地一律由 core 判定后回传诊断（`SubgraphReferenced` /
+//! 图名重复 / 边界端口冲突），面板只负责入口与展示，不另立一套校验。
 
 use std::collections::HashSet;
 
 use egui::Ui;
-use verilite_core::{GraphId, NodeKind, Project};
+use verilite_core::{GraphId, NodeId, NodeKind, Project};
 
 use crate::bridge::EditorHandle;
 use crate::diag::DiagnosticSink;
@@ -72,12 +72,24 @@ impl Graphs {
         }
     }
 
+    /// 草稿非空就用草稿，空着回落 `fresh_graph_name`：新建与封装共用同一条命名口径，
+    /// 免得两条路径各自生成一套互不相干的名字。
+    fn graph_name(&self, project: &Project) -> String {
+        let typed = self.new_name.trim().to_owned();
+        if typed.is_empty() {
+            fresh_graph_name(project)
+        } else {
+            typed
+        }
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
         editor: &mut EditorHandle,
         sink: &mut DiagnosticSink,
         current: &mut GraphId,
+        picked: &[NodeId],
     ) {
         ui.heading("子图");
         ui.separator();
@@ -88,16 +100,26 @@ impl Graphs {
                     .hint_text("新图名"),
             );
             if ui.button("新建").clicked() {
-                let typed = self.new_name.trim().to_owned();
-                let name = if typed.is_empty() {
-                    fresh_graph_name(editor.project())
-                } else {
-                    typed
-                };
+                let name = self.graph_name(editor.project());
                 // 被拒时保留草稿：名字撞车正是要用户改这一个字段。
                 if editor.editor().create_subgraph(&name).is_ok() {
                     self.new_name.clear();
                 }
+            }
+        });
+        // 封装与新建共用一份草稿：两者空名都回落到 `fresh_graph_name`，不该各起一套命名。
+        ui.horizontal(|ui| {
+            let n = picked.len();
+            ui.add_enabled_ui(n > 0, |ui| {
+                if ui.button(format!("封装 {n} 个")).clicked() {
+                    let name = self.graph_name(editor.project());
+                    if editor.editor().encapsulate(*current, picked, &name).is_ok() {
+                        self.new_name.clear();
+                    }
+                }
+            });
+            if n == 0 {
+                ui.weak("Shift+点击画布可多选");
             }
         });
         ui.separator();

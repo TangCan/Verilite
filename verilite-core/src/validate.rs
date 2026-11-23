@@ -98,6 +98,11 @@ fn incremental_scope(project: &Project, change: &Change) -> (Vec<GraphId>, bool)
             graphs.push(*parent);
             false
         }
+        Change::Encapsulated { parent, child } => {
+            graphs.push(*parent);
+            graphs.push(*child);
+            true
+        }
         Change::SubgraphDeleted { .. } | Change::StimulusSet { .. } => true,
     };
     graphs.sort_unstable();
