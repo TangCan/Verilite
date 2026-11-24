@@ -274,6 +274,7 @@ impl<'a> Emitter<'a> {
             | NodeKind::Enable => return Ok(()),
             NodeKind::Bram | NodeKind::Dsp => return self.map_stub(id),
             NodeKind::Dff => return self.map_dff(id),
+            NodeKind::Lut => return self.map_lut(id),
             NodeKind::Const => {
                 let PrimitiveParams::Const(value) = &node.params else {
                     return Err(invalid(id, "Const params must contain a LogicVec"));
@@ -353,6 +354,75 @@ impl<'a> Emitter<'a> {
             "assign {target} [{}:0] = {expression};",
             width_minus_one(out.width)
         ));
+        Ok(())
+    }
+
+    fn map_lut(&mut self, id: NodeId) -> Result<(), EmitError> {
+        let node = &self.graph.nodes[&id];
+        let PrimitiveParams::Lut { n_inputs, table } = &node.params else {
+            return Err(invalid(id, "Lut params must contain n_inputs/table"));
+        };
+        if table.contains(&Logic4::X) {
+            return Err(EmitError::LutXTableUnsupported { node: id });
+        }
+        let n = *n_inputs as usize;
+        if n == 0 || n > 8 {
+            return Err(invalid(id, "Lut n_inputs must be in 1..=8"));
+        }
+        if table.len() != 1usize << n {
+            return Err(invalid(
+                id,
+                &format!("Lut table has {} entries, expected {}", table.len(), 1 << n),
+            ));
+        }
+        let inputs: Vec<_> = node
+            .ports
+            .iter()
+            .copied()
+            .filter_map(|port| self.graph.ports.get(&port).map(|p| (port, p)))
+            .filter(|(_, p)| p.direction == Direction::In)
+            .collect();
+        let (out_port, out) = self
+            .node_port(id, Direction::Out)
+            .ok_or_else(|| invalid(id, "missing Lut output"))?;
+        if inputs.len() != n
+            || node.ports.len() != n + 1
+            || out.width != 1
+            || out.kind != PortKind::Data
+            || inputs
+                .iter()
+                .any(|(_, p)| p.width != 1 || p.kind != PortKind::Data)
+        {
+            return Err(invalid(
+                id,
+                "Lut ports must be n one-bit Data inputs and one output",
+            ));
+        }
+
+        let mut minterms = Vec::new();
+        for (row, bit) in table.iter().enumerate() {
+            if *bit == Logic4::Zero {
+                continue;
+            }
+            let mut literals = Vec::with_capacity(n);
+            for input in 0..n {
+                let signal = self.input(id, input as u8)?;
+                literals.push(if row & (1usize << (n - 1 - input)) == 0 {
+                    format!("~{signal}")
+                } else {
+                    signal
+                });
+            }
+            minterms.push(format!("({})", literals.join(" & ")));
+        }
+        let expression = if minterms.is_empty() {
+            "1'b0".into()
+        } else {
+            minterms.join(" | ")
+        };
+        let target = self.signal(id, out_port)?;
+        self.body
+            .push(format!("assign {target} [0:0] = {expression};"));
         Ok(())
     }
 
@@ -880,12 +950,138 @@ mod tests {
         2 + usize::from(reset != ResetKind::None) + usize::from(enable) - 1
     }
 
+    fn lut_project(n_inputs: u8, table: Vec<Logic4>) -> Builder {
+        let mut b = Builder::new();
+        let inputs: Vec<_> = (0..n_inputs)
+            .map(|index| b.boundary(NodeKind::Input, &format!("in{index}"), 1))
+            .collect();
+        let lut = b.shaped_node(
+            NodeKind::Lut,
+            "lookup",
+            PrimitiveParams::Lut { n_inputs, table },
+        );
+        let output = b.boundary(NodeKind::Output, "result", 1);
+        for (index, input) in inputs.into_iter().enumerate() {
+            b.connect_input(input, lut, index);
+        }
+        b.connect(lut, output);
+        b
+    }
+
     fn zero4() -> LogicVec {
         LogicVec::from_slice(&[Logic4::Zero; 4])
     }
 
     fn ones4() -> LogicVec {
         LogicVec::from_slice(&[Logic4::One; 4])
+    }
+
+    #[test]
+    fn lut_two_input_sop_uses_the_first_input_as_the_high_index_bit() {
+        let b = lut_project(
+            2,
+            vec![Logic4::Zero, Logic4::One, Logic4::One, Logic4::Zero],
+        );
+        let text = emit(&b.project, 0).unwrap();
+        assert!(
+            text.contains("assign verilite_n2_p2 [0:0] = (~verilite_n2_p0 & verilite_n2_p1) | (verilite_n2_p0 & ~verilite_n2_p1);"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn lut_one_and_four_input_tables_cover_zero_and_full_minterm_expansion() {
+        let zero = lut_project(1, vec![Logic4::Zero, Logic4::Zero]);
+        let text = emit(&zero.project, 0).unwrap();
+        assert!(
+            text.contains("assign verilite_n1_p1 [0:0] = 1'b0;"),
+            "{text}"
+        );
+
+        let full = lut_project(4, vec![Logic4::One; 16]);
+        let text = emit(&full.project, 0).unwrap();
+        let assignment = text
+            .lines()
+            .find(|line| line.contains("assign verilite_n4_p4 "))
+            .unwrap();
+        assert_eq!(assignment.matches('(').count(), 16, "{assignment}");
+        assert!(
+            assignment
+                .contains("(~verilite_n4_p0 & verilite_n4_p1 & verilite_n4_p2 & verilite_n4_p3)"),
+            "{text}"
+        );
+        assert!(
+            assignment
+                .contains("(verilite_n4_p0 & verilite_n4_p1 & verilite_n4_p2 & verilite_n4_p3)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn lut_six_input_table_expands_all_sixty_four_minterms() {
+        let b = lut_project(6, vec![Logic4::One; 64]);
+        let text = emit(&b.project, 0).unwrap();
+        let assignment = text
+            .lines()
+            .find(|line| line.contains("assign verilite_n6_p6 "))
+            .unwrap();
+        assert_eq!(assignment.matches('(').count(), 64, "{assignment}");
+        assert!(assignment.contains("verilite_n6_p5"), "{text}");
+    }
+
+    #[test]
+    fn lut_z_table_entry_is_emitted_as_a_readable_minterm() {
+        let b = lut_project(1, vec![Logic4::Z, Logic4::Zero]);
+        let text = emit(&b.project, 0).unwrap();
+        assert!(
+            text.contains("assign verilite_n1_p1 [0:0] = (~verilite_n1_p0);"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn lut_x_table_entry_is_rejected_with_its_node() {
+        let b = lut_project(2, vec![Logic4::One, Logic4::X, Logic4::Zero, Logic4::One]);
+        assert!(matches!(
+            emit(&b.project, 0),
+            Err(EmitError::LutXTableUnsupported { node: 2 })
+        ));
+    }
+
+    #[test]
+    fn lut_rejects_invalid_params_and_port_shapes() {
+        for b in [
+            lut_project(0, vec![]),
+            lut_project(9, vec![Logic4::Zero; 512]),
+            lut_project(2, vec![Logic4::Zero; 3]),
+        ] {
+            assert!(matches!(
+                emit(&b.project, 0),
+                Err(EmitError::ParamInvalid { .. })
+            ));
+        }
+
+        let mut b = Builder::new();
+        b.node(NodeKind::Lut, "lookup", PrimitiveParams::None, 1);
+        assert!(matches!(
+            emit(&b.project, 0),
+            Err(EmitError::ParamInvalid { .. })
+        ));
+
+        let mut b = lut_project(2, vec![Logic4::Zero; 4]);
+        let input = port(&b.project.graphs[&0], 2, Direction::In);
+        b.project
+            .graphs
+            .get_mut(&0)
+            .unwrap()
+            .ports
+            .get_mut(&input)
+            .unwrap()
+            .width = 2;
+        assert!(matches!(
+            emit(&b.project, 0),
+            Err(EmitError::ParamInvalid { .. })
+        ));
     }
 
     #[test]
