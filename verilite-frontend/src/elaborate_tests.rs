@@ -797,6 +797,26 @@ fn a_multi_driver_output_is_not_pure_passthrough() {
 }
 
 #[test]
+fn clock_and_reset_usage_reaches_boundaries_through_forward_assignment_aliases() {
+    let p = inline(
+        "module leaf(input clk, input rst, input d, output reg q);\n\
+         \x20 wire clk_i, rst_i;\n\
+         \x20 always @(posedge clk_i) if (rst_i) q <= 1'b0; else q <= d;\n\
+         \x20 assign clk_i = clk;\n\x20 assign rst_i = rst;\nendmodule\n\
+         module top(input clk, input rst, input d, output q);\n\
+         \x20 leaf u (.clk(clk), .rst(rst), .d(d), .q(q));\nendmodule\n",
+    );
+    let leaf = graph_named(&p, "leaf");
+    assert_boundary(&p, leaf, "clk", NodeKind::Input, PortKind::Clock);
+    assert_boundary(&p, leaf, "rst", NodeKind::Input, PortKind::Reset);
+    assert_boundary(&p, leaf, "d", NodeKind::Input, PortKind::Data);
+    let u = node_named(&p, p.root, "u");
+    assert_eq!(port_kind(&p, p.root, u, 0), PortKind::Clock);
+    assert_eq!(port_kind(&p, p.root, u, 1), PortKind::Reset);
+    assert_fully_sound(&p);
+}
+
+#[test]
 fn conflicting_clock_and_reset_usage_is_param_invalid() {
     let d = inline_err(
         "module leaf(input clk, input p, input d, output reg q, output reg r);\n\

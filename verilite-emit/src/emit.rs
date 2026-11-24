@@ -782,7 +782,11 @@ mod tests {
         }
 
         fn connect_input(&mut self, from: NodeId, to: NodeId, index: usize) {
-            let g = self.project.graphs.get_mut(&0).unwrap();
+            self.connect_input_in(0, from, to, index);
+        }
+
+        fn connect_input_in(&mut self, graph: GraphId, from: NodeId, to: NodeId, index: usize) {
+            let g = self.project.graphs.get_mut(&graph).unwrap();
             let fp = port(g, from, Direction::Out);
             let tp = g.nodes[&to]
                 .ports
@@ -1245,6 +1249,131 @@ mod tests {
         ));
     }
 
+    fn passthrough_child(b: &mut Builder, graph: GraphId, name: &str, width: u32) {
+        b.add_graph(graph, name);
+        let input = b.boundary_in(graph, NodeKind::Input, "a", PortKind::Data, width);
+        let output = b.boundary_in(graph, NodeKind::Output, "z", PortKind::Data, width);
+        b.connect_input_in(graph, input, output, 0);
+    }
+
+    #[test]
+    fn submodule_instance_uses_named_connections_and_preserves_mixed_widths() {
+        let mut b = Builder::new();
+        b.add_graph(1, "mixed_child");
+        let input = b.boundary_in(1, NodeKind::Input, "d_in", PortKind::Data, 8);
+        let output = b.boundary_in(1, NodeKind::Output, "d_out", PortKind::Data, 4);
+        let resize = b.node_in(
+            1,
+            NodeKind::Resize,
+            "resize",
+            PrimitiveParams::Resize {
+                target_width: 4,
+                mode: ResizeMode::ZeroExtend,
+            },
+            |specs| specs[0].width = 8,
+        );
+        b.connect_input_in(1, input, resize, 0);
+        b.connect_input_in(1, resize, output, 0);
+
+        let source = b.boundary(NodeKind::Input, "source", 8);
+        let child = b.shaped_node(
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+            "u_child",
+            PrimitiveParams::None,
+        );
+        let result = b.boundary(NodeKind::Output, "result", 4);
+        b.connect(source, child);
+        b.connect(child, result);
+
+        let text = emit(&b.project, 0).unwrap();
+        assert!(text.contains("input [7:0] d_in"), "{text}");
+        assert!(text.contains("output [3:0] d_out"), "{text}");
+        assert!(
+            text.contains("mixed_child u_child (.d_in(verilite_n1_p0), .d_out(verilite_n1_p1));"),
+            "{text}"
+        );
+        assert!(text.find("module mixed_child(") < text.find("module pass_through("));
+    }
+
+    #[test]
+    fn recursive_submodules_emit_each_graph_once_in_postorder() {
+        let mut b = Builder::new();
+        passthrough_child(&mut b, 2, "inner_child", 8);
+        b.add_graph(1, "outer_child");
+        let outer_input = b.boundary_in(1, NodeKind::Input, "a", PortKind::Data, 8);
+        let inner = b.node_in(
+            1,
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 2 }),
+            "u_inner",
+            PrimitiveParams::None,
+            |_| {},
+        );
+        let outer_output = b.boundary_in(1, NodeKind::Output, "z", PortKind::Data, 8);
+        b.connect_input_in(1, outer_input, inner, 0);
+        b.connect_input_in(1, inner, outer_output, 0);
+
+        let source = b.boundary(NodeKind::Input, "source", 8);
+        let outer = b.shaped_node(
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+            "u_outer",
+            PrimitiveParams::None,
+        );
+        let result = b.boundary(NodeKind::Output, "result", 8);
+        b.connect(source, outer);
+        b.connect(outer, result);
+
+        let text = emit(&b.project, 0).unwrap();
+        let inner_at = text.find("module inner_child(").unwrap();
+        let outer_at = text.find("module outer_child(").unwrap();
+        let root_at = text.find("module pass_through(").unwrap();
+        assert!(inner_at < outer_at && outer_at < root_at, "{text}");
+        assert_eq!(text.matches("module inner_child(").count(), 1);
+        assert_eq!(text.matches("module outer_child(").count(), 1);
+        assert!(
+            text.contains("inner_child u_inner (.a(verilite_n1_p0), .z(verilite_n1_p1));"),
+            "{text}"
+        );
+        assert!(
+            text.contains("outer_child u_outer (.a(verilite_n1_p0), .z(verilite_n1_p1));"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn shared_child_graph_is_emitted_once_for_multiple_instances() {
+        let mut b = Builder::new();
+        passthrough_child(&mut b, 1, "shared_child", 8);
+        let a = b.boundary(NodeKind::Input, "a", 8);
+        let bb = b.boundary(NodeKind::Input, "b", 8);
+        let u0 = b.shaped_node(
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+            "u0",
+            PrimitiveParams::None,
+        );
+        let u1 = b.shaped_node(
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+            "u1",
+            PrimitiveParams::None,
+        );
+        let y0 = b.boundary(NodeKind::Output, "y0", 8);
+        let y1 = b.boundary(NodeKind::Output, "y1", 8);
+        b.connect(a, u0);
+        b.connect(u0, y0);
+        b.connect(bb, u1);
+        b.connect(u1, y1);
+
+        let text = emit(&b.project, 0).unwrap();
+        assert_eq!(text.matches("module shared_child(").count(), 1, "{text}");
+        assert!(
+            text.contains("shared_child u0 (.a(verilite_n2_p0), .z(verilite_n2_p1));"),
+            "{text}"
+        );
+        assert!(
+            text.contains("shared_child u1 (.a(verilite_n3_p0), .z(verilite_n3_p1));"),
+            "{text}"
+        );
+    }
+
     fn child_enable_project() -> Builder {
         let mut b = Builder::new();
         b.add_graph(1, "enabled_child");
@@ -1366,7 +1495,10 @@ mod tests {
         let mut b = Builder::new();
         let c0 = b.node(NodeKind::Clock, "c0", PrimitiveParams::None, 1);
         let c1 = b.node(NodeKind::Clock, "c1", PrimitiveParams::None, 1);
-        let r = b.node(NodeKind::Reset, "r", PrimitiveParams::None, 1);
+        let r0 = b.node(NodeKind::Reset, "r0", PrimitiveParams::None, 1);
+        let r1 = b.node(NodeKind::Reset, "r1", PrimitiveParams::None, 1);
+        let e0 = b.node(NodeKind::Enable, "e0", PrimitiveParams::None, 1);
+        let e1 = b.node(NodeKind::Enable, "e1", PrimitiveParams::None, 1);
         let a = b.boundary(NodeKind::Input, "a", 1);
         b.project.stimulus.clock.insert(
             InstancePath::root("c1"),
@@ -1389,9 +1521,11 @@ mod tests {
                     .unwrap()
             })
             .collect();
-        assert_eq!(names, ["clk", "clk_1", "rst", "a"]);
+        assert_eq!(names, ["clk", "clk_1", "rst", "rst_1", "en", "en_1", "a"]);
         assert_ne!(c0, c1);
-        assert_ne!(a, r);
+        assert_ne!(r0, r1);
+        assert_ne!(e0, e1);
+        assert_ne!(a, r0);
     }
 
     #[test]

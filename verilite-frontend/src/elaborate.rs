@@ -185,6 +185,7 @@ struct PortInfo {
 }
 
 /// 边界 PortKind 推断的一条用法证据。`why` 是识别提示，拒收时逐条回显给使用者。
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct KindUse {
     kind: PortKind,
     why: &'static str,
@@ -728,7 +729,8 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
         }
         let mut input_kinds: HashMap<NodeId, PortKind> = HashMap::new();
         for b in self.boundaries.iter().filter(|b| b.dir == Dir::Input) {
-            let uses = self.uses.get(&b.name).map_or(&[][..], Vec::as_slice);
+            let uses = self.boundary_uses(b);
+            let uses = uses.as_slice();
             let mut seen: Vec<PortKind> = Vec::new();
             for u in uses {
                 if !seen.contains(&u.kind) {
@@ -764,6 +766,31 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
             }
         }
         Ok(())
+    }
+
+    /// 连续赋值别名也带回边界用法：结构化导出会把 Clock/Reset 边界接到内部网上，
+    /// `always` 因而不再直接写边界名。按源码顺序汇总，避免诊断证据顺序随机。
+    fn boundary_uses(&self, b: &BoundaryRef) -> Vec<KindUse> {
+        let mut uses = Vec::new();
+        for (name, evidence) in &self.uses {
+            let aliases_boundary = self
+                .resolve(
+                    Src {
+                        src: SrcRef::Net(name.clone()),
+                        bit: 0,
+                    },
+                    Span::new(0, 0),
+                )
+                .ok()
+                .is_some_and(
+                    |src| matches!(src.src, SrcRef::Ep(ep) if ep.0 == b.node && src.bit == 0),
+                );
+            if name == &b.name || aliases_boundary {
+                uses.extend(evidence.iter().cloned());
+            }
+        }
+        uses.sort_by_key(|usage| usage.span.start);
+        uses
     }
 
     /// Output 的「纯直通」：每 bit 恰一个驱动、全部来自同一个边界 Input、且位号逐位对齐。
