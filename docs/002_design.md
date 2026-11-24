@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.36（与需求文档 v0.5.13 配套）
+**版本**：v0.37（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
 **状态**：架构基线。对应阶段 0—3 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
@@ -1685,7 +1685,7 @@ flowchart LR
 ### 10.2 版本迁移
 
 - P0：`version` 不匹配 = 拒绝 + `VersionMismatch`。
-- P1（阶段 3）：`migrate_v1_to_v2` 等；迁移后立即 `validate`。
+- P1（阶段 3）：`migrate_v1_to_v2` 等；迁移后立即 `validate`。**T3-08 / T3-10 已交付**：当前版本为 **2**，v1 与 v2 尚无字段差异，迁移只把 `version` 改为 2，再重建每图 `name_index` 并执行 `check_all`；来源版本不是 1 一律 `VersionMismatch { expected: 1 }`，含 Error 的迁移结果走 `InvalidProject`。全部 **34** 份互逆夹具逐份验证「v1 直接加载拒绝 → 显式迁移成功 → 序列化结构除版本外不变 → 迁移后仍可导出回读」。
 
 ### 10.3 波形导出
 
@@ -1751,14 +1751,14 @@ flowchart LR
 | `core::editor` | 增删改、级联删除、改名迁移、撤销/重做、`revision` 自增（含 undo/redo）、`diagnostics` 暂存 |
 | `core::validate` | §6.2.2 全部校验项；`check_all` / `check_incremental_all` 不判定成败；`check` / `check_incremental` 仅 Error 失败；`StimulusKeyOrphaned` Info 不拒绝 |
 | `core::lower` | 两层嵌套、Clock 边界、多驱动、`removed_instance_keys`、`clock_boundary_warnings` |
-| `core::project` | 序列化/反序列化、确定性（同输入两次保存字节一致）、版本拒绝、`LoadedProject.diagnostics` 含 Info、`LoadError::InvalidProject(diagnostics)` 携带全量；`LoadError::Json` / `VersionMismatch` 由 app 转诊断 |
+| `core::project` | 序列化/反序列化、确定性（同输入两次保存字节一致）、版本拒绝、`LoadedProject.diagnostics` 含 Info、`LoadError::InvalidProject(diagnostics)` 携带全量；`LoadError::Json` / `VersionMismatch` 由 app 转诊断；v1→v2 显式迁移、来源版本严格检查、名称索引重建与迁移后全量校验（T3-08 / T3-10 已交付） |
 | `sim::eval` | 每原语求值（11 种 P0 运算 + 9 种 P1 运算 + LUT）、位宽规则与 X/Z 传播、多驱动 X + Warning |
 | `sim::schedule` | delta cycle、主时钟推进、无主时钟、空队列返回空 `StepOutcome` |
 | `sim::reset` | 五步复位序列、同步/异步、无主时钟分支、delta 超限返回 Err |
 | `frontend::parse` | V1—V5 五份样例（需求 §9.1.2）解析为 `Ast`：模块头的 ANSI / 非 ANSI 两种端口风格、8 种门级原语、位置式与命名式实例化连接、`assign`、`always` 的两种体、运算符优先级与结合性；拒收样例逐条断言 `ParseError` 或 `UnsupportedSyntax` 及文件 / 行 / 列；`begin` / `end` 单语句等价拼写（阶段 2，T2-02 已交付） |
 | `frontend::elaborate` | V1—V5 五份样例全部展开为 `Project`（V2 自 T2-06 起在隐式扩展处插 `Resize`，不再是拒收锚点）：层次保留与 `instance_paths`、参数特化去重与图名、门级原语降级、表达式节点树、`always` → `Dff` 与需求 §4.6.10 归一化、多驱动保留为多条 wire；root 保留名 `input` 端口识别为 `Clock`/`Reset`/`Enable` 源节点、激励默认值与 primary 按端口声明顺序置位；子图边界按用法推断 `PortKind`（敏感列表 → Clock、复位条件 → Reset、Output 纯直通传递）、父图实例端口同步、竞争推断出 `ParamInvalid` 且回显识别提示、推断经降级贯通到时钟边界警告；宽度适配按位宽判 mode（窄→宽 `ZeroExtend`、宽→窄 `Truncate`）、LHS→RHS 回传与嵌套递归、位选源先 `Slice` 再 `Resize`、实例输入侧适配而输出侧仍拒收；拒收样例逐条断言 `DiagCode` 与文件 / 行 / 列（阶段 2，T2-03 / T2-04 / T2-05 / T2-06 已交付，**63** 个用例，正向判据全部零豁免） |
 | `frontend::import` | 成功时返回 `LoadedProject`；`diagnostics` 与 `check_all` 结果逐项一致（干净样例为空集；多驱动样例含 `MultiDriver` Warning）；失败时 `ImportError::Validate(diagnostics)` / `ImportError::Parse(diagnostics)` / `ImportError::Elaborate(diagnostics)` 携带全量（阶段 2；多驱动样例 P1）。**T2-07 已交付**：判据落 `verilite-tests/tests/t2_07_import.rs` **7** 个用例——五份夹具的 `diagnostics` 与 `check_all` 逐项相等且为空集、多驱动样例 Ok + 恰一条 `MultiDriver` Warning 且无 Error、`Io` / `Parse` / `Elaborate` / `Validate` 四类失败各按其形状命中、`Err` 分支向量长度恒 1 且 `source.file` 是 basename。本行「多驱动样例 P1」的标注与 T2-07 属 P0 之间的口径归属已在 §13.4 的 T2-07 行与 CHANGELOG 登记，留给作者定 |
-| `emit::mapper` | 逐 NodeKind 映射（阶段 3） |
+| `emit::emit` | **T3-01 / T3-11~T3-16 已交付**：确定性导出、六种源与边界、十一种组合 / 位操作、九种 P1 运算、Bram / Dsp 空桩、四种 P0 DFF 与可读 Async-Reset、Lut SOP、Submodule 命名连接；`verilite-emit/src/emit.rs` **64** 条单测覆盖映射与拒收 |
 
 ### 12.2 golden 回归
 
@@ -1772,6 +1772,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 - `verilite-tests/fixtures/export_roundtrip/Lut/`：功能等价 fixture（3 份）。
 - 总计 distinct 34 份；磁盘 35 份（`Output/` 为 `Input/` 副本）。
 - **项目文件用 §10.1.1 确定性序列化；等价判定按需求 §9.2.1 结构比较，不比字节**。
+- **T3-17~T3-20 已交付**：31 份结构 distinct + 3 份 Lut distinct，磁盘 35 份；25 kind 结构等价由 `t3_18_structural.rs` **6** 条判据覆盖，Lut 功能等价由 `t3_19_lut.rs` **3** 条判据覆盖并穷举 **84** 个真值表向量（2 / 4 / 6 输入），同时逐点比较原始与回读输出波形；清单、成功 / 拒收分支与缺口对账由 `t3_20_roundtrip_suite.rs` **7** 条判据覆盖。
 - `verilite-tests/benches/`：B2/B3 基准电路生成脚本 + JSON。
 - `verilite-tests/fixtures/waveform/`：阶段 1a 计数器 golden 表与定义它的 Icarus testbench（`counter4.golden.txt` / `counter4.v`，口径见 §12.2）。
 - `verilite-tests/fixtures/verilog/`：阶段 2 的 V1—V5 五份 Verilog 样例（需求 §9.1.2 的 V1 半加器、V2 4 位行波进位加法器、V3 4 位计数器、V4 8 位移位寄存器、V5 两层嵌套），是解析、展开、渲染仿真与导出往返共用的同一批输入，`verilite-frontend` 与 `verilite-tests` 的测试按路径读取、不各留副本。
@@ -1864,7 +1865,7 @@ frontend：Verilog 解析、展开、映射、推断、导入校验；`Ast` 定�
 
 emit：逐 NodeKind 映射（T3-11~T3-16）、端口名规则、导出顺序；互逆测试（T3-17~T3-20）（25 kind 图等价 + 1 kind Lut 功能等价）；版本迁移。
 
-**验收**：25 kind 图等价 + 1 kind Lut 功能等价互逆全绿；版本迁移可用。
+**验收**：25 kind 图等价 + 1 kind Lut 功能等价互逆全绿；版本迁移可用。**M3 已验收 / 已交付（T3-10）**：34 份 distinct fixture 全部迁移并再次导出回读；v1 直接加载、非 v1 迁移来源、损坏 JSON 与迁移后非法工程均按明确错误分支拒收。结构夹具按图等价，Lut 按真值表与输出波形功能等价；Bram / Dsp 空桩与 Async-Reset Dff 的可读导出不计入功能互逆。阶段 3 新增 **8** 个 `verilite-tests` 集成套件（T3-01 / 10 / 14 / 16 / 17 / 18 / 19 / 20），连同 emit 单测合计 **64 + 35 = 99** 条阶段 3 判据；全仓门禁 **37 套件 / 696 passed / 0 failed / 0 ignored**。
 
 ### 13.6 阶段 4（持续）
 
@@ -2053,7 +2054,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.36 |
+| 本文档版本 | v0.37 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2096,4 +2097,4 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.36 是**阶段 3 开工前置范围收口版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖、未改实现代码**。§15 关闭 D-07：本期只交付结构化 Verilog 导出、逐 NodeKind 映射与 FR-CG-06 互逆；FR-VF-06（行为级语法降级）与 FR-VF-08（厂商原语识别）继续保持 P2 可选，不纳入 003 的 70 个任务或 M3，未来立项另走 OQ。§13.5 登记 T3-11~T3-16 映射族与 T3-17~T3-20 互逆步骤；003 已把 T3-02 / T3-09 退役并全轮重算任务、依赖、工时、路径、里程碑与 A/B。**D-07 关闭的是范围而不是实现进度**：`verilite-emit/src/lib.rs` 仍只有 crate 文档，§16.1 的 65 / 6 计划覆盖统计不翻转。上一批 T2-12 的实测门禁仍为 **35 套件 / 591 passed / 0 failed / 0 ignored**；本版提交前复跑 `python tools/check_doc.py`。D-09、D-12 与 OQ ③ 保持开放，物理窗口视觉 / 手感签收仍待桌面环境。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v0.37 是**阶段 3 交付与 M3 验收收口版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。`verilite-emit` 已实现确定性结构化导出，六种源 / 边界、组合与位操作、P1 运算与 Bram / Dsp 桩、DFF、Lut、Submodule 全部落码；T3-17~T3-20 以 **31 份结构 distinct + 3 份 Lut distinct = 34 份**夹具闭合互逆，Lut 穷举 **84** 个向量并比较完整输出波形。T3-10 让全部夹具实际走完 v1 拒绝、v1→v2 迁移、迁移后校验与再次互逆，M3 已验收。阶段 3 判据 **99** 条（emit 单测 64 + 集成 35），全仓 **37 套件 / 696 passed / 0 failed / 0 ignored**，严格 Clippy 通过。D-07 的范围结论不变：FR-VF-06 / FR-VF-08 仍为 P2 可选、不纳入本期；§16.1 的 **65 / 6** 是设计 / 计划覆盖统计，不随交付翻成实时进度。D-09、D-12 与 OQ ③ 保持开放，物理窗口视觉 / 手感签收仍待桌面环境。文末总结段存在；末尾换行符 True。
