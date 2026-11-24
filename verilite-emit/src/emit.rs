@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use verilite_core::{
-    Direction, GraphId, InstancePath, Logic4, LogicVec, NodeId, NodeKind, PrimitiveParams, Project,
-    ResizeMode,
+    Direction, GraphId, InstancePath, Logic4, LogicVec, NodeId, NodeKind, PortKind,
+    PrimitiveParams, Project, ResizeMode,
 };
 
 use crate::naming::{module_ports, ModulePort};
@@ -23,10 +23,70 @@ pub fn emit(project: &Project, graph: GraphId) -> Result<String, EmitError> {
     let mut graphs = Vec::new();
     collect_graphs(project, graph, &mut Vec::new(), &mut graphs)?;
     let mut modules = Vec::new();
-    for id in graphs {
-        modules.push(Emitter::new(project, id)?.render());
+    for id in &graphs {
+        modules.push(Emitter::new(project, *id)?.render());
     }
-    Ok(modules.join("\n"))
+    let mut output = Vec::new();
+    for kind in used_stubs(project, &graphs)? {
+        output.push(stub_module(kind));
+    }
+    output.extend(modules);
+    Ok(output.join("\n"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum StubKind {
+    Bram,
+    Dsp,
+}
+
+fn used_stubs(project: &Project, graphs: &[GraphId]) -> Result<Vec<StubKind>, EmitError> {
+    let mut used = Vec::new();
+    for graph in graphs {
+        let g = &project.graphs[graph];
+        let mut ids: Vec<_> = g.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            let kind = match g.nodes[&id].kind {
+                NodeKind::Bram => StubKind::Bram,
+                NodeKind::Dsp => StubKind::Dsp,
+                _ => continue,
+            };
+            if graphs
+                .iter()
+                .any(|id| project.graphs[id].name == stub_module_name(kind))
+            {
+                return Err(invalid(
+                    id,
+                    "graph name conflicts with an undelivered primitive stub",
+                ));
+            }
+            if !used.contains(&kind) {
+                used.push(kind);
+            }
+        }
+    }
+    used.sort_unstable();
+    Ok(used)
+}
+
+fn stub_module_name(kind: StubKind) -> &'static str {
+    match kind {
+        StubKind::Bram => "verilite_bram_stub",
+        StubKind::Dsp => "verilite_dsp_stub",
+    }
+}
+
+fn stub_module(kind: StubKind) -> String {
+    let depth = if kind == StubKind::Bram {
+        "    parameter DEPTH = 1,\n"
+    } else {
+        ""
+    };
+    format!(
+        "module {} #(\n{depth}    parameter WIDTH = 1\n)(\n    input [WIDTH-1:0] in,\n    output [WIDTH-1:0] out\n);\nendmodule\n",
+        stub_module_name(kind)
+    )
 }
 
 fn collect_graphs(
@@ -156,6 +216,7 @@ impl<'a> Emitter<'a> {
             | NodeKind::Clock
             | NodeKind::Reset
             | NodeKind::Enable => return Ok(()),
+            NodeKind::Bram | NodeKind::Dsp => return self.map_stub(id),
             NodeKind::Const => {
                 let PrimitiveParams::Const(value) = &node.params else {
                     return Err(invalid(id, "Const params must contain a LogicVec"));
@@ -234,6 +295,62 @@ impl<'a> Emitter<'a> {
         self.body.push(format!(
             "assign {target} [{}:0] = {expression};",
             width_minus_one(out.width)
+        ));
+        Ok(())
+    }
+
+    fn map_stub(&mut self, id: NodeId) -> Result<(), EmitError> {
+        let node = &self.graph.nodes[&id];
+        if !verilite_core::is_legal_identifier(&node.name) {
+            return Err(invalid(id, "stub instance name must be a legal identifier"));
+        }
+        let (kind, width, parameters) = match node.kind {
+            NodeKind::Bram => {
+                let PrimitiveParams::Bram { depth, width } = node.params else {
+                    return Err(invalid(id, "Bram params must contain depth and width"));
+                };
+                if depth == 0 || width == 0 {
+                    return Err(invalid(id, "Bram depth and width must be nonzero"));
+                }
+                (
+                    StubKind::Bram,
+                    width,
+                    format!(".DEPTH({depth}), .WIDTH({width})"),
+                )
+            }
+            NodeKind::Dsp => {
+                let PrimitiveParams::Dsp { width } = node.params else {
+                    return Err(invalid(id, "Dsp params must contain width"));
+                };
+                if width == 0 {
+                    return Err(invalid(id, "Dsp width must be nonzero"));
+                }
+                (StubKind::Dsp, width, format!(".WIDTH({width})"))
+            }
+            _ => unreachable!(),
+        };
+        let (out_port, out) = self
+            .node_port(id, Direction::Out)
+            .ok_or_else(|| invalid(id, "missing stub output"))?;
+        let (in_port, input) = self
+            .node_port(id, Direction::In)
+            .ok_or_else(|| invalid(id, "missing stub input"))?;
+        if input.width != out.width
+            || input.width != width
+            || input.kind != PortKind::Data
+            || out.kind != PortKind::Data
+        {
+            return Err(invalid(
+                id,
+                "stub data ports must have equal widths and Data kind",
+            ));
+        }
+        let input = self.signal(id, in_port)?;
+        let output = self.signal(id, out_port)?;
+        self.body.push(format!(
+            "{} #({parameters}) {} (.in({input}), .out({output}));",
+            stub_module_name(kind),
+            node.name
         ));
         Ok(())
     }
@@ -484,6 +601,63 @@ mod tests {
             .unwrap()
     }
 
+    fn binary_fixture(kind: NodeKind, width: u32) -> String {
+        let mut b = Builder::new();
+        let a = b.boundary(NodeKind::Input, "a", width);
+        let c = b.boundary(NodeKind::Input, "b", width);
+        let op = b.node(kind, "op", PrimitiveParams::None, width);
+        let z = b.boundary(NodeKind::Output, "z", width);
+        b.connect(a, op);
+        b.connect(c, op);
+        b.connect(op, z);
+        emit(&b.project, 0).unwrap()
+    }
+
+    fn unary_fixture(kind: NodeKind, input_width: u32, output_width: u32) -> String {
+        let mut b = Builder::new();
+        let a = b.boundary(NodeKind::Input, "a", input_width);
+        let op = b.node_in(0, kind, "op", PrimitiveParams::None, |specs| {
+            specs[0].width = input_width;
+            specs[1].width = output_width;
+        });
+        let z = b.boundary(NodeKind::Output, "z", output_width);
+        b.connect(a, op);
+        b.connect(op, z);
+        emit(&b.project, 0).unwrap()
+    }
+
+    fn comparison_fixture(kind: NodeKind) -> String {
+        let mut b = Builder::new();
+        let a = b.boundary(NodeKind::Input, "a", 4);
+        let c = b.boundary(NodeKind::Input, "b", 4);
+        let op = b.node_in(0, kind, "op", PrimitiveParams::None, |specs| {
+            specs[0].width = 4;
+            specs[1].width = 4;
+            specs[2].width = 1;
+        });
+        let z = b.boundary(NodeKind::Output, "z", 1);
+        b.connect(a, op);
+        b.connect(c, op);
+        b.connect(op, z);
+        emit(&b.project, 0).unwrap()
+    }
+
+    fn shift_fixture(kind: NodeKind) -> String {
+        let mut b = Builder::new();
+        let data = b.boundary(NodeKind::Input, "data", 4);
+        let amount = b.boundary(NodeKind::Input, "amount", 3);
+        let op = b.node_in(0, kind, "op", PrimitiveParams::None, |specs| {
+            specs[0].width = 4;
+            specs[1].width = 3;
+            specs[2].width = 4;
+        });
+        let z = b.boundary(NodeKind::Output, "z", 4);
+        b.connect(data, op);
+        b.connect(amount, op);
+        b.connect(op, z);
+        emit(&b.project, 0).unwrap()
+    }
+
     #[test]
     fn unknown_graph_is_rejected() {
         let project = Project::default();
@@ -585,6 +759,266 @@ mod tests {
         b.connect(c, z);
         let text = emit(&b.project, 0).unwrap();
         assert!(text.contains("4'bzx10"));
+    }
+
+    #[test]
+    fn add_maps_to_a_target_width_expression() {
+        let text = binary_fixture(NodeKind::Add, 4);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 + verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn sub_maps_to_subtraction() {
+        let text = binary_fixture(NodeKind::Sub, 4);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 - verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn and_maps_to_bitwise_and() {
+        let text = binary_fixture(NodeKind::And, 4);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 & verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn or_maps_to_bitwise_or() {
+        let text = binary_fixture(NodeKind::Or, 4);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 | verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn xor_maps_to_bitwise_xor() {
+        let text = binary_fixture(NodeKind::Xor, 4);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 ^ verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn mul_maps_to_target_width_multiplication() {
+        let text = binary_fixture(NodeKind::Mul, 4);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 * verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn shl_maps_to_logical_left_shift_with_an_independent_amount_width() {
+        let text = shift_fixture(NodeKind::Shl);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 << verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn shr_maps_to_logical_right_shift_with_an_independent_amount_width() {
+        let text = shift_fixture(NodeKind::Shr);
+        assert!(text.contains("assign verilite_n2_p2 [3:0] = verilite_n2_p0 >> verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn eq_maps_to_a_one_bit_equality_comparison() {
+        let text = comparison_fixture(NodeKind::Eq);
+        assert!(text.contains("assign verilite_n2_p2 [0:0] = verilite_n2_p0 == verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn neq_maps_to_a_one_bit_inequality_comparison() {
+        let text = comparison_fixture(NodeKind::Neq);
+        assert!(text.contains("assign verilite_n2_p2 [0:0] = verilite_n2_p0 != verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn lt_maps_to_a_one_bit_less_than_comparison() {
+        let text = comparison_fixture(NodeKind::Lt);
+        assert!(text.contains("assign verilite_n2_p2 [0:0] = verilite_n2_p0 < verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn le_maps_to_a_one_bit_less_than_or_equal_comparison() {
+        let text = comparison_fixture(NodeKind::Le);
+        assert!(text.contains("assign verilite_n2_p2 [0:0] = verilite_n2_p0 <= verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn gt_maps_to_a_one_bit_greater_than_comparison() {
+        let text = comparison_fixture(NodeKind::Gt);
+        assert!(text.contains("assign verilite_n2_p2 [0:0] = verilite_n2_p0 > verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn ge_maps_to_a_one_bit_greater_than_or_equal_comparison() {
+        let text = comparison_fixture(NodeKind::Ge);
+        assert!(text.contains("assign verilite_n2_p2 [0:0] = verilite_n2_p0 >= verilite_n2_p1;"));
+    }
+
+    #[test]
+    fn bram_exports_a_parameterized_blackbox_without_fake_logic() {
+        let mut b = Builder::new();
+        let a = b.boundary(NodeKind::Input, "a", 8);
+        let bram = b.shaped_node(
+            NodeKind::Bram,
+            "memory",
+            PrimitiveParams::Bram {
+                depth: 256,
+                width: 8,
+            },
+        );
+        let z = b.boundary(NodeKind::Output, "z", 8);
+        b.connect(a, bram);
+        b.connect(bram, z);
+        let text = emit(&b.project, 0).unwrap();
+        let stub = text.split("module pass_through").next().unwrap();
+        assert!(stub.contains("module verilite_bram_stub #("));
+        assert!(stub.contains("parameter DEPTH = 1"));
+        assert!(stub.contains("parameter WIDTH = 1"));
+        assert!(!stub.contains("assign"));
+        assert!(!stub.contains("always"));
+        assert!(text.contains(
+            "verilite_bram_stub #(.DEPTH(256), .WIDTH(8)) memory (.in(verilite_n1_p0), .out(verilite_n1_p1));"
+        ));
+        assert_eq!(text.matches("module verilite_bram_stub").count(), 1);
+    }
+
+    #[test]
+    fn dsp_exports_a_parameterized_blackbox_without_fake_logic() {
+        let mut b = Builder::new();
+        let a = b.boundary(NodeKind::Input, "a", 16);
+        let dsp = b.shaped_node(
+            NodeKind::Dsp,
+            "multiplier",
+            PrimitiveParams::Dsp { width: 16 },
+        );
+        let z = b.boundary(NodeKind::Output, "z", 16);
+        b.connect(a, dsp);
+        b.connect(dsp, z);
+        let text = emit(&b.project, 0).unwrap();
+        let stub = text.split("module pass_through").next().unwrap();
+        assert!(stub.contains("module verilite_dsp_stub #("));
+        assert!(stub.contains("parameter WIDTH = 1"));
+        assert!(!stub.contains("assign"));
+        assert!(!stub.contains("always"));
+        assert!(text.contains(
+            "verilite_dsp_stub #(.WIDTH(16)) multiplier (.in(verilite_n1_p0), .out(verilite_n1_p1));"
+        ));
+        assert_eq!(text.matches("module verilite_dsp_stub").count(), 1);
+    }
+
+    #[test]
+    fn not_maps_to_bitwise_complement() {
+        let text = unary_fixture(NodeKind::Not, 4, 4);
+        assert!(
+            text.contains("assign verilite_n1_p1 [3:0] = ~verilite_n1_p0;"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn logic_not_maps_to_a_one_bit_logical_complement() {
+        let text = unary_fixture(NodeKind::LogicNot, 4, 1);
+        assert!(text.contains("assign verilite_n1_p1 [0:0] = !verilite_n1_p0;"));
+    }
+
+    #[test]
+    fn mux_uses_in1_for_true_and_in0_for_false() {
+        let mut b = Builder::new();
+        let zero = b.boundary(NodeKind::Input, "zero", 4);
+        let one = b.boundary(NodeKind::Input, "one", 4);
+        let sel = b.boundary(NodeKind::Input, "sel", 1);
+        let mux = b.node_in(0, NodeKind::Mux, "mux", PrimitiveParams::None, |specs| {
+            specs[0].width = 4;
+            specs[1].width = 4;
+            specs[2].width = 1;
+            specs[3].width = 4;
+        });
+        let z = b.boundary(NodeKind::Output, "z", 4);
+        b.connect(zero, mux);
+        b.connect(one, mux);
+        b.connect(sel, mux);
+        b.connect(mux, z);
+        let text = emit(&b.project, 0).unwrap();
+        assert!(text.contains(
+            "assign verilite_n3_p3 [3:0] = verilite_n3_p2 ? verilite_n3_p1 : verilite_n3_p0;"
+        ));
+    }
+
+    #[test]
+    fn slice_maps_to_bit_and_part_selects() {
+        for (msb, lsb, select) in [(2, 2, "[2]"), (5, 2, "[5:2]")] {
+            let mut b = Builder::new();
+            let a = b.boundary(NodeKind::Input, "a", 8);
+            let slice = b.shaped_node(
+                NodeKind::Slice,
+                "slice",
+                PrimitiveParams::Slice { msb, lsb },
+            );
+            let width = msb - lsb + 1;
+            let z = b.boundary(NodeKind::Output, "z", width);
+            b.connect(a, slice);
+            b.connect(slice, z);
+            let text = emit(&b.project, 0).unwrap();
+            assert!(text.contains(&format!(
+                "assign verilite_n1_p1 [{}:0] = verilite_n1_p0{select};",
+                width - 1
+            )));
+        }
+    }
+
+    #[test]
+    fn concat_keeps_in0_on_the_high_side_and_declared_widths() {
+        let mut b = Builder::new();
+        let high = b.boundary(NodeKind::Input, "high", 2);
+        let low = b.boundary(NodeKind::Input, "low", 1);
+        let concat = b.shaped_node(
+            NodeKind::Concat,
+            "concat",
+            PrimitiveParams::Concat {
+                widths: SmallVec::from_slice(&[2, 1]),
+            },
+        );
+        let z = b.boundary(NodeKind::Output, "z", 3);
+        b.connect(high, concat);
+        b.connect(low, concat);
+        b.connect(concat, z);
+        let text = emit(&b.project, 0).unwrap();
+        assert!(text.contains("assign verilite_n2_p2 [2:0] = {verilite_n2_p0, verilite_n2_p1};"));
+    }
+
+    #[test]
+    fn resize_zero_extension_and_truncation_use_implicit_assignment() {
+        for (input_width, target_width, mode, range) in [
+            (2, 4, ResizeMode::ZeroExtend, "[3:0]"),
+            (4, 2, ResizeMode::Truncate, "[1:0]"),
+        ] {
+            let mut b = Builder::new();
+            let a = b.boundary(NodeKind::Input, "a", input_width);
+            let resize = b.node_in(
+                0,
+                NodeKind::Resize,
+                "resize",
+                PrimitiveParams::Resize { target_width, mode },
+                |specs| specs[0].width = input_width,
+            );
+            let z = b.boundary(NodeKind::Output, "z", target_width);
+            b.connect(a, resize);
+            b.connect(resize, z);
+            let text = emit(&b.project, 0).unwrap();
+            assert!(text.contains(&format!("assign verilite_n1_p1 {range} = verilite_n1_p0;")));
+        }
+    }
+
+    #[test]
+    fn resize_sign_extension_is_rejected_while_p0_does_not_support_it() {
+        let mut b = Builder::new();
+        let a = b.boundary(NodeKind::Input, "a", 2);
+        let resize = b.shaped_node(
+            NodeKind::Resize,
+            "resize",
+            PrimitiveParams::Resize {
+                target_width: 4,
+                mode: ResizeMode::SignExtend,
+            },
+        );
+        let z = b.boundary(NodeKind::Output, "z", 4);
+        b.connect(a, resize);
+        b.connect(resize, z);
+        assert!(matches!(
+            emit(&b.project, 0),
+            Err(EmitError::ParamInvalid { .. })
+        ));
     }
 
     #[test]
