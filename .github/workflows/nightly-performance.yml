@@ -1,0 +1,66 @@
+name: Nightly performance
+
+on:
+  schedule:
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-performance
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  performance:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Record benchmark environment
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          rustc --version | Out-File -FilePath target/benchmark-environment.txt
+          cargo --version | Out-File -FilePath target/benchmark-environment.txt -Append
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors | Format-List | Out-File -FilePath target/benchmark-environment.txt -Append
+          Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory | Format-List | Out-File -FilePath target/benchmark-environment.txt -Append
+      - name: Build release application and runtime benchmarks
+        run: |
+          cargo build --release --workspace
+          cargo build --release -p verilite-tests --example runtime_bench
+      - name: Build criterion benchmarks
+        run: cargo bench -p verilite-tests --bench b2_b3 --no-run
+      - name: Measure B1 headless UI-pass proxy
+        if: always()
+        run: target/release/examples/runtime_bench.exe b1 target/b1.json
+      - name: Measure B2 and B3 with criterion
+        if: always()
+        run: cargo bench -p verilite-tests --bench b2_b3 -- --measurement-time 5 --warm-up-time 1 --sample-size 10
+      - name: Measure B5 process RSS
+        if: always()
+        run: target/release/examples/runtime_bench.exe b5 target/b5.json
+      - name: Measure B4 main-to-first-UI proxy
+        if: always()
+        shell: pwsh
+        run: |
+          $env:VERILITE_STARTUP_OUTPUT = "$PWD/target/b4.json"
+          & target/release/verilite.exe
+      - name: Upload performance baselines
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-performance-baselines
+          path: |
+            target/b1.json
+            target/b4.json
+            target/b5.json
+            target/benchmark-environment.txt
+            target/criterion/
+          if-no-files-found: ignore

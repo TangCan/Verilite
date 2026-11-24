@@ -6,8 +6,8 @@ use egui::{Pos2, Ui};
 use egui_snarl::ui::{BackgroundPattern, PinInfo, SnarlPin, SnarlStyle, SnarlViewer};
 use egui_snarl::{InPin, InPinId, NodeId as SnarlNodeId, OutPin, OutPinId, Snarl};
 use verilite_core::{
-    CircuitGraph, Direction, GraphId, InstancePath, NodeId, NodeKind, PortId, Project, SignalId,
-    SubmoduleRef, WireId,
+    CircuitGraph, Direction, GraphId, NodeId, NodeKind, PortId, Project, SharedInstancePath,
+    SignalId, SubmoduleRef, WireId,
 };
 
 use crate::bridge::{EditorHandle, SimHandle};
@@ -259,7 +259,7 @@ impl Canvas {
         ui: &mut Ui,
         editor: &mut EditorHandle,
         sim: Option<&SimHandle>,
-        active: &HashSet<InstancePath>,
+        active: &HashSet<SharedInstancePath>,
         graph: GraphId,
     ) {
         if self.shown_graph != Some(graph) {
@@ -836,7 +836,7 @@ struct Viewer<'a> {
     project: &'a Project,
     graph_id: GraphId,
     sim: Option<&'a SimHandle>,
-    active: &'a HashSet<InstancePath>,
+    active: &'a HashSet<SharedInstancePath>,
     selected: Option<NodeId>,
     group: Vec<NodeId>,
     conflicts: HashSet<(NodeId, PortId)>,

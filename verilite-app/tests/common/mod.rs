@@ -252,7 +252,7 @@ impl Gui {
                     };
                     self.wave.show(
                         ui,
-                        self.sim.as_ref(),
+                        self.sim.as_mut(),
                         &self.editor,
                         graph,
                         WaveView {

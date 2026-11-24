@@ -12,3 +12,12 @@ verilite-sim.workspace = true
 verilite-frontend.workspace = true
 verilite-emit.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+verilite-app = { path = "../verilite-app" }
+criterion = "0.5"
+egui = "0.36"
+
+[[bench]]
+name = "b2_b3"
+harness = false

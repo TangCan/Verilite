@@ -1,9 +1,13 @@
 //! 仿真事件（需求 §7.4 / 设计 §4.7）。`DiagCode` / `Severity` 见 `crate::diag`，事件不携带诊断
 //! （OQ-34 删掉了 `EventKind::Diagnostic` 变体）。
 
+use std::sync::Arc;
+
 use crate::graph::SignalId;
 use crate::logic::LogicVec;
 use crate::stimulus::InstancePath;
+
+pub type SharedInstancePath = Arc<InstancePath>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Phase {
@@ -39,5 +43,5 @@ pub struct SimEvent {
     pub old: LogicVec,
     pub new: LogicVec,
     pub kind: EventKind,
-    pub path: Option<InstancePath>,
+    pub path: Option<SharedInstancePath>,
 }

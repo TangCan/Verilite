@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 
 use egui::Ui;
-use verilite_core::{DiagCode, Diagnostic, InstancePath};
+use verilite_core::{DiagCode, Diagnostic, SharedInstancePath};
 
 use crate::bridge::{
     step_error_diagnostic, EditorHandle, SimHandle, StepError, DEFAULT_RUN_CYCLES_MAX,
@@ -49,7 +49,7 @@ pub struct Control {
     /// 运行中：每帧续跑一片，暂停即停（剩余步数留在句柄里，§6.6）。
     pub running: bool,
     /// 本帧有值变化的驱动节点实例路径（FR-GUI-08 活跃节点高亮）。
-    active: HashSet<InstancePath>,
+    active: HashSet<SharedInstancePath>,
     /// 复位时刻的 tick：波形据此画垂直线（需求 §4.6.6）。换网表即失效。
     reset_at: Option<u64>,
     /// 「应用修改」清空波形历史的时刻：历史整块作废、时间不回滚，故画一根断点竖线说清这里断开
@@ -78,7 +78,7 @@ impl Control {
         }
     }
 
-    pub fn active(&self) -> &HashSet<InstancePath> {
+    pub fn active(&self) -> &HashSet<SharedInstancePath> {
         &self.active
     }
 
@@ -371,6 +371,8 @@ mod tests {
 
     #[test]
     fn forgetting_a_run_drops_readout_highlight_and_running() {
+        use verilite_core::InstancePath;
+
         let mut c = Control::new();
         c.running = true;
         c.readout = Some(Readout {
@@ -378,7 +380,7 @@ mod tests {
             cycle: Some(2),
             delta: 0,
         });
-        c.active.insert(InstancePath::root("clk"));
+        c.active.insert(InstancePath::root("clk").into());
 
         c.forget_run();
         assert!(!c.running);

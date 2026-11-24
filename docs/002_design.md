@@ -1,8 +1,8 @@
 # Verilite 设计文档
 
-**版本**：v0.42（与需求文档 v0.5.13 配套）
+**版本**：v0.43（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
-**状态**：架构基线。对应阶段 0—3 已交付设计与阶段 4 的可实施设计。
+**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力与 TX-03 自动性能基准。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
 
 ---
@@ -1813,9 +1813,9 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 | 目标 | 策略 |
 |---|---|
-| B2：1000 节点 × 10000 周期 ≤ 1s | 事件驱动；只求值受影响节点；`FlatNetlist` 用 `Vec` 索引 |
+| B2：1012 节点 × 10000 周期 ≤ 1s | 事件驱动；只求值受影响节点；同 tick 信号与锚点分堆；实例路径共享 `Arc`；输出 net / 位宽、输入 net、Reset / Enable net 预索引；稠密 ID 用 `Vec`、稀疏 ID 回退哈希；原语位运算与求值使用 `SmallVec` / 复用缓冲 |
 | delta 上限 | 默认 1000；达上限报错 |
-| 波形历史 | 环形缓冲；按变化点存储（FR-SIM-06） |
+| 波形历史 | 每 net 最多 10000 个变化点的 `VecDeque`；写入时裁剪，查询时才合并连续切片，避免每次记录都搬移（FR-SIM-06） |
 
 ### 11.2 渲染性能
 
@@ -1830,7 +1830,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 | 目标 | 策略 |
 |---|---|
-| B5：B2 运行 10000 周期后 RSS ≤ 500MB | 波形历史环形缓冲；`FlatNetlist` 紧凑布局；避免每事件分配；`EditorHandle.applied_snapshot` 计入预算 |
+| B5：B2 运行 10000 周期后 RSS ≤ 500MiB | 每 net 最多 10000 个变化点；`FlatNetlist` 紧凑布局；避免每事件分配；保留 `EditorHandle.applied_snapshot`，用 `sysinfo` 采当前进程 RSS |
 | B3：项目加载 ≤ 1s | JSON 流式解析；`name_index` 加载后一次性重建 |
 
 ### 11.4 启动策略（B4：≤ 2s）
@@ -1845,13 +1845,17 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 ### 11.5 基准测试归属
 
-| 基准 | 工具 | 说明 |
+| 基准 | 工具与入口 | 固定口径与验收边界 |
 |---|---|---|
-| B1（渲染帧时间） | app 内建帧计时器 | criterion 无法驱动 egui 帧循环 |
-| B2（仿真吞吐） | `criterion` | 纯 CPU |
-| B3（加载时间） | `criterion` | 纯 CPU；含 `name_index` 一次性重建 |
-| B4（启动时间） | app 内建启动计时器 | criterion 无法测进程启动 |
-| B5（内存） | app 内建 RSS 采样 | criterion 不测 RSS |
+| B1（渲染帧时间） | `runtime_bench b1`；真实无头 egui 帧循环 + 生产 `FrameMeter` | 1000 节点 / 2000 连线，100%、50% 与纵向滚动各 300 帧（按 60Hz 折合每相位 5s），每相位及总体的 mean / peak ≤ 16ms。只测 UI pass 的 CPU 形状构建，不含 tessellation、GPU 呈现与物理窗口输入；物理窗口签收仍归 M4 |
+| B2（仿真吞吐） | `cargo bench -p verilite-tests --bench b2_b3` | 固定 1012 节点：200 LUT + 200 DFF + 600 P0 运算 + 10 Input + Clock + Output；2001 连线，10 个 Input 各按 10% 周期翻转，10000 个主时钟周期。每周期推进后由基准消费事件，模拟 app 生命周期且不削减逻辑工作；总时间 ≤ 1s |
+| B3（加载时间） | 同一 criterion bench 的 `B3 project load` | 对已提交 `benches/data/b2.json` 调 `Project::from_json`，包含版本检查、结构反序列化与 `name_index` 重建；≤ 1s |
+| B4（启动时间） | `VERILITE_STARTUP_OUTPUT=... verilite.exe`；`main` 首句打点，首帧 UI 完成时写 JSON 并退出 | 记录进程入口到首帧 UI 构建的 CPU 代理时间，≤ 2s；不把窗口实际呈现或用户可见时间冒充为已测 |
+| B5（内存） | `runtime_bench b5`；`RssSampler` 采当前进程 | 使用 B2 工程与激励，保留 `EditorHandle.applied_snapshot`，运行 10000 周期并消费事件；每 net 历史上限 10000，采 baseline / 加载后 / 运行后 RSS，运行后 ≤ 500MiB |
+
+**夹具与复现**：`verilite-tests/src/benchmark.rs` 是 B1/B2 唯一生成器，`src/bin/generate_benchmarks.rs` 生成并校验提交的 `benches/data/b1.json` / `b2.json`；四条单测钉形状、 stimulus 时序、JSON 字节一致与 32 周期推进。`.github/workflows/nightly-performance.yml` 在 Windows 运行 B1—B5 并上传 JSON、criterion 结果与环境元数据；`continue-on-error: true` 仅表示趋势作业不阻塞，不豁免 §13.6 的 M4 达标判定。
+
+**2026-11-24 本机自动测量**：B1 总体 mean **1.10ms** / peak **3.25ms**，最慢相位 mean **1.96ms** / peak **3.25ms**；B2 中位数 **845.54ms**（95% 区间 **815.55—872.48ms**）；B3 中位数 **6.75ms**；B4 入口到首帧 UI **394.65ms**；B5 运行后 RSS **405,770,240 bytes（386.96MiB）**，10000 周期仿真 **835.01ms**，1011 个已连接 net 共 **1,208,143** 个历史变化点。五项自动代理均在阈值内，但 **B1/B4 仍需物理窗口测量与人工签收，TX-03 不等于 M4 已验收**。
 
 ---
 
@@ -1887,7 +1891,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 - 总计 distinct 34 份；磁盘 35 份（`Output/` 为 `Input/` 副本）。
 - **项目文件用 §10.1.1 确定性序列化；等价判定按需求 §9.2.1 结构比较，不比字节**。
 - **T3-17~T3-20 已交付**：31 份结构 distinct + 3 份 Lut distinct，磁盘 35 份；25 kind 结构等价由 `t3_18_structural.rs` **6** 条判据覆盖，Lut 功能等价由 `t3_19_lut.rs` **3** 条判据覆盖并穷举 **84** 个真值表向量（2 / 4 / 6 输入），同时逐点比较原始与回读输出波形；清单、成功 / 拒收分支与缺口对账由 `t3_20_roundtrip_suite.rs` **7** 条判据覆盖。
-- `verilite-tests/benches/`：B2/B3 基准电路生成脚本 + JSON。
+- `verilite-tests/benches/data/b1.json` / `b2.json`：由 `src/benchmark.rs` 确定性生成并字节校验的 B1—B5 夹具；B2/B3 共用 B2 JSON，口径见 §11.5。
 - `verilite-tests/fixtures/waveform/`：阶段 1a 计数器 golden 表与定义它的 Icarus testbench（`counter4.golden.txt` / `counter4.v`，口径见 §12.2）。
 - **T4-01 已交付**：`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据覆盖端口 / 参数校验、BRAM 读写与 rebuild、实例内存隔离、DSP 模宽乘加和导出行为模块；不新增 fixture，也不把 BRAM / DSP 塞进 FR-CG-06 的结构 / Lut 功能互逆集合。
 - `verilite-tests/fixtures/verilog/`：阶段 2 的 V1—V5 五份 Verilog 样例（需求 §9.1.2 的 V1 半加器、V2 4 位行波进位加法器、V3 4 位计数器、V4 8 位移位寄存器、V5 两层嵌套），是解析、展开、渲染仿真与导出往返共用的同一批输入，`verilite-frontend` 与 `verilite-tests` 的测试按路径读取、不各留副本。
@@ -1906,10 +1910,9 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 - `cargo test`：全部单元测试 + golden 回归 + 互逆测试。
 - `cargo deny`：许可证（NFR-11）。
 - fuzz：每 PR **60 s**、nightly **1 h**，解析器与图编辑 API 的黑盒变异 campaign；口径与实测见 §12.4。
-- fuzz：每 PR **60 s**、nightly **1 h**，解析器与图编辑 API 的黑盒变异 campaign；口径与实测见 §12.4。
 - `python tools/check_doc.py`：文档机械校验（FR-TEST-01；**检查对象 001/002/003 三份**；**23 条 = A 系列 16 条机械项 + K 系列 7 条**，口径见 CHANGELOG 附录 A 与 `003_tasks.md` §18；A5b 待源码、A9b 人工、A11/A12/A13 待需求定义后启用）。
 - `criterion`：**B2/B3** 基准。
-- app 内建计时：**B1/B4/B5** 在 CI nightly 记录基线（**CI 门禁非阻塞**，趋势观测）。**达标判定属阶段 4 人工验收，见 §13.6 与需求 §8.2**——「CI 门禁非阻塞」与「验收须达标」是两个口径，并不矛盾（需求 §10 OQ-97）。
+- 性能：Windows nightly / 手动工作流运行 **B1—B5** 并上传基线；criterion 负责 B2/B3，app 内建计时 / RSS 负责 B1/B4/B5（**CI 门禁非阻塞**，趋势观测）。**达标判定属阶段 4 人工验收，见 §13.6 与需求 §8.2**——「CI 门禁非阻塞」与「验收须达标」是两个口径，并不矛盾（需求 §10 OQ-97）。
 
 ---
 
@@ -1996,11 +1999,13 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。
 
-**T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
+**T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。TX-03 已交付自动基准，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
 
 **T4-04 已交付**：VCD / CSV 导出合同、root net 全量收集、tick / cycle 映射、格式解析与真实 GUI 入口见 §10.3；app **4** 条导出单测、**4** 条解析级对照与 **2** 条 GUI 判据通过。全仓 **43 套件 / 738 passed / 0 failed / 0 ignored**，严格 Clippy 通过。Icarus 实跑对照仍归 T4-05，本机未执行；阶段 4 与 M4 尚未验收。
 
 **TX-02 已交付**：解析器与图编辑 API 的确定性黑盒变异 fuzz、PR 60 s 与 nightly 1 h 工作流、失败元数据上传及边界约束见 §12.4。binary **4** 条单测通过，60 s campaign **43,338** 案例无 panic，release **10 s** campaign **9,395** 案例无 panic；全仓 **44 套件 / 742 passed / 0 failed / 0 ignored**，严格 Clippy 通过。该结果不证明无 bug，也不替代覆盖率引导 fuzz。
+
+**TX-03 已交付自动基准**：B1/B2 固定夹具与生成器、B2/B3 criterion、B1/B4/B5 app 侧测量、启动与 RSS 打点、Windows nightly 趋势工作流均已落地；夹具形状、JSON 字节一致与 B2 推进共 **4** 条单测通过。为把 B2 从约 2.40s 降到 **0.846s**，仿真内核改为同 tick 双堆、共享实例路径、预计算输出 / 输入 / 控制 net 索引、`SmallVec` 位运算、复用求值缓冲与稠密 / 稀疏混合 ID 存储；波形历史改为查询时才 `make_contiguous`，公开查询因此需要 `&mut self`。本机自动测量五项均在阈值内，详见 §11.5；全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**。**边界**：B1 无头 UI 与 B4 首帧 CPU 代理不替代物理窗口，B5 是采样 RSS 而非峰值分配审计；TX-03 只交付测量与优化，不关闭 T4-05 或 M4。
 
 **验收**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
@@ -2188,7 +2193,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.42 |
+| 本文档版本 | v0.43 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2231,4 +2236,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.42 是**TX-02 解析器 / 图编辑 fuzz 交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。§12.4 收口确定性黑盒变异、公共 `import` 与 `GraphEditor` 覆盖、输入 / 图规模上限、递归环预防、PR 60 s 与 nightly 1 h 工作流及失败复现；明确它不是覆盖率引导 fuzz。binary **4** 条单测、60 s **43,338** 案例与 release 10 s **9,395** 案例均无 panic，全仓 **44 套件 / 742 passed / 0 failed / 0 ignored**，严格 Clippy 通过。T4-01 的 BRAM / DSP 行为契约、T4-02 小地图、T4-03 激励向量、T4-04 波形导出、阶段 3 的 **99** 条判据与 M3 结论保留；§16.1 设计覆盖统计仍为 **69 / 2**。T4-05、TX-03、Icarus 实跑对照与 M4 尚未完成，FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v0.43 是 **TX-03 B1—B5 性能基准与仿真优化交付版**，与需求 v0.5.13 配套，**001 零改动**。§11.5 / §12.5 / §13.6 收口固定夹具、criterion 与 app 测量入口、nightly 趋势作业、事件消费与波形压实时机；同 tick 双堆、共享路径、预索引、`SmallVec`、复用缓冲和稠密 / 稀疏 ID 存储把 B2 中位数降至 **845.54ms**，B1 / B3 / B4 / B5 自动代理也均在阈值内。新增 **4** 条基准单测，全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**；T4-01—T4-04、阶段 3 的 **99** 条判据与 M3 结论保留，§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05、Icarus 实跑对照与 M4 尚未完成**；B1/B4 物理窗口与人工签收不能由自动代理替代，FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

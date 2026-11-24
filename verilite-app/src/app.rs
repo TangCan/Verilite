@@ -1,11 +1,13 @@
 //! 主应用状态与面板布局（设计 §7.7 / §11.4）。
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use verilite_core::{CircuitGraph, GraphId, Project};
 
 use crate::bridge::{EditorHandle, SimHandle};
 use crate::diag::DiagnosticSink;
+use crate::startup;
 use crate::ui::canvas::Canvas;
 use crate::ui::control::Control;
 use crate::ui::diag::Diag;
@@ -94,6 +96,7 @@ pub struct VeriliteApp {
     pub nav: Nav,
     started: Instant,
     first_frame_ms: Option<f32>,
+    startup_output: Option<PathBuf>,
     frames: FrameMeter,
     /// §11.2：默认连续重绘，连续 2s 无输入降到 10Hz。
     last_input_at: f64,
@@ -116,14 +119,15 @@ impl VeriliteApp {
             inspector: Inspector::Properties,
             current_graph: 0,
             nav: Nav::default(),
-            started: Instant::now(),
+            started: startup::started_at(),
             first_frame_ms: None,
+            startup_output: std::env::var_os("VERILITE_STARTUP_OUTPUT").map(PathBuf::from),
             frames: FrameMeter::default(),
             last_input_at: 0.0,
         }
     }
 
-    /// B4 打点：`main` 入口到首帧的毫秒数。
+    /// B4 打点：`main` 入口到首帧 UI 构建完成的毫秒数，不含最终呈现。
     pub fn first_frame_ms(&self) -> Option<f32> {
         self.first_frame_ms
     }
@@ -291,7 +295,7 @@ impl eframe::App for VeriliteApp {
                 };
                 self.wave.show(
                     ui,
-                    self.sim.as_ref(),
+                    self.sim.as_mut(),
                     &self.editor,
                     self.current_graph,
                     WaveView {
@@ -339,7 +343,25 @@ impl eframe::App for VeriliteApp {
         }
 
         if self.first_frame_ms.is_none() {
-            self.first_frame_ms = Some(self.started.elapsed().as_secs_f32() * 1000.0);
+            let elapsed_ms = self.started.elapsed().as_secs_f64() * 1000.0;
+            self.first_frame_ms = Some(elapsed_ms as f32);
+            if let Some(path) = self.startup_output.take() {
+                let report = serde_json::json!({
+                    "benchmark": "B4",
+                    "mode": "main_to_first_ui_cpu_proxy",
+                    "main_to_first_ui_ms": elapsed_ms,
+                    "limit_ms": 2000.0,
+                    "proxy_within_budget": elapsed_ms <= 2000.0,
+                    "window_presented_measured": false,
+                    "acceptance": "proxy only; B4 requires physical-window human sign-off",
+                });
+                if let Err(error) =
+                    std::fs::write(&path, serde_json::to_string_pretty(&report).unwrap())
+                {
+                    eprintln!("failed to write startup benchmark {path:?}: {error}");
+                }
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 }

@@ -22,3 +22,4 @@ eframe.workspace = true
 egui.workspace = true
 egui-snarl.workspace = true
 egui_plot.workspace = true
+sysinfo = "0.33"

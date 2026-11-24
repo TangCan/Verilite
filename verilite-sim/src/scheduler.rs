@@ -1,6 +1,7 @@
 //! 事件调度器（设计 §7.2）。桶按 tick 分片，同 tick 内按 delta 升序弹出。
 
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use verilite_core::netlist::NodeStimulus;
 use verilite_core::{InstancePath, LogicVec, Phase, SignalId};
@@ -45,9 +46,117 @@ impl BucketEvent {
     }
 }
 
+#[derive(Debug)]
+struct QueuedEvent {
+    order: (u32, u8, u64),
+    event: BucketEvent,
+}
+
+impl PartialEq for QueuedEvent {
+    fn eq(&self, other: &Self) -> bool {
+        self.order == other.order
+    }
+}
+
+impl Eq for QueuedEvent {}
+
+impl PartialOrd for QueuedEvent {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for QueuedEvent {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.order.cmp(&self.order)
+    }
+}
+
+#[derive(Debug, Default)]
+struct Bucket {
+    signals: BinaryHeap<QueuedEvent>,
+    anchors: BinaryHeap<QueuedEvent>,
+    next_sequence: u64,
+}
+
+impl Bucket {
+    fn push(&mut self, event: BucketEvent) {
+        let sequence = self.next_sequence;
+        self.next_sequence += 1;
+        let queued = QueuedEvent {
+            order: (event.delta(), event.priority(), sequence),
+            event,
+        };
+        if matches!(queued.event, BucketEvent::SignalChange { .. }) {
+            self.signals.push(queued);
+        } else {
+            self.anchors.push(queued);
+        }
+    }
+
+    fn peek(&self, signals_only: bool) -> Option<&QueuedEvent> {
+        match (self.signals.peek(), self.anchors.peek(), signals_only) {
+            (Some(signal), Some(anchor), false) => {
+                Some(if anchor <= signal { signal } else { anchor })
+            }
+            (Some(signal), _, _) | (_, Some(signal), true) => Some(signal),
+            (_, Some(anchor), false) => Some(anchor),
+            _ => None,
+        }
+    }
+
+    fn pop(&mut self, signals_only: bool) -> Option<BucketEvent> {
+        let take_signal = match (self.signals.peek(), self.anchors.peek(), signals_only) {
+            (Some(signal), Some(anchor), false) => anchor <= signal,
+            (Some(_), _, _) => true,
+            (_, Some(_), false) => false,
+            _ => return None,
+        };
+        if take_signal {
+            self.signals.pop().map(|queued| queued.event)
+        } else {
+            self.anchors.pop().map(|queued| queued.event)
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.signals.is_empty() && self.anchors.is_empty()
+    }
+
+    fn remove_sequence(&mut self, sequence_id: u64) {
+        let matches = |queued: &QueuedEvent| {
+            !matches!(
+                queued.event,
+                BucketEvent::StimulusApply {
+                    sequence_id: Some(id),
+                    ..
+                } if id == sequence_id
+            )
+        };
+        self.signals.retain(matches);
+        self.anchors.retain(matches);
+    }
+
+    fn sequence_remaining(&self, sequence_id: u64) -> usize {
+        self.signals
+            .iter()
+            .chain(self.anchors.iter())
+            .filter(|queued| {
+                matches!(
+                    queued.event,
+                    BucketEvent::StimulusApply {
+                        sequence_id: Some(id),
+                        ..
+                    } if id == sequence_id
+                )
+            })
+            .count()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Scheduler {
-    buckets: BTreeMap<u64, Vec<BucketEvent>>,
+    buckets: BTreeMap<u64, Bucket>,
     next_clock_edge: Option<(u64, Phase)>,
 }
 
@@ -62,15 +171,7 @@ impl Scheduler {
 
     pub fn remove_sequence(&mut self, sequence_id: u64) {
         for bucket in self.buckets.values_mut() {
-            bucket.retain(|event| {
-                !matches!(
-                    event,
-                    BucketEvent::StimulusApply {
-                        sequence_id: Some(id),
-                        ..
-                    } if *id == sequence_id
-                )
-            });
+            bucket.remove_sequence(sequence_id);
         }
         self.buckets.retain(|_, bucket| !bucket.is_empty());
     }
@@ -78,17 +179,8 @@ impl Scheduler {
     pub fn sequence_remaining(&self, sequence_id: u64) -> usize {
         self.buckets
             .values()
-            .flatten()
-            .filter(|event| {
-                matches!(
-                    event,
-                    BucketEvent::StimulusApply {
-                        sequence_id: Some(id),
-                        ..
-                    } if *id == sequence_id
-                )
-            })
-            .count()
+            .map(|bucket| bucket.sequence_remaining(sequence_id))
+            .sum()
     }
 
     /// 桶内最早的 tick；没有待办事件时为 `None`。
@@ -116,20 +208,11 @@ impl Scheduler {
         if tick > limit {
             return None;
         }
-        let (tick, mut bucket) = self.buckets.pop_first()?;
-        let Some(idx) = bucket
-            .iter()
-            .enumerate()
-            .filter(|(_, event)| !signals_only || matches!(event, BucketEvent::SignalChange { .. }))
-            .min_by_key(|(i, e)| (e.delta(), e.priority(), *i))
-            .map(|(i, _)| i)
-        else {
-            self.buckets.insert(tick, bucket);
-            return None;
-        };
-        let event = bucket.remove(idx);
-        if !bucket.is_empty() {
-            self.buckets.insert(tick, bucket);
+        let bucket = self.buckets.get_mut(&tick)?;
+        bucket.peek(signals_only)?;
+        let event = bucket.pop(signals_only)?;
+        if bucket.is_empty() {
+            self.buckets.remove(&tick);
         }
         Some((tick, event))
     }

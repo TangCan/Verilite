@@ -265,7 +265,7 @@ fn level(sim: &Simulator, path: &InstancePath, slot: u8) -> u8 {
 }
 
 /// 某个实例端口所在 net 的波形历史（`tick`, 值）。
-fn waveform(sim: &Simulator, path: &InstancePath, slot: u8) -> Vec<(u64, u8)> {
+fn waveform(sim: &mut Simulator, path: &InstancePath, slot: u8) -> Vec<(u64, u8)> {
     sim.query_waveform(q_net(sim, path, slot))
         .changes
         .iter()
@@ -304,7 +304,7 @@ fn the_counter_waveform_matches_the_golden_table() {
     for _ in 1..golden().len() {
         sim.step_cycle().unwrap();
     }
-    let got = waveform(&sim, &instance_q("u0"), 0);
+    let got = waveform(&mut sim, &instance_q("u0"), 0);
     let (birth, edges) = got.split_first().expect("波形至少有一条上电记录");
     assert_eq!(
         *birth,

@@ -549,7 +549,7 @@ fn applying_an_edit_continues_the_dff_state_and_marks_the_break() {
     let signal = q_net(&g);
     let changes = g
         .sim
-        .as_ref()
+        .as_mut()
         .unwrap()
         .query_waveform(signal)
         .changes

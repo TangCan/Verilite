@@ -6,6 +6,7 @@ use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup};
 use eframe::wgpu::Backends;
 
 fn main() -> eframe::Result {
+    verilite_app::mark_startup();
     // §2.3：DX12 优先，Vulkan 回退；WARP 由 DX12 软件适配器兜底。
     let mut wgpu_options = WgpuConfiguration::default();
     if let WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {

@@ -8,7 +8,9 @@
 //! 与异步 `rst` 端口的有效电平改写（`prim::dff_next`）。两者的结果都写进 `src`，再按 `delta + 1`
 //! 把 net 的新解析值排进同 tick 的桶里。
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use ahash::{AHashMap, AHashSet};
+use std::collections::VecDeque;
+use std::sync::Arc;
 
 use verilite_core::{
     DiagCode, Diagnostic, Direction, EventKind, FlatEndpoint, FlatNetlist, FlatNode, FlatNodeId,
@@ -44,7 +46,7 @@ impl ClockPlan {
 struct BramState {
     depth: usize,
     width: u32,
-    words: HashMap<u64, LogicVec>,
+    words: AHashMap<u64, LogicVec>,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +64,75 @@ pub struct StimulusVectorStatus {
     pub remaining: usize,
 }
 
+#[derive(Debug, Default)]
+struct ControlNets {
+    reset: Option<SignalId>,
+    enable: Option<SignalId>,
+}
+
+#[derive(Debug)]
+struct IdStore<T> {
+    dense: Vec<Option<T>>,
+    sparse: AHashMap<u32, T>,
+}
+
+impl<T> IdStore<T> {
+    fn with_keys(keys: impl IntoIterator<Item = u32>) -> Self {
+        let keys: Vec<u32> = keys.into_iter().collect();
+        let Some(max) = keys.iter().copied().max() else {
+            return Self {
+                dense: Vec::new(),
+                sparse: AHashMap::new(),
+            };
+        };
+        let dense = (max as usize) < keys.len().saturating_mul(4).saturating_add(1024);
+        Self {
+            dense: if dense {
+                (0..=max as usize).map(|_| None).collect()
+            } else {
+                Vec::new()
+            },
+            sparse: AHashMap::new(),
+        }
+    }
+
+    fn from_map(
+        map: impl IntoIterator<Item = (u32, T)>,
+        keys: impl IntoIterator<Item = u32>,
+    ) -> Self {
+        let mut store = Self::with_keys(keys);
+        for (id, value) in map {
+            store.insert(id, value);
+        }
+        store
+    }
+
+    fn get(&self, id: u32) -> Option<&T> {
+        self.dense
+            .get(id as usize)
+            .and_then(Option::as_ref)
+            .or_else(|| self.sparse.get(&id))
+    }
+
+    fn get_mut(&mut self, id: u32) -> Option<&mut T> {
+        if let Some(slot) = self.dense.get_mut(id as usize) {
+            return slot.as_mut();
+        }
+        self.sparse.get_mut(&id)
+    }
+
+    fn insert(&mut self, id: u32, value: T) -> Option<T> {
+        if let Some(slot) = self.dense.get_mut(id as usize) {
+            return slot.replace(value);
+        }
+        self.sparse.insert(id, value)
+    }
+
+    fn contains_key(&self, id: u32) -> bool {
+        self.get(id).is_some()
+    }
+}
+
 #[derive(Debug)]
 pub struct Simulator {
     netlist: FlatNetlist,
@@ -70,27 +141,39 @@ pub struct Simulator {
     clock: Option<ClockPlan>,
     scheduler: Scheduler,
     stimulus_vector: Option<LoadedStimulusVector>,
-    consumed_vector_events: HashSet<(u64, InstancePath)>,
+    consumed_vector_events: AHashSet<(u64, InstancePath)>,
     next_vector_id: u64,
     /// net 的生效值；未被驱动的信号初始为 Z（设计 §7.5）。
-    values: HashMap<SignalId, LogicVec>,
+    values: IdStore<LogicVec>,
+    signal_widths: IdStore<u32>,
+    drivers: IdStore<Vec<FlatNodeId>>,
+    loads: IdStore<Vec<FlatEndpoint>>,
     /// 节点当前驱动值。P0 的交付原语恒为单输出（需求 §7.3），故按节点键控；
     /// 子模块的多输出端口随 T1a-05 降级改按 `FlatEndpoint` 键控。
-    src: HashMap<FlatNodeId, LogicVec>,
-    brams: HashMap<FlatNodeId, BramState>,
+    src: IdStore<LogicVec>,
+    brams: AHashMap<FlatNodeId, BramState>,
     /// Input 的配置值排队区：有主时钟时等下一个上升沿落地（需求 §4.6.1）。
-    pending: HashMap<FlatNodeId, LogicVec>,
-    by_path: HashMap<InstancePath, FlatNodeId>,
+    pending: AHashMap<FlatNodeId, LogicVec>,
+    by_path: AHashMap<InstancePath, FlatNodeId>,
+    paths: AHashMap<FlatNodeId, Arc<InstancePath>>,
     /// 端口 → 所在 net 的只读正向索引。
     ///
     /// `FlatNetlist.ends` 只登记输出侧（节点求值后写回用），输入侧的 net 藏在 `loads` 的键里；
     /// 求值要按端口取输入值，故在 `new` 里把两半合成一份。
-    port_nets: HashMap<FlatEndpoint, SignalId>,
+    port_nets: AHashMap<FlatEndpoint, SignalId>,
+    input_nets: AHashMap<FlatNodeId, Vec<Option<SignalId>>>,
+    data_inputs: AHashMap<FlatNodeId, Vec<(usize, u32)>>,
+    control_nets: AHashMap<FlatNodeId, ControlNets>,
+    output_nets: AHashMap<FlatNodeId, Vec<SignalId>>,
+    output_widths: AHashMap<FlatNodeId, u32>,
+    load_scratch: Vec<FlatEndpoint>,
+    input_scratch: Vec<LogicVec>,
+    output_scratch: Vec<SignalId>,
     /// 每信号 `(tick, 值)` 变化历史，容量 `config.history_capacity`。
-    history: HashMap<SignalId, VecDeque<(u64, LogicVec)>>,
+    history: IdStore<VecDeque<(u64, LogicVec)>>,
     /// 已就同一问题报过一次诊断的集合：初始化与步进中都可能反复命中同一 net / 同一原语类别。
-    warned_seeds: HashSet<NodeKind>,
-    warned_multi: HashSet<SignalId>,
+    warned_seeds: AHashSet<NodeKind>,
+    warned_multi: AHashSet<SignalId>,
     events: Vec<SimEvent>,
     diagnostics: Vec<Diagnostic>,
     /// `query_signal` 对未登记信号的返回值：接口签名不带 `Option`，内核不能因面板画错而 panic。
@@ -103,6 +186,18 @@ impl Simulator {
         let layout = Layout::of(&netlist);
         let brams = new_brams(&netlist);
         let (src, pending) = seeds(&netlist);
+        let values = IdStore::with_keys(netlist.signals.keys().copied());
+        let signal_widths = IdStore::from_map(
+            netlist
+                .signals
+                .iter()
+                .map(|(id, signal)| (*id, signal.width)),
+            netlist.signals.keys().copied(),
+        );
+        let drivers = IdStore::from_map(netlist.drivers.clone(), netlist.signals.keys().copied());
+        let loads = IdStore::from_map(netlist.loads.clone(), netlist.signals.keys().copied());
+        let src = IdStore::from_map(src, netlist.nodes.keys().copied());
+        let history = IdStore::with_keys(netlist.signals.keys().copied());
         let time = TimeCursor {
             cycle: if netlist.has_primary_clock() {
                 Some(0)
@@ -118,17 +213,29 @@ impl Simulator {
             clock: layout.clock,
             scheduler: Scheduler::new(),
             stimulus_vector: None,
-            consumed_vector_events: HashSet::new(),
+            consumed_vector_events: AHashSet::new(),
             next_vector_id: 0,
-            values: HashMap::new(),
+            values,
+            signal_widths,
+            drivers,
+            loads,
             src,
             brams,
             pending,
             by_path: layout.by_path,
+            paths: layout.paths,
             port_nets: layout.port_nets,
-            history: HashMap::new(),
-            warned_seeds: HashSet::new(),
-            warned_multi: HashSet::new(),
+            input_nets: layout.input_nets,
+            data_inputs: layout.data_inputs,
+            control_nets: layout.control_nets,
+            output_nets: layout.output_nets,
+            output_widths: layout.output_widths,
+            load_scratch: Vec::new(),
+            input_scratch: Vec::new(),
+            output_scratch: Vec::new(),
+            history,
+            warned_seeds: AHashSet::new(),
+            warned_multi: AHashSet::new(),
             events: Vec::new(),
             diagnostics: Vec::new(),
             no_signal: LogicVec::from_slice(&[]),
@@ -156,7 +263,7 @@ impl Simulator {
                 .map_err(|error| RebuildError::IncompatibleNetlist(error.to_string()))?;
         }
         let held = self.held_dff_states();
-        let held_brams: HashMap<_, _> = self
+        let held_brams: AHashMap<_, _> = self
             .netlist
             .instance_paths
             .iter()
@@ -170,16 +277,40 @@ impl Simulator {
         let tick = self.time.tick;
         let (src, pending) = seeds(&netlist);
         let src = carry_dff_state(&netlist, &held, src);
+        let values = IdStore::with_keys(netlist.signals.keys().copied());
+        let signal_widths = IdStore::from_map(
+            netlist
+                .signals
+                .iter()
+                .map(|(id, signal)| (*id, signal.width)),
+            netlist.signals.keys().copied(),
+        );
+        let drivers = IdStore::from_map(netlist.drivers.clone(), netlist.signals.keys().copied());
+        let loads = IdStore::from_map(netlist.loads.clone(), netlist.signals.keys().copied());
+        let src = IdStore::from_map(src, netlist.nodes.keys().copied());
+        let history = IdStore::with_keys(netlist.signals.keys().copied());
         self.netlist = netlist;
         self.src = src;
         self.brams = carry_bram_states(&self.netlist, &held_brams, new_brams(&self.netlist));
         self.pending = pending;
         self.by_path = layout.by_path;
+        self.paths = layout.paths;
         self.clock = layout.clock;
         self.port_nets = layout.port_nets;
+        self.input_nets = layout.input_nets;
+        self.data_inputs = layout.data_inputs;
+        self.control_nets = layout.control_nets;
+        self.output_nets = layout.output_nets;
+        self.output_widths = layout.output_widths;
+        self.load_scratch.clear();
+        self.input_scratch.clear();
+        self.output_scratch.clear();
         // net ID 由降级重新编号：旧生效值与旧的多驱动告警集合对新网表没有意义，留着会把冲突报漏。
-        self.values.clear();
-        self.history.clear();
+        self.values = values;
+        self.signal_widths = signal_widths;
+        self.drivers = drivers;
+        self.loads = loads;
+        self.history = history;
         self.warned_multi.clear();
         self.scheduler = Scheduler::new();
         // 时钟重新播种成低电平，故恢复点与初始化同口径：下一个沿就是上升沿，只是锚在当前 tick。
@@ -192,8 +323,8 @@ impl Simulator {
     ///
     /// Input 的待生效值不在其中——它由 `eval::seed` 从新网表的 `stimulus` 重新播种得到，那才是
     /// 面板写入的那一份。
-    fn held_dff_states(&self) -> HashMap<InstancePath, LogicVec> {
-        let mut dff = HashMap::new();
+    fn held_dff_states(&self) -> AHashMap<InstancePath, LogicVec> {
+        let mut dff = AHashMap::new();
         for (node, path) in &self.netlist.instance_paths {
             if self
                 .netlist
@@ -201,7 +332,7 @@ impl Simulator {
                 .get(node)
                 .is_some_and(|flat| flat.kind == NodeKind::Dff)
             {
-                if let Some(value) = self.src.get(node) {
+                if let Some(value) = self.src.get(*node) {
                     dff.insert(path.clone(), value.clone());
                 }
             }
@@ -223,7 +354,7 @@ impl Simulator {
             let width = self.net_width(net);
             let value = self
                 .values
-                .get(&net)
+                .get(net)
                 .cloned()
                 .unwrap_or_else(|| LogicVec::filled(width, Logic4::Z));
             self.record_history(net, &value);
@@ -232,7 +363,9 @@ impl Simulator {
             .netlist
             .nodes
             .iter()
-            .filter(|(node, flat)| Self::is_driver_node(flat) && !self.src.contains_key(node))
+            .filter(|(node, _)| {
+                self.output_widths.contains_key(node) && !self.src.contains_key(**node)
+            })
             .map(|(_, flat)| flat.kind)
             .collect();
         for kind in unevaluated {
@@ -242,13 +375,6 @@ impl Simulator {
             self.scheduler
                 .set_next_clock_edge(Some((first_edge, Phase::Rising)));
         }
-    }
-
-    /// 驱动侧节点（有输出端口）才是 net 的来源；`Output` / 子图端口只是负载，不该被求值。
-    fn is_driver_node(node: &FlatNode) -> bool {
-        node.ports
-            .iter()
-            .any(|port| port.direction == Direction::Out)
     }
 
     /// net ID 升序：不动点迭代与诊断顺序都要可复现（设计 §14.1 R-04）。
@@ -261,13 +387,7 @@ impl Simulator {
     /// 需要求值的节点，按 ID 升序。源节点也在其中：`prim::evaluate` 对它们返回
     /// `NotEvaluable`，不会覆盖激励写入的驱动值。
     fn evaluable_nodes(&self) -> Vec<FlatNodeId> {
-        let mut nodes: Vec<FlatNodeId> = self
-            .netlist
-            .nodes
-            .iter()
-            .filter(|(_, flat)| Self::is_driver_node(flat))
-            .map(|(node, _)| *node)
-            .collect();
+        let mut nodes: Vec<FlatNodeId> = self.output_widths.keys().copied().collect();
         nodes.sort_unstable();
         nodes
     }
@@ -277,7 +397,7 @@ impl Simulator {
         let mut changed = false;
         for net in self.sorted_nets() {
             let value = self.resolve_net(net);
-            if self.values.get(&net) != Some(&value) {
+            if self.values.get(net) != Some(&value) {
                 self.values.insert(net, value);
                 changed = true;
             }
@@ -313,25 +433,37 @@ impl Simulator {
     /// 未登记的情况有三种，都不动 `src`：源节点的值来自激励、DFF 本次不改状态、求值还没写。
     /// 最后一种让 net 解析不出驱动值，按 X 走，并由 `bootstrap` 按原语类别发一条可见诊断。
     fn evaluate_node(&mut self, node: FlatNodeId) -> bool {
+        let Some(&width) = self.output_widths.get(&node) else {
+            return false;
+        };
         let next = {
             let Some(flat) = self.netlist.nodes.get(&node) else {
                 return false;
             };
-            let width = prim::output_width(flat);
             if flat.kind == NodeKind::Dff {
                 self.dff_initial_state(node, &flat.params, width)
             } else if flat.kind == NodeKind::Bram {
                 Some(self.bram_read(node, width))
             } else {
-                let ins = self.data_inputs(node);
-                match prim::evaluate(flat.kind, &flat.params, &ins, width) {
+                let mut ins = std::mem::take(&mut self.input_scratch);
+                ins.clear();
+                if let Some(inputs) = self.data_inputs.get(&node) {
+                    ins.extend(
+                        inputs
+                            .iter()
+                            .map(|(index, width)| self.port_value(node, *index, *width)),
+                    );
+                }
+                let outcome = prim::evaluate(flat.kind, &flat.params, &ins, width);
+                self.input_scratch = ins;
+                match outcome {
                     prim::Outcome::Value(value) => Some(value),
                     prim::Outcome::NotEvaluable | prim::Outcome::Undelivered => None,
                 }
             }
         };
         let Some(value) = next else { return false };
-        if self.src.get(&node).is_some_and(|held| *held == value) {
+        if self.src.get(node).is_some_and(|held| *held == value) {
             return false;
         }
         self.src.insert(node, value);
@@ -351,19 +483,6 @@ impl Simulator {
         }
         let hold = LogicVec::filled(width, Logic4::Zero);
         prim::dff_next(params, DffEvent::Reset, &hold, true, true, width)
-    }
-
-    /// 数据输入端口的当前值，按端口顺序（`in0..inN`）。未连接的输入取 Z（需求 §4.6.3）。
-    fn data_inputs(&self, node: FlatNodeId) -> Vec<LogicVec> {
-        let Some(flat) = self.netlist.nodes.get(&node) else {
-            return Vec::new();
-        };
-        flat.ports
-            .iter()
-            .enumerate()
-            .filter(|(_, port)| port.direction == Direction::In && port.kind == PortKind::Data)
-            .map(|(index, port)| self.port_value(node, index, port.width))
-            .collect()
     }
 
     fn bram_port(&self, node: FlatNodeId, role: &str) -> Option<(usize, u32)> {
@@ -439,9 +558,10 @@ impl Simulator {
 
     /// 按时序节点的端口顺序取第 `index` 个数据输入（`Dff.d`）；没有数据端口是畸形网表，取 X。
     fn first_data_input(&self, node: FlatNodeId, width: u32) -> LogicVec {
-        self.data_inputs(node)
-            .into_iter()
-            .next()
+        self.data_inputs
+            .get(&node)
+            .and_then(|inputs| inputs.first())
+            .map(|(index, width)| self.port_value(node, *index, *width))
             .unwrap_or_else(|| LogicVec::filled(width, Logic4::X))
     }
 
@@ -450,13 +570,19 @@ impl Simulator {
     /// 槽位会随 DFF 的 `reset` / `enable` 关闭而增删（naming 规则一），故按 `PortKind` 找而不按
     /// 下标；`ends` 缺项即该端口未连线。
     fn port_net(&self, node: FlatNodeId, kind: PortKind) -> Option<SignalId> {
-        self.port_index(node, Direction::In, kind)
-            .and_then(|index| {
-                self.net_at(FlatEndpoint {
-                    node,
-                    port: index as u8,
-                })
-            })
+        let controls = self.control_nets.get(&node)?;
+        match kind {
+            PortKind::Reset => controls.reset,
+            PortKind::Enable => controls.enable,
+            _ => self
+                .port_index(node, Direction::In, kind)
+                .and_then(|index| {
+                    self.net_at(FlatEndpoint {
+                        node,
+                        port: index as u8,
+                    })
+                }),
+        }
     }
 
     fn net_at(&self, endpoint: FlatEndpoint) -> Option<SignalId> {
@@ -473,10 +599,13 @@ impl Simulator {
     }
 
     fn port_value(&self, node: FlatNodeId, index: usize, width: u32) -> LogicVec {
-        match self.net_at(FlatEndpoint {
-            node,
-            port: index as u8,
-        }) {
+        match self
+            .input_nets
+            .get(&node)
+            .and_then(|ports| ports.get(index))
+            .copied()
+            .flatten()
+        {
             Some(net) => self.net_value(net),
             None => LogicVec::filled(width, Logic4::Z),
         }
@@ -486,7 +615,7 @@ impl Simulator {
     fn net_value(&self, net: SignalId) -> LogicVec {
         let width = self.net_width(net);
         self.values
-            .get(&net)
+            .get(net)
             .cloned()
             .unwrap_or_else(|| LogicVec::filled(width, Logic4::Z))
     }
@@ -495,9 +624,8 @@ impl Simulator {
     /// （需求 §4.6.9），DFF 参数里没有极性。组合逻辑或子图边界驱动的复位网络按高有效。
     fn is_reset_asserted(&self, net: SignalId) -> bool {
         let active = self
-            .netlist
             .drivers
-            .get(&net)
+            .get(net)
             .and_then(|drivers| {
                 drivers.iter().find_map(|driver| {
                     let path = self.netlist.instance_paths.get(driver)?;
@@ -569,7 +697,7 @@ impl Simulator {
     }
 
     pub fn query_signal(&self, id: SignalId) -> &LogicVec {
-        self.values.get(&id).unwrap_or(&self.no_signal)
+        self.values.get(id).unwrap_or(&self.no_signal)
     }
 
     /// 某实例的某端口落在哪个 net 上：GUI 连线着色与波形取迹的读数入口（设计 §7.7）。
@@ -581,13 +709,12 @@ impl Simulator {
         self.net_at(FlatEndpoint { node, port: slot })
     }
 
-    pub fn query_waveform(&self, id: SignalId) -> crate::time::WaveSlice<'_> {
+    pub fn query_waveform(&mut self, id: SignalId) -> crate::time::WaveSlice<'_> {
+        if let Some(history) = self.history.get_mut(id) {
+            history.make_contiguous();
+        }
         crate::time::WaveSlice {
-            changes: self
-                .history
-                .get(&id)
-                .map(|h| h.as_slices().0)
-                .unwrap_or(&[]),
+            changes: self.history.get(id).map(|h| h.as_slices().0).unwrap_or(&[]),
         }
     }
 
@@ -621,7 +748,7 @@ impl Simulator {
             return Err(StimulusVectorError::NoEvents);
         }
         let base_tick = self.time.tick;
-        let mut keys = HashSet::new();
+        let mut keys = AHashSet::new();
         for event in &vector.events {
             base_tick
                 .checked_add(event.tick)
@@ -671,7 +798,7 @@ impl Simulator {
         netlist: &FlatNetlist,
         vector: &StimulusVector,
     ) -> Result<(), StimulusVectorError> {
-        let by_path: HashMap<_, _> = netlist
+        let by_path: AHashMap<_, _> = netlist
             .instance_paths
             .iter()
             .map(|(node, path)| (path, node))
@@ -944,27 +1071,28 @@ impl Simulator {
     /// net 变化后处理它的负载：组合节点重求值，DFF 只在敏感沿与异步复位下改状态，
     /// 变化结果以 `delta + 1` 排进同 tick 的桶（设计 §7.2）。
     fn propagate_downstream(&mut self, signal: SignalId, old: &LogicVec, delta: u32) {
-        let Some(loads) = self.netlist.loads.get(&signal).cloned() else {
+        let Some(loads) = self.loads.get(signal) else {
             return;
         };
-        for load in loads {
-            let Some(flat) = self.netlist.nodes.get(&load.node) else {
+        let mut scratch = std::mem::take(&mut self.load_scratch);
+        scratch.clear();
+        scratch.extend_from_slice(loads);
+        for load in scratch.drain(..) {
+            let Some(kind) = self.netlist.nodes.get(&load.node).map(|flat| flat.kind) else {
                 continue;
             };
-            let (drives, is_dff) = (Self::is_driver_node(flat), flat.kind == NodeKind::Dff);
-            if !drives {
+            if !self.output_widths.contains_key(&load.node) {
                 continue;
             }
-            if is_dff {
+            if kind == NodeKind::Dff {
                 let next = self.dff_state_after(load.node, load.port, signal, old);
                 let Some(value) = next else { continue };
-                if self.src.get(&load.node).is_some_and(|held| *held == value) {
+                if self.src.get(load.node).is_some_and(|held| *held == value) {
                     continue;
                 }
                 self.src.insert(load.node, value);
             } else {
-                if flat.kind == NodeKind::Bram
-                    && self.is_bram_posedge(load.node, load.port, signal, old)
+                if kind == NodeKind::Bram && self.is_bram_posedge(load.node, load.port, signal, old)
                 {
                     self.write_bram(load.node);
                 }
@@ -972,15 +1100,22 @@ impl Simulator {
             }
             self.push_outputs(load.node, delta);
         }
+        self.load_scratch = scratch;
     }
 
     /// 把节点每个输出 net 的新解析值排到 `delta + 1`；同值不排。
     fn push_outputs(&mut self, node: FlatNodeId, delta: u32) {
+        let Some(outputs) = self.output_nets.get(&node) else {
+            return;
+        };
+        let mut scratch = std::mem::take(&mut self.output_scratch);
+        scratch.clear();
+        scratch.extend_from_slice(outputs);
         let tick = self.time.tick;
         let next = delta + 1;
-        for net in self.output_nets(node) {
+        for net in scratch.drain(..) {
             let value = self.resolve_net(net);
-            if self.values.get(&net) == Some(&value) {
+            if self.values.get(net) == Some(&value) {
                 continue;
             }
             self.scheduler.push(
@@ -992,18 +1127,26 @@ impl Simulator {
                 },
             );
         }
+        self.output_scratch = scratch;
     }
 
     /// 源节点写入驱动值，并把它每个输出 net 的解析结果立即落地（源写入不是组合链的一环）。
     fn drive_source(&mut self, node: FlatNodeId, value: LogicVec, kind: EventKind) {
         self.src.insert(node, value);
+        let Some(outputs) = self.output_nets.get(&node) else {
+            return;
+        };
+        let mut scratch = std::mem::take(&mut self.output_scratch);
+        scratch.clear();
+        scratch.extend_from_slice(outputs);
         let delta = self.time.delta;
-        for net in self.output_nets(node) {
+        for net in scratch.drain(..) {
             let resolved = self.resolve_net(net);
             if let Some(old) = self.apply_signal_change(net, resolved, kind) {
                 self.propagate_downstream(net, &old, delta);
             }
         }
+        self.output_scratch = scratch;
     }
 
     /// 主时钟沿：上升沿提交 Input 的排队值并把周期数 +1，然后按相位驱动时钟 net（需求 §4.6.1 / §4.6.7）。
@@ -1165,15 +1308,17 @@ impl Simulator {
     /// §7.5 多驱动判据：无驱动 → Z，驱动一致 → 该值，冲突 → X 并就该 net 报一次 Warning。
     fn resolve_net(&mut self, net: SignalId) -> LogicVec {
         let width = self.net_width(net);
-        let drivers = self.netlist.drivers.get(&net).cloned().unwrap_or_default();
-        let Some(first) = drivers.first().copied() else {
-            return LogicVec::filled(width, Logic4::Z);
+        let drivers = match self.drivers.get(net) {
+            Some(drivers) if !drivers.is_empty() => drivers.as_slice(),
+            _ => return LogicVec::filled(width, Logic4::Z),
         };
+        let first = drivers[0];
         let value = self.driver_value(first, width);
         if drivers[1..]
             .iter()
             .any(|node| self.driver_value(*node, width) != value)
         {
+            let drivers = drivers.to_vec();
             self.warn_multi_driver(net, &drivers);
             return LogicVec::filled(width, Logic4::X);
         }
@@ -1182,56 +1327,35 @@ impl Simulator {
 
     /// 未登记驱动值的节点按 X 参与解析：求值未交付不能伪装成确定值。
     fn driver_value(&self, node: FlatNodeId, width: u32) -> LogicVec {
-        match self.src.get(&node) {
+        match self.src.get(node) {
             Some(value) if value.width == width => value.clone(),
             _ => LogicVec::filled(width, Logic4::X),
         }
     }
 
-    /// 节点每个输出端口所在 net；`port_nets` 缺项即该端口未连线，没有 net 可写。
-    fn output_nets(&self, node: FlatNodeId) -> Vec<SignalId> {
-        let Some(flat) = self.netlist.nodes.get(&node) else {
-            return Vec::new();
-        };
-        flat.ports
-            .iter()
-            .enumerate()
-            .filter(|(_, port)| port.direction == Direction::Out)
-            .filter_map(|(index, _)| {
-                self.net_at(FlatEndpoint {
-                    node,
-                    port: index as u8,
-                })
-            })
-            .collect()
-    }
-
     fn net_width(&self, net: SignalId) -> u32 {
-        self.netlist
-            .signals
-            .get(&net)
-            .map_or(0, |signal| signal.width)
+        self.signal_widths.get(net).copied().unwrap_or(0)
     }
 
     /// 事件归属的实例路径取首个驱动节点登记的路径（`SimEvent::path` 仅供面板定位）。
-    fn driver_path(&self, net: SignalId) -> Option<InstancePath> {
-        self.netlist
-            .drivers
-            .get(&net)?
+    fn driver_path(&self, net: SignalId) -> Option<Arc<InstancePath>> {
+        self.drivers
+            .get(net)?
             .first()
-            .and_then(|node| self.netlist.instance_paths.get(node))
+            .and_then(|node| self.paths.get(node))
             .cloned()
     }
 
     fn record_history(&mut self, signal: SignalId, value: &LogicVec) {
         let capacity = self.config.history_capacity;
-        let history = self.history.entry(signal).or_default();
+        if !self.history.contains_key(signal) {
+            self.history.insert(signal, VecDeque::new());
+        }
+        let history = self.history.get_mut(signal).expect("history entry");
         history.push_back((self.time.tick, value.clone()));
         while history.len() > capacity {
             history.pop_front();
         }
-        // `query_waveform` 走 `as_slices().0`，只返回前一段：裁剪后必须压实成单段。
-        history.make_contiguous();
     }
 
     /// 「求值未交付」按原语类别各报一次：未实现必须是可见诊断，不能静默降级成 X。
@@ -1266,7 +1390,7 @@ impl Simulator {
             DiagCode::MultiDriver,
             format!("net {net} is driven by conflicting sources: [{nodes}]"),
         );
-        diagnostic.path = self.driver_path(net);
+        diagnostic.path = self.driver_path(net).map(|path| (*path).clone());
         self.diagnostics.push(diagnostic);
     }
 
@@ -1294,39 +1418,108 @@ fn init_check(netlist: &FlatNetlist) -> Result<(), SimInitError> {
 
 /// 只由网表导出的三张索引，`new` 与 `rebuild` 共用一份建法。
 struct Layout {
-    by_path: HashMap<InstancePath, FlatNodeId>,
+    by_path: AHashMap<InstancePath, FlatNodeId>,
+    paths: AHashMap<FlatNodeId, Arc<InstancePath>>,
     clock: Option<ClockPlan>,
-    port_nets: HashMap<FlatEndpoint, SignalId>,
+    port_nets: AHashMap<FlatEndpoint, SignalId>,
+    input_nets: AHashMap<FlatNodeId, Vec<Option<SignalId>>>,
+    data_inputs: AHashMap<FlatNodeId, Vec<(usize, u32)>>,
+    control_nets: AHashMap<FlatNodeId, ControlNets>,
+    output_nets: AHashMap<FlatNodeId, Vec<SignalId>>,
+    output_widths: AHashMap<FlatNodeId, u32>,
 }
 
 impl Layout {
     fn of(netlist: &FlatNetlist) -> Self {
-        let by_path: HashMap<InstancePath, FlatNodeId> = netlist
+        let by_path: AHashMap<InstancePath, FlatNodeId> = netlist
             .instance_paths
             .iter()
             .map(|(node, path)| (path.clone(), *node))
             .collect();
+        let paths = netlist
+            .instance_paths
+            .iter()
+            .map(|(node, path)| (*node, Arc::new(path.clone())))
+            .collect();
         let clock = clock_plan(netlist, &by_path);
         // `ends` 只登记输出侧，输入侧的 net 藏在 `loads` 的键里，两半合成一份才够用。
-        let mut port_nets: HashMap<FlatEndpoint, SignalId> = netlist.ends.clone();
+        let mut port_nets: AHashMap<FlatEndpoint, SignalId> = netlist
+            .ends
+            .iter()
+            .map(|(endpoint, net)| (*endpoint, *net))
+            .collect();
         for (net, loads) in &netlist.loads {
             for endpoint in loads {
                 port_nets.insert(*endpoint, *net);
             }
         }
+        let mut input_nets = AHashMap::new();
+        let mut data_inputs = AHashMap::new();
+        let mut control_nets = AHashMap::new();
+        let mut output_nets = AHashMap::new();
+        let mut output_widths = AHashMap::new();
+        for (node, flat) in &netlist.nodes {
+            let mut inputs = Vec::with_capacity(flat.ports.len());
+            let mut data = Vec::new();
+            let mut controls = ControlNets::default();
+            let mut width = None;
+            let mut outputs = Vec::new();
+            for (index, port) in flat.ports.iter().enumerate() {
+                let net = port_nets
+                    .get(&FlatEndpoint {
+                        node: *node,
+                        port: index as u8,
+                    })
+                    .copied();
+                inputs.push(net);
+                match (port.direction, port.kind) {
+                    (Direction::In, PortKind::Data) => data.push((index, port.width)),
+                    (Direction::In, PortKind::Reset) => controls.reset = net,
+                    (Direction::In, PortKind::Enable) => controls.enable = net,
+                    _ => {}
+                }
+                if port.direction != Direction::Out {
+                    continue;
+                }
+                width.get_or_insert(port.width);
+                if let Some(net) = net {
+                    outputs.push(net);
+                }
+            }
+            input_nets.insert(*node, inputs);
+            if !data.is_empty() {
+                data_inputs.insert(*node, data);
+            }
+            control_nets.insert(*node, controls);
+            if let Some(width) = width {
+                output_widths.insert(*node, width);
+                output_nets.insert(*node, outputs);
+            }
+        }
         Self {
             by_path,
+            paths,
             clock,
             port_nets,
+            input_nets,
+            data_inputs,
+            control_nets,
+            output_nets,
+            output_widths,
         }
     }
 }
 
 /// 按激励与 `init` 给每个节点播种驱动值，顺带收集 Input 的待生效排队值。
-fn seeds(netlist: &FlatNetlist) -> (HashMap<FlatNodeId, LogicVec>, HashMap<FlatNodeId, LogicVec>) {
+fn seeds(
+    netlist: &FlatNetlist,
+) -> (
+    AHashMap<FlatNodeId, LogicVec>,
+    AHashMap<FlatNodeId, LogicVec>,
+) {
     let has_primary_clock = netlist.has_primary_clock();
-    let mut src = HashMap::new();
-    let mut pending = HashMap::new();
+    let mut src = AHashMap::new();
+    let mut pending = AHashMap::new();
     for (node, flat) in &netlist.nodes {
         let stimulus = netlist
             .instance_paths
@@ -1352,9 +1545,9 @@ fn seeds(netlist: &FlatNetlist) -> (HashMap<FlatNodeId, LogicVec>, HashMap<FlatN
 /// 「求值未交付」，那是另一回事（原语没实现），混在一起就查不下去了。
 fn carry_dff_state(
     netlist: &FlatNetlist,
-    held: &HashMap<InstancePath, LogicVec>,
-    mut src: HashMap<FlatNodeId, LogicVec>,
-) -> HashMap<FlatNodeId, LogicVec> {
+    held: &AHashMap<InstancePath, LogicVec>,
+    mut src: AHashMap<FlatNodeId, LogicVec>,
+) -> AHashMap<FlatNodeId, LogicVec> {
     for (node, flat) in &netlist.nodes {
         if flat.kind != NodeKind::Dff {
             continue;
@@ -1379,7 +1572,7 @@ fn carry_dff_state(
 /// 使「万一出现两个」时的调度结果仍可复现。
 fn clock_plan(
     netlist: &FlatNetlist,
-    by_path: &HashMap<InstancePath, FlatNodeId>,
+    by_path: &AHashMap<InstancePath, FlatNodeId>,
 ) -> Option<ClockPlan> {
     let mut primaries: Vec<&InstancePath> = netlist
         .stimulus
@@ -1411,7 +1604,7 @@ fn bram_params(flat: &FlatNode) -> Option<(usize, u32)> {
     }
 }
 
-fn new_brams(netlist: &FlatNetlist) -> HashMap<FlatNodeId, BramState> {
+fn new_brams(netlist: &FlatNetlist) -> AHashMap<FlatNodeId, BramState> {
     netlist
         .nodes
         .iter()
@@ -1422,7 +1615,7 @@ fn new_brams(netlist: &FlatNetlist) -> HashMap<FlatNodeId, BramState> {
                     BramState {
                         depth,
                         width,
-                        words: HashMap::new(),
+                        words: AHashMap::new(),
                     },
                 )
             })
@@ -1432,9 +1625,9 @@ fn new_brams(netlist: &FlatNetlist) -> HashMap<FlatNodeId, BramState> {
 
 fn carry_bram_states(
     netlist: &FlatNetlist,
-    held: &HashMap<InstancePath, BramState>,
-    mut states: HashMap<FlatNodeId, BramState>,
-) -> HashMap<FlatNodeId, BramState> {
+    held: &AHashMap<InstancePath, BramState>,
+    mut states: AHashMap<FlatNodeId, BramState>,
+) -> AHashMap<FlatNodeId, BramState> {
     for (node, flat) in &netlist.nodes {
         let Some(path) = netlist.instance_paths.get(node) else {
             continue;
@@ -1496,7 +1689,7 @@ fn inactive_level(active_low: bool) -> Logic4 {
 /// §9.2 的「信号 ID 冲突」在 `signals` 映射里不可观测（键唯一），能观测的是驱动表：
 /// 同一节点在同一个信号的驱动列表里出现两次，即降级把一条连线登记了两遍。
 fn first_duplicate(drivers: &[FlatNodeId]) -> Option<FlatNodeId> {
-    let mut seen = HashSet::new();
+    let mut seen = AHashSet::new();
     for id in drivers {
         if !seen.insert(*id) {
             return Some(*id);
@@ -1562,6 +1755,25 @@ mod tests {
             primary: true,
             running: false,
         }
+    }
+
+    #[test]
+    fn id_store_uses_dense_slots_and_sparse_fallback_without_losing_entries() {
+        let mut dense = IdStore::from_map([(2, "two"), (5, "five")], [2, 5]);
+        assert_eq!(dense.get(2), Some(&"two"));
+        assert_eq!(dense.get(5), Some(&"five"));
+        assert_eq!(dense.get(3), None);
+        *dense.get_mut(2).unwrap() = "updated";
+        assert_eq!(dense.insert(6, "outside dense"), None);
+        assert_eq!(dense.get(6), Some(&"outside dense"));
+
+        let mut sparse = IdStore::from_map([(2, "low"), (1_000_000, "high")], [2, 1_000_000]);
+        assert!(sparse.dense.is_empty());
+        assert_eq!(sparse.get(2), Some(&"low"));
+        assert_eq!(sparse.get(1_000_000), Some(&"high"));
+        assert!(!sparse.contains_key(999_999));
+        assert_eq!(sparse.insert(1_000_000, "replaced"), Some("high"));
+        assert_eq!(sparse.get(1_000_000), Some(&"replaced"));
     }
 
     /// 一个节点的建图意图：源节点没有输入 net，负载节点的输入 net 由别的节点驱动。
@@ -2400,8 +2612,24 @@ mod tests {
             );
             sim.step_event().unwrap();
         }
+        assert_eq!(
+            sim.history
+                .get(1)
+                .unwrap()
+                .iter()
+                .map(|c| c.0)
+                .collect::<Vec<_>>(),
+            vec![6, 7, 8],
+            "容量外的旧变化被丢弃"
+        );
+        sim.history.get_mut(1).unwrap().rotate_left(1);
+        let (first, second) = sim.history.get(1).unwrap().as_slices();
+        assert!(
+            !first.is_empty() && !second.is_empty(),
+            "历史已跨过 VecDeque 环边界"
+        );
         let seen: Vec<u64> = sim.query_waveform(1).changes.iter().map(|c| c.0).collect();
-        assert_eq!(seen, vec![6, 7, 8], "容量外的旧变化被丢弃且切片视图连续");
+        assert_eq!(seen, vec![7, 8, 6], "切片视图连续且保持队列逻辑顺序");
     }
 
     #[test]

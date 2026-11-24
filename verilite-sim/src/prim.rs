@@ -15,6 +15,7 @@ use std::cmp::Ordering;
 
 use verilite_core::{
     Direction, Edge, FlatNode, Logic4, LogicVec, NodeKind, PrimitiveParams, ResetKind, ResizeMode,
+    SmallVec,
 };
 
 /// 一次组合求值的结果。
@@ -45,11 +46,14 @@ fn xvec(width: u32) -> LogicVec {
 /// 补 `Zero` 即需求 §4.6.4 的 `ZeroExtend` 与 `Truncate`；要求等位宽的运算补 `X`，
 /// 让位宽不一致留在结果里而不是被静默填成 0。
 fn align(value: &LogicVec, width: u32, pad: Logic4) -> LogicVec {
-    let mut bits = Vec::with_capacity(width as usize);
-    for index in 0..width {
-        bits.push(bit_at(value, index, pad));
+    if value.width == width {
+        return value.clone();
     }
-    LogicVec::from_slice(&bits)
+    LogicVec::from_bits(
+        (0..width)
+            .map(|index| bit_at(value, index, pad))
+            .collect::<SmallVec<_>>(),
+    )
 }
 
 /// 取第 `index` 位；越界取 `pad`。
@@ -62,7 +66,13 @@ fn has_unknown(value: &LogicVec) -> bool {
 }
 
 fn map_bits(value: &LogicVec, op: fn(Logic4) -> Logic4) -> LogicVec {
-    LogicVec::from_slice(&value.bits.iter().map(|bit| op(*bit)).collect::<Vec<_>>())
+    LogicVec::from_bits(
+        value
+            .bits
+            .iter()
+            .map(|bit| op(*bit))
+            .collect::<SmallVec<_>>(),
+    )
 }
 
 /// 把全部数据输入对齐到 `width` 后逐位归约；`And` / `Or` / `Xor` 共用（需求 §4.6.4：等位宽）。
@@ -73,12 +83,12 @@ fn bitwise(ins: &[LogicVec], width: u32, op: fn(Logic4, Logic4) -> Logic4) -> Lo
     let mut acc = align(first, width, Logic4::X);
     for next in &ins[1..] {
         let rhs = align(next, width, Logic4::X);
-        acc = LogicVec::from_slice(
-            &acc.bits
+        acc = LogicVec::from_bits(
+            acc.bits
                 .iter()
                 .zip(rhs.bits.iter())
                 .map(|(a, b)| op(*a, *b))
-                .collect::<Vec<_>>(),
+                .collect::<SmallVec<_>>(),
         );
     }
     acc
@@ -89,8 +99,8 @@ fn bitwise(ins: &[LogicVec], width: u32, op: fn(Logic4, Logic4) -> Logic4) -> Lo
 /// `subtract` 用 `a + ~b + 1` 实现，初值即借位入；最高位进位丢弃（需求 §4.6.4：结果同目标位宽）。
 fn ripple(lhs: &[Logic4], rhs: &[Logic4], subtract: bool) -> LogicVec {
     let mut carry = subtract;
-    let mut bits = Vec::with_capacity(lhs.len());
-    for (a, b) in lhs.iter().zip(rhs.iter()) {
+    let mut bits = SmallVec::with_capacity(lhs.len());
+    for (a, b) in lhs.iter().zip(rhs) {
         let x = *a == Logic4::One;
         let y = (*b == Logic4::One) ^ subtract;
         bits.push(if x ^ y ^ carry {
@@ -100,7 +110,7 @@ fn ripple(lhs: &[Logic4], rhs: &[Logic4], subtract: bool) -> LogicVec {
         });
         carry = (x && y) || ((x || y) && carry);
     }
-    LogicVec::from_slice(&bits)
+    LogicVec::from_bits(bits)
 }
 
 /// `Add` / `Sub`：两输入先 Resize 到赋值目标位宽，任一操作数含 X/Z 则整结果取 X（需求 §4.6.4）。

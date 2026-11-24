@@ -4,6 +4,8 @@ pub mod app;
 pub mod bridge;
 pub mod diag;
 pub mod error;
+pub mod performance;
+pub mod startup;
 pub mod ui;
 pub mod waveform_export;
 
@@ -14,3 +16,4 @@ pub use bridge::{
 };
 pub use diag::{DiagnosticSink, DEFAULT_CAPACITY};
 pub use error::ApplyError;
+pub use startup::mark_startup;

@@ -25,7 +25,11 @@ pub enum WaveformFormat {
     Csv,
 }
 
-pub fn collect_signals(sim: &SimHandle, project: &Project, graph: GraphId) -> Vec<WaveformSignal> {
+pub fn collect_signals(
+    sim: &mut SimHandle,
+    project: &Project,
+    graph: GraphId,
+) -> Vec<WaveformSignal> {
     let Some(g) = project.graphs.get(&graph) else {
         return Vec::new();
     };
@@ -122,7 +126,7 @@ pub fn render_csv(signals: &[WaveformSignal], cycle_ticks: Option<u64>) -> Strin
 pub fn export_file(
     path: &str,
     format: WaveformFormat,
-    sim: Option<&SimHandle>,
+    sim: Option<&mut SimHandle>,
     editor: &EditorHandle,
     graph: GraphId,
     sink: &mut DiagnosticSink,

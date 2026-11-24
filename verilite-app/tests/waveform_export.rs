@@ -192,8 +192,8 @@ fn parse_csv(text: &str) -> Vec<(u64, Option<u64>, String, String)> {
 
 #[test]
 fn parsed_vcd_and_csv_match_the_simulator_change_points() {
-    let (editor, sim) = clocked_fixture();
-    let signals = collect_signals(&sim, editor.project(), 0);
+    let (editor, mut sim) = clocked_fixture();
+    let signals = collect_signals(&mut sim, editor.project(), 0);
     assert_eq!(signals.len(), 2, "clk 与 d/q 两个已连接 net");
     assert!(signals.iter().all(|signal| !signal.changes.is_empty()));
 
@@ -304,8 +304,8 @@ fn collection_is_not_limited_by_the_rendering_trace_cap() {
     assert_eq!(outputs.len(), MAX_TRACES + 1);
     let mut editor = EditorHandle::new(project);
     let netlist = editor.apply().unwrap();
-    let sim = SimHandle::with_defaults(netlist).unwrap();
-    let signals = collect_signals(&sim, editor.project(), 0);
+    let mut sim = SimHandle::with_defaults(netlist).unwrap();
+    let signals = collect_signals(&mut sim, editor.project(), 0);
     assert!(signals.len() > MAX_TRACES, "实得 {} 条", signals.len());
 }
 
@@ -316,7 +316,7 @@ fn export_admission_rejections_do_not_write_or_change_state() {
         std::process::id()
     ));
     std::fs::write(&path, "keep me").unwrap();
-    let (mut editor, sim) = clocked_fixture();
+    let (mut editor, mut sim) = clocked_fixture();
     let before = editor.project().to_json().unwrap();
     let before_time = sim.time();
     let mut sink = DiagnosticSink::new();
@@ -324,7 +324,7 @@ fn export_admission_rejections_do_not_write_or_change_state() {
     assert!(!verilite_app::waveform_export::export_file(
         "",
         verilite_app::waveform_export::WaveformFormat::Vcd,
-        Some(&sim),
+        Some(&mut sim),
         &editor,
         0,
         &mut sink
@@ -344,7 +344,7 @@ fn export_admission_rejections_do_not_write_or_change_state() {
     assert!(!verilite_app::waveform_export::export_file(
         path.to_str().unwrap(),
         verilite_app::waveform_export::WaveformFormat::Vcd,
-        Some(&sim),
+        Some(&mut sim),
         &editor,
         99,
         &mut sink
@@ -354,7 +354,7 @@ fn export_admission_rejections_do_not_write_or_change_state() {
     assert!(!verilite_app::waveform_export::export_file(
         std::env::temp_dir().to_str().unwrap(),
         verilite_app::waveform_export::WaveformFormat::Csv,
-        Some(&sim),
+        Some(&mut sim),
         &editor,
         0,
         &mut sink
@@ -373,7 +373,7 @@ fn export_admission_rejections_do_not_write_or_change_state() {
     assert!(!verilite_app::waveform_export::export_file(
         path.to_str().unwrap(),
         verilite_app::waveform_export::WaveformFormat::Vcd,
-        Some(&sim),
+        Some(&mut sim),
         &editor,
         0,
         &mut sink

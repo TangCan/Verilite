@@ -24,7 +24,7 @@ fn output_trace(project: &Project, context: &str) -> Vec<(u64, LogicVec)> {
     let flat = lower_to_flat(project, project.root).unwrap_or_else(|error| {
         panic!("{context} should lower: {error:?}");
     });
-    let sim = Simulator::new(flat, SimConfig::default())
+    let mut sim = Simulator::new(flat, SimConfig::default())
         .unwrap_or_else(|error| panic!("{context} should simulate: {error:?}"));
     let net = sim
         .signal_of_port(&InstancePath::root("y"), 0)

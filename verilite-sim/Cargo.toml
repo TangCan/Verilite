@@ -6,5 +6,6 @@ license.workspace = true
 description = "Verilite event-driven simulation kernel"
 
 [dependencies]
+ahash = { version = "0.8", default-features = false, features = ["std"] }
 verilite-core.workspace = true
 thiserror.workspace = true

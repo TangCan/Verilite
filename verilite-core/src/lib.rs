@@ -21,7 +21,7 @@ pub use editor::{
     GraphEditor, PortSpec,
 };
 pub use error::{EditError, LoadError, LowerError};
-pub use event::{EventKind, Phase, SimEvent};
+pub use event::{EventKind, Phase, SharedInstancePath, SimEvent};
 pub use graph::{
     CircuitGraph, Direction, Edge, FlatNodeId, GraphId, Node, NodeId, NodeKind, Port, PortId,
     PortKind, PrimitiveParams, ResetKind, ResizeMode, SignalId, SubmoduleRef, Wire, WireId,

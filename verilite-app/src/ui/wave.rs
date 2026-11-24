@@ -108,7 +108,7 @@ impl Wave {
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        sim: Option<&SimHandle>,
+        mut sim: Option<&mut SimHandle>,
         editor: &EditorHandle,
         graph: GraphId,
         view: WaveView,
@@ -130,7 +130,7 @@ impl Wave {
                 export_file(
                     &self.export_path,
                     WaveformFormat::Vcd,
-                    sim,
+                    sim.as_deref_mut(),
                     editor,
                     graph,
                     sink,
@@ -140,7 +140,7 @@ impl Wave {
                 export_file(
                     &self.export_path,
                     WaveformFormat::Csv,
-                    sim,
+                    sim.as_deref_mut(),
                     editor,
                     graph,
                     sink,

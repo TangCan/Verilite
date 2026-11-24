@@ -135,7 +135,7 @@ fn gui_exports_both_formats_without_editing_or_advancing_the_simulation() {
     g.click(find_text(&out, "导出 CSV") + egui::vec2(4.0, 4.0));
     g.settle();
 
-    let signals = collect_signals(g.sim.as_ref().unwrap(), g.editor.project(), 0);
+    let signals = collect_signals(g.sim.as_mut().unwrap(), g.editor.project(), 0);
     assert_eq!(
         std::fs::read_to_string(&vcd.path).unwrap(),
         render_vcd(&signals)

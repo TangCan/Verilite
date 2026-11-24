@@ -208,7 +208,7 @@ impl SimHandle {
         self.sim.query_signal(id)
     }
 
-    pub fn query_waveform(&self, id: SignalId) -> WaveSlice<'_> {
+    pub fn query_waveform(&mut self, id: SignalId) -> WaveSlice<'_> {
         self.sim.query_waveform(id)
     }
 
