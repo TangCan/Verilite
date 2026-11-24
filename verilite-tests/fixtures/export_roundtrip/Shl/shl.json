@@ -1,0 +1,160 @@
+{
+  "graphs": {
+    "0": {
+      "id": 0,
+      "layout": {
+        "bookmarks": [],
+        "collapsed": [],
+        "positions": {},
+        "viewport": {
+          "center": [
+            0.0,
+            0.0
+          ],
+          "scale": 1.0
+        }
+      },
+      "name": "fixture_shl",
+      "next_node_id": 4,
+      "next_port_id": 6,
+      "next_wire_id": 3,
+      "nodes": {
+        "0": {
+          "kind": "Input",
+          "name": "a",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            0
+          ]
+        },
+        "1": {
+          "kind": "Input",
+          "name": "b",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            1
+          ]
+        },
+        "2": {
+          "kind": "Shl",
+          "name": "op",
+          "params": "None",
+          "ports": [
+            2,
+            3,
+            4
+          ]
+        },
+        "3": {
+          "kind": "Output",
+          "name": "z",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            5
+          ]
+        }
+      },
+      "ports": {
+        "0": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 0,
+          "width": 1
+        },
+        "1": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 1,
+          "width": 1
+        },
+        "2": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Shl.in0",
+          "node": 2,
+          "width": 1
+        },
+        "3": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Shl.in1",
+          "node": 2,
+          "width": 1
+        },
+        "4": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Shl.out",
+          "node": 2,
+          "width": 1
+        },
+        "5": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Output.in0",
+          "node": 3,
+          "width": 1
+        }
+      },
+      "wires": {
+        "0": {
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            2,
+            2
+          ],
+          "width": 1
+        },
+        "1": {
+          "from": [
+            1,
+            1
+          ],
+          "to": [
+            2,
+            3
+          ],
+          "width": 1
+        },
+        "2": {
+          "from": [
+            2,
+            4
+          ],
+          "to": [
+            3,
+            5
+          ],
+          "width": 1
+        }
+      }
+    }
+  },
+  "next_graph_id": 1,
+  "root": 0,
+  "stimulus": {
+    "clock": {},
+    "enable": {},
+    "inputs": {},
+    "removed_instance_keys": [],
+    "reset": {}
+  },
+  "version": 2
+}

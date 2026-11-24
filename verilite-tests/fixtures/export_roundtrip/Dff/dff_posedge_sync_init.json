@@ -1,0 +1,225 @@
+{
+  "graphs": {
+    "0": {
+      "id": 0,
+      "layout": {
+        "bookmarks": [],
+        "collapsed": [],
+        "positions": {},
+        "viewport": {
+          "center": [
+            0.0,
+            0.0
+          ],
+          "scale": 1.0
+        }
+      },
+      "name": "dff_posedge_sync_init",
+      "next_node_id": 6,
+      "next_port_id": 9,
+      "next_wire_id": 4,
+      "nodes": {
+        "0": {
+          "kind": "Clock",
+          "name": "clk",
+          "params": "None",
+          "ports": [
+            0
+          ]
+        },
+        "1": {
+          "kind": "Input",
+          "name": "d",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            1
+          ]
+        },
+        "2": {
+          "kind": "Input",
+          "name": "reset_in",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            2
+          ]
+        },
+        "3": {
+          "kind": "Output",
+          "name": "q",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            3
+          ]
+        },
+        "4": {
+          "kind": "Dff",
+          "name": "dff",
+          "params": {
+            "Dff": {
+              "edge": "Posedge",
+              "enable": false,
+              "init": {
+                "bits": [
+                  "Zero",
+                  "One",
+                  "Zero",
+                  "One"
+                ],
+                "width": 4
+              },
+              "reset": "Sync",
+              "reset_value": null
+            }
+          },
+          "ports": [
+            4,
+            5,
+            6,
+            7
+          ]
+        },
+        "5": {
+          "kind": "Reset",
+          "name": "rst",
+          "params": "None",
+          "ports": [
+            8
+          ]
+        }
+      },
+      "ports": {
+        "0": {
+          "direction": "Out",
+          "kind": "Clock",
+          "name": "Clock.out",
+          "node": 0,
+          "width": 1
+        },
+        "1": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 1,
+          "width": 4
+        },
+        "2": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 2,
+          "width": 1
+        },
+        "3": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Output.in0",
+          "node": 3,
+          "width": 4
+        },
+        "4": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Dff.d",
+          "node": 4,
+          "width": 4
+        },
+        "5": {
+          "direction": "In",
+          "kind": "Clock",
+          "name": "Dff.clk",
+          "node": 4,
+          "width": 1
+        },
+        "6": {
+          "direction": "In",
+          "kind": "Reset",
+          "name": "Dff.rst",
+          "node": 4,
+          "width": 1
+        },
+        "7": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Dff.q",
+          "node": 4,
+          "width": 4
+        },
+        "8": {
+          "direction": "Out",
+          "kind": "Reset",
+          "name": "Reset.out",
+          "node": 5,
+          "width": 1
+        }
+      },
+      "wires": {
+        "0": {
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            4,
+            5
+          ],
+          "width": 1
+        },
+        "1": {
+          "from": [
+            1,
+            1
+          ],
+          "to": [
+            4,
+            4
+          ],
+          "width": 4
+        },
+        "2": {
+          "from": [
+            5,
+            8
+          ],
+          "to": [
+            4,
+            6
+          ],
+          "width": 1
+        },
+        "3": {
+          "from": [
+            4,
+            7
+          ],
+          "to": [
+            3,
+            3
+          ],
+          "width": 4
+        }
+      }
+    }
+  },
+  "next_graph_id": 1,
+  "root": 0,
+  "stimulus": {
+    "clock": {},
+    "enable": {},
+    "inputs": {},
+    "removed_instance_keys": [],
+    "reset": {}
+  },
+  "version": 2
+}

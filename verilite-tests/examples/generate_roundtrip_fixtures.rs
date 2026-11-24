@@ -1,7 +1,5 @@
-use verilite_tests::fixture::{pass_through_project, write_fixture};
+use verilite_tests::fixture::write_structural_fixtures;
 
 fn main() {
-    let project = pass_through_project();
-    write_fixture("Input", "pass_through", &project);
-    write_fixture("Output", "pass_through", &project);
+    write_structural_fixtures();
 }

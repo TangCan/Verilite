@@ -1,0 +1,94 @@
+{
+  "graphs": {
+    "0": {
+      "id": 0,
+      "layout": {
+        "bookmarks": [],
+        "collapsed": [],
+        "positions": {},
+        "viewport": {
+          "center": [
+            0.0,
+            0.0
+          ],
+          "scale": 1.0
+        }
+      },
+      "name": "const",
+      "next_node_id": 2,
+      "next_port_id": 2,
+      "next_wire_id": 1,
+      "nodes": {
+        "0": {
+          "kind": "Const",
+          "name": "constant",
+          "params": {
+            "Const": {
+              "bits": [
+                "One",
+                "Zero",
+                "One",
+                "Zero"
+              ],
+              "width": 4
+            }
+          },
+          "ports": [
+            0
+          ]
+        },
+        "1": {
+          "kind": "Output",
+          "name": "z",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            1
+          ]
+        }
+      },
+      "ports": {
+        "0": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Const.out",
+          "node": 0,
+          "width": 4
+        },
+        "1": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Output.in0",
+          "node": 1,
+          "width": 4
+        }
+      },
+      "wires": {
+        "0": {
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            1,
+            1
+          ],
+          "width": 4
+        }
+      }
+    }
+  },
+  "next_graph_id": 1,
+  "root": 0,
+  "stimulus": {
+    "clock": {},
+    "enable": {},
+    "inputs": {},
+    "removed_instance_keys": [],
+    "reset": {}
+  },
+  "version": 2
+}
