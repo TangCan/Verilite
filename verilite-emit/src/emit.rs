@@ -22,6 +22,7 @@ pub enum EmitError {
 pub fn emit(project: &Project, graph: GraphId) -> Result<String, EmitError> {
     let mut graphs = Vec::new();
     collect_graphs(project, graph, &mut Vec::new(), &mut graphs)?;
+    reject_enable_boundaries(project, graph, &mut Vec::new())?;
     let mut modules = Vec::new();
     for id in &graphs {
         modules.push(Emitter::new(project, *id)?.render());
@@ -32,6 +33,37 @@ pub fn emit(project: &Project, graph: GraphId) -> Result<String, EmitError> {
     }
     output.extend(modules);
     Ok(output.join("\n"))
+}
+
+fn reject_enable_boundaries(
+    project: &Project,
+    graph: GraphId,
+    path: &mut Vec<String>,
+) -> Result<(), EmitError> {
+    let g = &project.graphs[&graph];
+    let mut ids: Vec<_> = g.nodes.keys().copied().collect();
+    ids.sort_unstable();
+    for id in ids {
+        let node = &g.nodes[&id];
+        if graph != project.root
+            && matches!(node.kind, NodeKind::Input | NodeKind::Output)
+            && node.params
+                == (PrimitiveParams::Boundary {
+                    port_kind: PortKind::Enable,
+                })
+        {
+            path.push(node.name.clone());
+            return Err(EmitError::EnableBoundaryUnsupported {
+                path: InstancePath(path.clone()),
+            });
+        }
+        if let NodeKind::Submodule(reference) = node.kind {
+            path.push(node.name.clone());
+            reject_enable_boundaries(project, reference.graph, path)?;
+            path.pop();
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1017,6 +1049,63 @@ mod tests {
         ));
     }
 
+    fn child_enable_project() -> Builder {
+        let mut b = Builder::new();
+        b.add_graph(1, "enabled_child");
+        b.boundary_in(1, NodeKind::Input, "ce", PortKind::Enable, 1);
+        b.node(
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+            "u_child",
+            PrimitiveParams::None,
+            1,
+        );
+        b
+    }
+
+    #[test]
+    fn reachable_enable_boundary_reports_its_instance_path() {
+        let b = child_enable_project();
+        assert!(matches!(
+            emit(&b.project, 0),
+            Err(EmitError::EnableBoundaryUnsupported { path })
+                if path == InstancePath(vec!["u_child".into(), "ce".into()])
+        ));
+    }
+
+    #[test]
+    fn nested_enable_boundary_reports_the_full_instance_path() {
+        let mut b = Builder::new();
+        b.add_graph(1, "outer_child");
+        b.add_graph(2, "inner_child");
+        b.boundary_in(2, NodeKind::Input, "ce", PortKind::Enable, 1);
+        b.node_in(
+            1,
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 2 }),
+            "u_inner",
+            PrimitiveParams::None,
+            |_| {},
+        );
+        b.node(
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+            "u_outer",
+            PrimitiveParams::None,
+            1,
+        );
+        assert!(matches!(
+            emit(&b.project, 0),
+            Err(EmitError::EnableBoundaryUnsupported { path })
+                if path == InstancePath(vec!["u_outer".into(), "u_inner".into(), "ce".into()])
+        ));
+    }
+
+    #[test]
+    fn unreachable_enable_boundary_does_not_block_root_export() {
+        let mut b = Builder::new();
+        b.add_graph(1, "unused_child");
+        b.boundary_in(1, NodeKind::Input, "ce", PortKind::Enable, 1);
+        assert!(emit(&b.project, 0).is_ok());
+    }
+
     #[test]
     fn unknown_graph_is_rejected() {
         let project = Project::default();
@@ -1398,7 +1487,6 @@ mod tests {
         let mut b = Builder::new();
         b.add_graph(1, "child");
         b.boundary_in(1, NodeKind::Input, "d_in", PortKind::Data, 8);
-        b.boundary_in(1, NodeKind::Input, "en_b", PortKind::Enable, 1);
         b.boundary_in(1, NodeKind::Input, "rst_b", PortKind::Reset, 1);
         b.boundary_in(1, NodeKind::Output, "d_out", PortKind::Data, 4);
         b.boundary_in(1, NodeKind::Input, "clk_b", PortKind::Clock, 1);
@@ -1416,7 +1504,7 @@ mod tests {
                     .unwrap()
             })
             .collect();
-        assert_eq!(names, ["clk_b", "rst_b", "rst_2", "en_b", "d_in", "d_out"]);
+        assert_eq!(names, ["clk_b", "rst_b", "rst_2", "d_in", "d_out"]);
         assert!(text.contains("input [7:0] d_in"));
         assert!(text.contains("output [3:0] d_out"));
     }
