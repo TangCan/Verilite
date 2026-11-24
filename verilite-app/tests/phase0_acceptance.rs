@@ -160,12 +160,10 @@ fn opening_a_file_from_another_version_reports_the_mismatch_and_keeps_the_model(
     let before = g.editor.project().clone();
 
     let path = tmp("version");
-    let json = g
-        .editor
-        .project()
-        .to_json()
-        .unwrap()
-        .replace("\"version\": 1", "\"version\": 7");
+    let json = g.editor.project().to_json().unwrap().replace(
+        &format!("\"version\": {}", Project::current_version()),
+        "\"version\": 7",
+    );
     assert!(json.contains("\"version\": 7"), "夹具没能改出版本号");
     std::fs::write(&path, json).unwrap();
 

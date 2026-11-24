@@ -10,7 +10,7 @@ use crate::error::LoadError;
 use crate::graph::{CircuitGraph, GraphId, NodeId, NodeKind};
 use crate::stimulus::{InstancePath, StimulusConfig};
 
-const CURRENT_VERSION: u32 = 1;
+const CURRENT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
@@ -53,20 +53,27 @@ impl Project {
     }
 
     pub fn from_json(s: &str) -> Result<LoadedProject, LoadError> {
-        use serde::de::Error as _;
-
         let value: Value = serde_json::from_str(s)?;
-        let found = value
-            .get("version")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| LoadError::Json(serde_json::Error::custom("missing field `version`")))?;
+        let found = project_version(&value)?;
         let expected = Self::current_version();
-        if found != expected as u64 {
-            return Err(LoadError::VersionMismatch {
-                found: found as u32,
-                expected,
-            });
+        if found != expected {
+            return Err(LoadError::VersionMismatch { found, expected });
         }
+        Self::load_value(value)
+    }
+
+    /// v1 与 v2 尚无字段差异，故首轮迁移只更新版本号；加载路径仍各自严格检查来源版本。
+    pub fn migrate_v1_to_v2(s: &str) -> Result<LoadedProject, LoadError> {
+        let mut value: Value = serde_json::from_str(s)?;
+        let found = project_version(&value)?;
+        if found != 1 {
+            return Err(LoadError::VersionMismatch { found, expected: 1 });
+        }
+        value["version"] = Value::from(Self::current_version());
+        Self::load_value(value)
+    }
+
+    fn load_value(value: Value) -> Result<LoadedProject, LoadError> {
         let mut project: Project = serde_json::from_value(value)?;
         for graph in project.graphs.values_mut() {
             graph.rebuild_name_index();
@@ -97,6 +104,16 @@ impl Project {
         }
         None
     }
+}
+
+fn project_version(value: &Value) -> Result<u32, LoadError> {
+    use serde::de::Error as _;
+
+    value
+        .get("version")
+        .and_then(Value::as_u64)
+        .and_then(|version| u32::try_from(version).ok())
+        .ok_or_else(|| LoadError::Json(serde_json::Error::custom("missing field `version`")))
 }
 
 /// 显式排序，不依赖 `serde_json::Map` 的后端实现（`preserve_order` 特性会改为插入序）。
@@ -221,22 +238,105 @@ mod tests {
 
     #[test]
     fn version_mismatch_is_rejected() {
-        let p = sample();
-        let json = p
-            .to_json()
-            .unwrap()
-            .replace("\"version\": 1", "\"version\": 2");
-        let err = Project::from_json(&json).unwrap_err();
+        let mut p = sample();
+        p.version = Project::current_version() + 1;
+        let err = Project::from_json(&p.to_json().unwrap()).unwrap_err();
         assert!(
             matches!(
                 err,
                 LoadError::VersionMismatch {
-                    found: 2,
-                    expected: 1
-                }
+                    found,
+                    expected
+                } if found == Project::current_version() + 1
+                    && expected == Project::current_version()
             ),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn v1_project_migrates_to_the_current_version_without_changing_structure() {
+        let original = sample();
+        let current_json = original.to_json().unwrap();
+        let v1_json = current_json.replace(
+            &format!("\"version\": {}", Project::current_version()),
+            "\"version\": 1",
+        );
+        assert!(Project::from_json(&v1_json).is_err());
+
+        let loaded = Project::migrate_v1_to_v2(&v1_json).unwrap();
+        assert_eq!(loaded.project.version, Project::current_version());
+        assert_eq!(loaded.project, original);
+        assert_eq!(loaded.project.to_json().unwrap(), current_json);
+        assert_eq!(
+            loaded.diagnostics,
+            crate::validate::check_all(&loaded.project)
+        );
+        assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    }
+
+    #[test]
+    fn migration_rejects_every_source_version_except_v1() {
+        let p = sample();
+        let current_json = p.to_json().unwrap();
+        for found in [
+            0,
+            Project::current_version(),
+            Project::current_version() + 1,
+        ] {
+            let json = current_json.replace(
+                &format!("\"version\": {}", Project::current_version()),
+                &format!("\"version\": {found}"),
+            );
+            assert!(
+                matches!(
+                    Project::migrate_v1_to_v2(&json),
+                    Err(LoadError::VersionMismatch {
+                        found: actual,
+                        expected: 1
+                    }) if actual == found
+                ),
+                "source version {found}"
+            );
+        }
+    }
+
+    #[test]
+    fn migration_rebuilds_name_indexes_and_rejects_invalid_projects() {
+        let mut p = sample();
+        let source = p.graphs[&0].nodes[&0].clone();
+        let port = p.graphs[&0].ports[&0].clone();
+        let child = p.graphs.get_mut(&1).unwrap();
+        child.nodes.insert(0, source);
+        child.ports.insert(0, port);
+        child.next_node_id = 1;
+        child.next_port_id = 1;
+        child.rebuild_name_index();
+        let v1_json = p.to_json().unwrap().replace(
+            &format!("\"version\": {}", Project::current_version()),
+            "\"version\": 1",
+        );
+
+        let error = Project::migrate_v1_to_v2(&v1_json).unwrap_err();
+        let LoadError::InvalidProject(diagnostics) = error else {
+            panic!("迁移后必须执行校验：{error:?}");
+        };
+        assert!(diagnostics.iter().any(|diagnostic| {
+            diagnostic.severity == Severity::Error
+                && diagnostic.code == crate::diag::DiagCode::SourceNodeNotRoot
+        }));
+    }
+
+    #[test]
+    fn migration_uses_the_same_json_errors_as_loading() {
+        assert!(matches!(
+            Project::migrate_v1_to_v2("{"),
+            Err(LoadError::Json(_))
+        ));
+        assert!(matches!(
+            Project::migrate_v1_to_v2(r#"{"root":0,"graphs":{},"next_graph_id":0}"#),
+            Err(LoadError::Json(_))
+        ));
     }
 
     #[test]
