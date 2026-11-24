@@ -23,6 +23,7 @@ pub fn emit(project: &Project, graph: GraphId) -> Result<String, EmitError> {
     let mut graphs = Vec::new();
     collect_graphs(project, graph, &mut Vec::new(), &mut graphs)?;
     reject_enable_boundaries(project, graph, &mut Vec::new())?;
+    validate_boundary_kinds(project, &graphs)?;
     let mut modules = Vec::new();
     for id in &graphs {
         modules.push(Emitter::new(project, *id)?.render());
@@ -64,6 +65,122 @@ fn reject_enable_boundaries(
         }
     }
     Ok(())
+}
+
+fn validate_boundary_kinds(project: &Project, graphs: &[GraphId]) -> Result<(), EmitError> {
+    for graph in graphs {
+        if *graph == project.root {
+            continue;
+        }
+        let g = &project.graphs[graph];
+        let mut ids: Vec<_> = g.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        let mut inputs = HashMap::new();
+        for id in &ids {
+            let node = &g.nodes[id];
+            if node.kind == NodeKind::Input {
+                let (port_id, port) = boundary_port(g, *id)?;
+                let inferred = infer_input_kind(g, *id, port_id)?;
+                if port.kind != inferred {
+                    return Err(invalid(
+                        *id,
+                        format!(
+                            "boundary declares {:?}, but its usage infers {inferred:?}; PortKind is not uniquely inferable",
+                            port.kind
+                        ),
+                    ));
+                }
+                inputs.insert((*id, port_id), inferred);
+            }
+        }
+        for id in ids {
+            let node = &g.nodes[&id];
+            if node.kind != NodeKind::Output {
+                continue;
+            }
+            let (port_id, port) = boundary_port(g, id)?;
+            let mut incoming = g.wires.values().filter(|wire| wire.to == (id, port_id));
+            let inferred = match (incoming.next(), incoming.next()) {
+                (Some(wire), None)
+                    if g.nodes[&wire.from.0].kind == NodeKind::Input
+                        && wire.width == port.width
+                        && g.ports.get(&wire.from.1).is_some_and(|source| {
+                            source.direction == Direction::Out && source.width == port.width
+                        })
+                        && inputs.contains_key(&wire.from) =>
+                {
+                    inputs[&wire.from]
+                }
+                _ => PortKind::Data,
+            };
+            if port.kind != inferred {
+                return Err(invalid(
+                    id,
+                    format!(
+                        "boundary declares {:?}, but its source infers {inferred:?}; non-Data outputs must be same-width passthroughs",
+                        port.kind
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn boundary_port(
+    graph: &verilite_core::CircuitGraph,
+    node: NodeId,
+) -> Result<(u64, &verilite_core::Port), EmitError> {
+    let n = &graph.nodes[&node];
+    if n.ports.len() != 1 {
+        return Err(invalid(node, "module boundary must have exactly one port"));
+    }
+    let port = n.ports[0];
+    graph
+        .ports
+        .get(&port)
+        .map(|p| (port, p))
+        .ok_or_else(|| invalid(node, format!("missing port {port}")))
+}
+
+fn infer_input_kind(
+    graph: &verilite_core::CircuitGraph,
+    node_id: NodeId,
+    port: u64,
+) -> Result<PortKind, EmitError> {
+    let mut wire_ids: Vec<_> = graph.wires.keys().copied().collect();
+    wire_ids.sort_unstable();
+    let mut evidence = Vec::new();
+    for id in wire_ids {
+        let wire = &graph.wires[&id];
+        if wire.from != (node_id, port) {
+            continue;
+        }
+        let Some(target) = graph.ports.get(&wire.to.1) else {
+            continue;
+        };
+        if target.direction == Direction::In
+            && matches!(
+                graph.nodes[&wire.to.0].kind,
+                NodeKind::Dff | NodeKind::Submodule(_)
+            )
+            && target.kind != PortKind::Data
+        {
+            evidence.push(target.kind);
+        }
+    }
+    let Some(first) = evidence.first() else {
+        return Ok(PortKind::Data);
+    };
+    if evidence.iter().any(|kind| kind != first) {
+        return Err(invalid(
+            node_id,
+            format!(
+                "boundary has conflicting control uses {evidence:?}; PortKind is not uniquely inferable"
+            ),
+        ));
+    }
+    Ok(*first)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -346,7 +463,7 @@ impl<'a> Emitter<'a> {
             _ => {
                 return Err(invalid(
                     id,
-                    &format!("NodeKind {:?} export is not implemented", node.kind),
+                    format!("NodeKind {:?} export is not implemented", node.kind),
                 ));
             }
         };
@@ -372,7 +489,7 @@ impl<'a> Emitter<'a> {
         if table.len() != 1usize << n {
             return Err(invalid(
                 id,
-                &format!("Lut table has {} entries, expected {}", table.len(), 1 << n),
+                format!("Lut table has {} entries, expected {}", table.len(), 1 << n),
             ));
         }
         let inputs: Vec<_> = node
@@ -477,7 +594,7 @@ impl<'a> Emitter<'a> {
                 _ => return Err(invalid(id, "Dff input slot has an invalid kind")),
             };
             if port.width != width || port.kind != kind {
-                return Err(invalid(id, &format!("invalid Dff input slot {slot}")));
+                return Err(invalid(id, format!("invalid Dff input slot {slot}")));
             }
         }
         let (out_port, out) = self
@@ -605,7 +722,7 @@ impl<'a> Emitter<'a> {
                 .graph
                 .ports
                 .get(port)
-                .ok_or_else(|| invalid(id, &format!("missing Submodule port {port}")))?;
+                .ok_or_else(|| invalid(id, format!("missing Submodule port {port}")))?;
             connections.push(format!(".{}({})", p.name, self.signal(id, *port)?));
         }
         self.body.push(format!(
@@ -646,7 +763,7 @@ impl<'a> Emitter<'a> {
             .copied()
             .filter(|port| self.graph.ports[port].direction == Direction::In)
             .nth(index as usize)
-            .ok_or_else(|| invalid(id, &format!("missing input slot {index}")))?;
+            .ok_or_else(|| invalid(id, format!("missing input slot {index}")))?;
         self.signal(id, port)
     }
 
@@ -654,7 +771,7 @@ impl<'a> Emitter<'a> {
         self.signals
             .get(&(node, port))
             .cloned()
-            .ok_or_else(|| invalid(node, &format!("missing signal for port {port}")))
+            .ok_or_else(|| invalid(node, format!("missing signal for port {port}")))
     }
 }
 
@@ -668,7 +785,7 @@ fn fresh_name(base: String, used: &mut HashSet<String>) -> String {
     name
 }
 
-fn invalid(node: NodeId, reason: &str) -> EmitError {
+fn invalid(node: NodeId, reason: impl Into<String>) -> EmitError {
     EmitError::ParamInvalid {
         node,
         reason: reason.into(),
@@ -1812,15 +1929,51 @@ mod tests {
         assert_eq!(text.matches("assign ").count(), 1);
     }
 
+    fn add_sync_dff(b: &mut Builder, graph: GraphId, name: &str, width: u32) -> NodeId {
+        b.node_in(
+            graph,
+            NodeKind::Dff,
+            name,
+            PrimitiveParams::Dff {
+                edge: verilite_core::Edge::Posedge,
+                reset: ResetKind::Sync,
+                enable: false,
+                init: LogicVec::from_slice(&vec![Logic4::Zero; width as usize]),
+                reset_value: Some(LogicVec::from_slice(&vec![Logic4::One; width as usize])),
+            },
+            |_| {},
+        )
+    }
+
     #[test]
     fn child_boundaries_keep_port_kinds_widths_and_export_order() {
         let mut b = Builder::new();
         b.add_graph(1, "child");
-        b.boundary_in(1, NodeKind::Input, "d_in", PortKind::Data, 8);
-        b.boundary_in(1, NodeKind::Input, "rst_b", PortKind::Reset, 1);
-        b.boundary_in(1, NodeKind::Output, "d_out", PortKind::Data, 4);
-        b.boundary_in(1, NodeKind::Input, "clk_b", PortKind::Clock, 1);
-        b.boundary_in(1, NodeKind::Input, "rst_2", PortKind::Reset, 1);
+        let data = b.boundary_in(1, NodeKind::Input, "d_in", PortKind::Data, 8);
+        let reset = b.boundary_in(1, NodeKind::Input, "rst_b", PortKind::Reset, 1);
+        let output = b.boundary_in(1, NodeKind::Output, "d_out", PortKind::Data, 4);
+        let clock = b.boundary_in(1, NodeKind::Input, "clk_b", PortKind::Clock, 1);
+        let reset_2 = b.boundary_in(1, NodeKind::Input, "rst_2", PortKind::Reset, 1);
+        let resize = b.node_in(
+            1,
+            NodeKind::Resize,
+            "resize",
+            PrimitiveParams::Resize {
+                target_width: 4,
+                mode: ResizeMode::ZeroExtend,
+            },
+            |specs| specs[0].width = 8,
+        );
+        let state = add_sync_dff(&mut b, 1, "state", 4);
+        let state_2 = add_sync_dff(&mut b, 1, "state_2", 4);
+        b.connect_input_in(1, data, resize, 0);
+        b.connect_input_in(1, resize, state, 0);
+        b.connect_input_in(1, clock, state, 1);
+        b.connect_input_in(1, reset, state, 2);
+        b.connect_input_in(1, state, output, 0);
+        b.connect_input_in(1, resize, state_2, 0);
+        b.connect_input_in(1, clock, state_2, 1);
+        b.connect_input_in(1, reset_2, state_2, 2);
         let text = emit(&b.project, 1).unwrap();
         let header = text.split(");").next().unwrap();
         let names: Vec<_> = header
@@ -1837,6 +1990,171 @@ mod tests {
         assert_eq!(names, ["clk_b", "rst_b", "rst_2", "d_in", "d_out"]);
         assert!(text.contains("input [7:0] d_in"));
         assert!(text.contains("output [3:0] d_out"));
+    }
+
+    #[test]
+    fn non_data_input_without_control_usage_is_not_inferable() {
+        for kind in [PortKind::Clock, PortKind::Reset] {
+            let mut b = Builder::new();
+            b.add_graph(1, "child");
+            b.boundary_in(1, NodeKind::Input, "control", kind, 1);
+            assert!(matches!(
+                emit(&b.project, 1),
+                Err(EmitError::ParamInvalid { node: 0, reason })
+                    if reason.contains("usage infers Data")
+            ));
+        }
+    }
+
+    #[test]
+    fn conflicting_control_usage_is_not_inferable() {
+        let mut b = Builder::new();
+        b.add_graph(1, "child");
+        let control = b.boundary_in(1, NodeKind::Input, "control", PortKind::Clock, 1);
+        let data = b.boundary_in(1, NodeKind::Input, "d", PortKind::Data, 1);
+        let dff = add_sync_dff(&mut b, 1, "state", 1);
+        b.connect_input_in(1, data, dff, 0);
+        b.connect_input_in(1, control, dff, 1);
+        b.connect_input_in(1, control, dff, 2);
+        assert!(matches!(
+            emit(&b.project, 1),
+            Err(EmitError::ParamInvalid { node: 0, reason })
+                if reason.contains("conflicting control uses")
+        ));
+    }
+
+    #[test]
+    fn repeated_uses_of_one_control_kind_are_inferable() {
+        let mut b = Builder::new();
+        b.add_graph(1, "child");
+        let clock = b.boundary_in(1, NodeKind::Input, "clk", PortKind::Clock, 1);
+        let reset = b.boundary_in(1, NodeKind::Input, "rst", PortKind::Reset, 1);
+        let data = b.boundary_in(1, NodeKind::Input, "d", PortKind::Data, 1);
+        let state = add_sync_dff(&mut b, 1, "state", 1);
+        let state_2 = add_sync_dff(&mut b, 1, "state_2", 1);
+        b.connect_input_in(1, data, state, 0);
+        b.connect_input_in(1, clock, state, 1);
+        b.connect_input_in(1, reset, state, 2);
+        b.connect_input_in(1, clock, state_2, 1);
+        b.connect_input_in(1, reset, state_2, 2);
+        assert!(emit(&b.project, 1).is_ok());
+    }
+
+    #[test]
+    fn non_data_outputs_inherit_kind_only_through_pure_passthroughs() {
+        let mut b = Builder::new();
+        b.add_graph(1, "child");
+        let clock = b.boundary_in(1, NodeKind::Input, "clk", PortKind::Clock, 1);
+        let reset = b.boundary_in(1, NodeKind::Input, "rst", PortKind::Reset, 1);
+        let data = b.boundary_in(1, NodeKind::Input, "d", PortKind::Data, 1);
+        let state = add_sync_dff(&mut b, 1, "state", 1);
+        let clock_out = b.boundary_in(1, NodeKind::Output, "clk_out", PortKind::Clock, 1);
+        let reset_out = b.boundary_in(1, NodeKind::Output, "rst_out", PortKind::Reset, 1);
+        let data_out = b.boundary_in(1, NodeKind::Output, "q", PortKind::Data, 1);
+        b.connect_input_in(1, data, state, 0);
+        b.connect_input_in(1, clock, state, 1);
+        b.connect_input_in(1, reset, state, 2);
+        b.connect_input_in(1, clock, clock_out, 0);
+        b.connect_input_in(1, reset, reset_out, 0);
+        b.connect_input_in(1, state, data_out, 0);
+        let text = emit(&b.project, 1).unwrap();
+        assert!(text.contains("output [0:0] clk_out"));
+        assert!(text.contains("output [0:0] rst_out"));
+    }
+
+    #[test]
+    fn non_data_output_cannot_hide_a_data_producer() {
+        let mut b = Builder::new();
+        b.add_graph(1, "child");
+        let clock = b.boundary_in(1, NodeKind::Input, "clk", PortKind::Clock, 1);
+        let data = b.boundary_in(1, NodeKind::Input, "d", PortKind::Data, 1);
+        let state = add_sync_dff(&mut b, 1, "state", 1);
+        let output = b.boundary_in(1, NodeKind::Output, "clk_out", PortKind::Clock, 1);
+        b.connect_input_in(1, data, state, 0);
+        b.connect_input_in(1, clock, state, 1);
+        b.connect_input_in(1, state, output, 0);
+        assert!(matches!(
+            emit(&b.project, 1),
+            Err(EmitError::ParamInvalid { node: 3, reason })
+                if reason.contains("non-Data outputs must be same-width passthroughs")
+        ));
+    }
+
+    #[test]
+    fn data_output_cannot_hide_a_clock_passthrough() {
+        let mut b = Builder::new();
+        b.add_graph(1, "child");
+        let clock = b.boundary_in(1, NodeKind::Input, "clk", PortKind::Clock, 1);
+        let data = b.boundary_in(1, NodeKind::Input, "d", PortKind::Data, 1);
+        let state = add_sync_dff(&mut b, 1, "state", 1);
+        let output = b.boundary_in(1, NodeKind::Output, "observed", PortKind::Data, 1);
+        b.connect_input_in(1, data, state, 0);
+        b.connect_input_in(1, clock, state, 1);
+        b.connect_input_in(1, clock, output, 0);
+        assert!(matches!(
+            emit(&b.project, 1),
+            Err(EmitError::ParamInvalid { node: 3, reason })
+                if reason.contains("source infers Clock")
+        ));
+    }
+
+    #[test]
+    fn async_reset_boundary_remains_readable_without_changing_inference() {
+        let mut b = Builder::new();
+        b.add_graph(1, "child");
+        let clock = b.boundary_in(1, NodeKind::Input, "clk", PortKind::Clock, 1);
+        let reset = b.boundary_in(1, NodeKind::Input, "rst", PortKind::Reset, 1);
+        let data = b.boundary_in(1, NodeKind::Input, "d", PortKind::Data, 1);
+        let state = b.node_in(
+            1,
+            NodeKind::Dff,
+            "state",
+            PrimitiveParams::Dff {
+                edge: verilite_core::Edge::Posedge,
+                reset: ResetKind::Async,
+                enable: false,
+                init: LogicVec::from_slice(&[Logic4::Zero]),
+                reset_value: Some(LogicVec::from_slice(&[Logic4::One])),
+            },
+            |_| {},
+        );
+        b.connect_input_in(1, data, state, 0);
+        b.connect_input_in(1, clock, state, 1);
+        b.connect_input_in(1, reset, state, 2);
+        assert!(emit(&b.project, 1).is_ok());
+    }
+
+    #[test]
+    fn submodule_control_ports_provide_boundary_usage_evidence() {
+        let mut b = Builder::new();
+        b.add_graph(2, "leaf");
+        let leaf_data = b.boundary_in(2, NodeKind::Input, "d", PortKind::Data, 1);
+        let leaf_clock = b.boundary_in(2, NodeKind::Input, "clk", PortKind::Clock, 1);
+        let leaf_reset = b.boundary_in(2, NodeKind::Input, "rst", PortKind::Reset, 1);
+        let state = add_sync_dff(&mut b, 2, "state", 1);
+        let leaf_output = b.boundary_in(2, NodeKind::Output, "q", PortKind::Data, 1);
+        b.connect_input_in(2, leaf_data, state, 0);
+        b.connect_input_in(2, leaf_clock, state, 1);
+        b.connect_input_in(2, leaf_reset, state, 2);
+        b.connect_input_in(2, state, leaf_output, 0);
+
+        b.add_graph(1, "middle");
+        let data = b.boundary_in(1, NodeKind::Input, "d", PortKind::Data, 1);
+        let clock = b.boundary_in(1, NodeKind::Input, "clk", PortKind::Clock, 1);
+        let reset = b.boundary_in(1, NodeKind::Input, "rst", PortKind::Reset, 1);
+        let leaf = b.node_in(
+            1,
+            NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 2 }),
+            "u_leaf",
+            PrimitiveParams::None,
+            |_| {},
+        );
+        let output = b.boundary_in(1, NodeKind::Output, "q", PortKind::Data, 1);
+        b.connect_input_in(1, data, leaf, 0);
+        b.connect_input_in(1, clock, leaf, 1);
+        b.connect_input_in(1, reset, leaf, 2);
+        b.connect_input_in(1, leaf, output, 0);
+        assert!(emit(&b.project, 1).is_ok());
     }
 
     #[test]
