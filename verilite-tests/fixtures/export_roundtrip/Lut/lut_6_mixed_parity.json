@@ -1,0 +1,382 @@
+{
+  "graphs": {
+    "0": {
+      "id": 0,
+      "layout": {
+        "bookmarks": [],
+        "collapsed": [],
+        "positions": {},
+        "viewport": {
+          "center": [
+            0.0,
+            0.0
+          ],
+          "scale": 1.0
+        }
+      },
+      "name": "lut_6_mixed_parity",
+      "next_node_id": 8,
+      "next_port_id": 14,
+      "next_wire_id": 7,
+      "nodes": {
+        "0": {
+          "kind": "Input",
+          "name": "in0",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            0
+          ]
+        },
+        "1": {
+          "kind": "Input",
+          "name": "in1",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            1
+          ]
+        },
+        "2": {
+          "kind": "Input",
+          "name": "in2",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            2
+          ]
+        },
+        "3": {
+          "kind": "Input",
+          "name": "in3",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            3
+          ]
+        },
+        "4": {
+          "kind": "Input",
+          "name": "in4",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            4
+          ]
+        },
+        "5": {
+          "kind": "Input",
+          "name": "in5",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            5
+          ]
+        },
+        "6": {
+          "kind": "Lut",
+          "name": "lookup",
+          "params": {
+            "Lut": {
+              "n_inputs": 6,
+              "table": [
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "One",
+                "Zero",
+                "Zero",
+                "One",
+                "Zero",
+                "One",
+                "One",
+                "Zero"
+              ]
+            }
+          },
+          "ports": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ]
+        },
+        "7": {
+          "kind": "Output",
+          "name": "y",
+          "params": {
+            "Boundary": {
+              "port_kind": "Data"
+            }
+          },
+          "ports": [
+            13
+          ]
+        }
+      },
+      "ports": {
+        "0": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 0,
+          "width": 1
+        },
+        "1": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 1,
+          "width": 1
+        },
+        "10": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Lut.in4",
+          "node": 6,
+          "width": 1
+        },
+        "11": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Lut.in5",
+          "node": 6,
+          "width": 1
+        },
+        "12": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Lut.out",
+          "node": 6,
+          "width": 1
+        },
+        "13": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Output.in0",
+          "node": 7,
+          "width": 1
+        },
+        "2": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 2,
+          "width": 1
+        },
+        "3": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 3,
+          "width": 1
+        },
+        "4": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 4,
+          "width": 1
+        },
+        "5": {
+          "direction": "Out",
+          "kind": "Data",
+          "name": "Input.out",
+          "node": 5,
+          "width": 1
+        },
+        "6": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Lut.in0",
+          "node": 6,
+          "width": 1
+        },
+        "7": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Lut.in1",
+          "node": 6,
+          "width": 1
+        },
+        "8": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Lut.in2",
+          "node": 6,
+          "width": 1
+        },
+        "9": {
+          "direction": "In",
+          "kind": "Data",
+          "name": "Lut.in3",
+          "node": 6,
+          "width": 1
+        }
+      },
+      "wires": {
+        "0": {
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            6,
+            6
+          ],
+          "width": 1
+        },
+        "1": {
+          "from": [
+            1,
+            1
+          ],
+          "to": [
+            6,
+            7
+          ],
+          "width": 1
+        },
+        "2": {
+          "from": [
+            2,
+            2
+          ],
+          "to": [
+            6,
+            8
+          ],
+          "width": 1
+        },
+        "3": {
+          "from": [
+            3,
+            3
+          ],
+          "to": [
+            6,
+            9
+          ],
+          "width": 1
+        },
+        "4": {
+          "from": [
+            4,
+            4
+          ],
+          "to": [
+            6,
+            10
+          ],
+          "width": 1
+        },
+        "5": {
+          "from": [
+            5,
+            5
+          ],
+          "to": [
+            6,
+            11
+          ],
+          "width": 1
+        },
+        "6": {
+          "from": [
+            6,
+            12
+          ],
+          "to": [
+            7,
+            13
+          ],
+          "width": 1
+        }
+      }
+    }
+  },
+  "next_graph_id": 1,
+  "root": 0,
+  "stimulus": {
+    "clock": {},
+    "enable": {},
+    "inputs": {},
+    "removed_instance_keys": [],
+    "reset": {}
+  },
+  "version": 2
+}

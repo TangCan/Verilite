@@ -294,6 +294,63 @@ pub fn write_structural_fixtures() {
     }
 }
 
+pub fn lut_fixtures() -> Vec<StructuralFixture> {
+    vec![
+        structural(
+            "Lut",
+            "lut_2_all_zero",
+            lut_project("lut_2_all_zero", 2, vec![Logic4::Zero; 4]),
+        ),
+        structural(
+            "Lut",
+            "lut_4_all_one",
+            lut_project("lut_4_all_one", 4, vec![Logic4::One; 16]),
+        ),
+        structural(
+            "Lut",
+            "lut_6_mixed_parity",
+            lut_project(
+                "lut_6_mixed_parity",
+                6,
+                (0u32..64)
+                    .map(|index| {
+                        if index.count_ones() % 2 == 0 {
+                            Logic4::Zero
+                        } else {
+                            Logic4::One
+                        }
+                    })
+                    .collect(),
+            ),
+        ),
+    ]
+}
+
+pub fn write_lut_fixtures() {
+    for fixture in lut_fixtures() {
+        write_fixture(fixture.kind, fixture.name, &fixture.project);
+    }
+}
+
+fn lut_project(name: &str, n_inputs: u8, table: Vec<Logic4>) -> Project {
+    let mut b = FixtureBuilder::new(name);
+    let inputs: Vec<_> = (0..n_inputs)
+        .map(|i| b.boundary(0, NodeKind::Input, &format!("in{i}"), PortKind::Data, 1))
+        .collect();
+    let lut = b.node(
+        0,
+        NodeKind::Lut,
+        "lookup",
+        PrimitiveParams::Lut { n_inputs, table },
+    );
+    let out = b.boundary(0, NodeKind::Output, "y", PortKind::Data, 1);
+    for (i, input) in inputs.into_iter().enumerate() {
+        b.connect(0, input, lut, i);
+    }
+    b.connect(0, lut, out, 0);
+    b.build()
+}
+
 fn structural(kind: &'static str, name: &'static str, project: Project) -> StructuralFixture {
     StructuralFixture {
         kind,
