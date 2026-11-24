@@ -694,7 +694,10 @@ pub fn pin(out: &egui::FullOutput, label: &str, dir: Direction) -> Pos2 {
     for cs in &out.shapes {
         walk(&cs.shape, &mut dots);
     }
-    let p = find_text(out, label);
+    let p = find_all(out, label)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| find_text_containing(out, label));
     let side = |c: &Pos2| {
         if dir == Direction::Out {
             c.x > p.x

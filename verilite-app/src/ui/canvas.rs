@@ -417,6 +417,7 @@ impl Canvas {
                 continue;
             };
             let Some(signal) = echo::endpoint_signal(sim, project, graph, w.from.0, w.from.1)
+                .or_else(|| echo::endpoint_signal(sim, project, graph, w.to.0, w.to.1))
             else {
                 continue;
             };

@@ -60,18 +60,30 @@ impl Scheduler {
 
     /// 弹出 tick 不晚于 `limit` 的最早事件；更晚的事件留在桶里，由调用方下个周期再取。
     pub fn pop_until(&mut self, limit: u64) -> Option<(u64, BucketEvent)> {
+        self.pop_where(limit, false)
+    }
+
+    /// 只弹出当前窗口内的组合变化；时钟沿与其它 tick 级锚点留在原桶中。
+    pub(crate) fn pop_signal_until(&mut self, limit: u64) -> Option<(u64, BucketEvent)> {
+        self.pop_where(limit, true)
+    }
+
+    fn pop_where(&mut self, limit: u64, signals_only: bool) -> Option<(u64, BucketEvent)> {
         let tick = self.peek_tick()?;
         if tick > limit {
             return None;
         }
         let (tick, mut bucket) = self.buckets.pop_first()?;
-        // 桶由 push 建、由本函数清空后移除，故此处不会拿到空桶。
-        let idx = bucket
+        let Some(idx) = bucket
             .iter()
             .enumerate()
+            .filter(|(_, event)| !signals_only || matches!(event, BucketEvent::SignalChange { .. }))
             .min_by_key(|(i, e)| (e.delta(), *i))
             .map(|(i, _)| i)
-            .expect("bucket is never empty");
+        else {
+            self.buckets.insert(tick, bucket);
+            return None;
+        };
         let event = bucket.remove(idx);
         if !bucket.is_empty() {
             self.buckets.insert(tick, bucket);
@@ -142,6 +154,27 @@ mod tests {
             "时钟沿与 delta 0 先出，其后按 delta 升序"
         );
         assert!(s.is_empty(), "桶取空后应整块移除");
+    }
+
+    #[test]
+    fn signal_only_pop_leaves_anchors_and_later_ticks_in_place() {
+        let mut s = Scheduler::new();
+        s.push(5, change(2, 1));
+        s.push(
+            5,
+            BucketEvent::ClockEdge {
+                phase: Phase::Rising,
+            },
+        );
+        s.push(6, change(0, 2));
+        assert_eq!(s.pop_signal_until(5), Some((5, change(2, 1))));
+        assert_eq!(s.pop_signal_until(5), None);
+        assert_eq!(s.peek_tick(), Some(5));
+        assert!(matches!(
+            s.pop_earliest(),
+            Some((5, BucketEvent::ClockEdge { .. }))
+        ));
+        assert_eq!(s.pop_earliest(), Some((6, change(0, 2))));
     }
 
     #[test]

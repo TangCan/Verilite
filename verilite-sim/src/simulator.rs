@@ -629,7 +629,7 @@ impl Simulator {
                 }
             }
             BucketEvent::StimulusApply { path, value } => self.apply_stimulus(&path, &value),
-            BucketEvent::ClockEdge { phase } => self.apply_clock_edge(phase),
+            BucketEvent::ClockEdge { phase } => self.apply_clock_edge(phase)?,
             BucketEvent::ResetAssert => self.apply_reset_levels(true),
             BucketEvent::ResetRelease => self.apply_reset_levels(false),
         }
@@ -728,14 +728,15 @@ impl Simulator {
     }
 
     /// 主时钟沿：上升沿提交 Input 的排队值并把周期数 +1，然后按相位驱动时钟 net（需求 §4.6.1 / §4.6.7）。
-    fn apply_clock_edge(&mut self, phase: Phase) {
+    fn apply_clock_edge(&mut self, phase: Phase) -> Result<(), StepError> {
         self.time.phase = phase;
         let Some(plan) = self.clock else {
-            return;
+            return Ok(());
         };
         if phase == Phase::Rising {
             self.time.cycle = Some(self.time.tick / plan.cycle_ticks());
             self.commit_pending_inputs();
+            self.settle_signals_at_current_tick()?;
         }
         let bit = match phase {
             Phase::Rising => Logic4::One,
@@ -744,6 +745,16 @@ impl Simulator {
         if let Some(node) = plan.node {
             self.drive_source(node, LogicVec::from_slice(&[bit]), EventKind::ClockEdge);
         }
+        Ok(())
+    }
+
+    /// Input 在同沿生效后，先让它的组合下游收敛，DFF 才采样时钟沿前的数据。
+    fn settle_signals_at_current_tick(&mut self) -> Result<(), StepError> {
+        let tick = self.time.tick;
+        while let Some((at, event)) = self.scheduler.pop_signal_until(tick) {
+            self.run_event(at, event)?;
+        }
+        Ok(())
     }
 
     /// 排队值按节点 ID 升序落地，保证同沿多输入时事件顺序可复现。
@@ -2047,6 +2058,41 @@ mod tests {
                 .all(|e| e.signal != 6),
             "d 不变就没有新的跳变"
         );
+    }
+
+    #[test]
+    fn a_committed_input_settles_through_logic_before_the_dff_samples_it() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                NodeSpec::source("d", NodeKind::Input, PrimitiveParams::None, 5, 2),
+                NodeSpec::load("n", NodeKind::Not, PrimitiveParams::None, 5, 7, 2),
+                NodeSpec::load(
+                    "ff",
+                    NodeKind::Dff,
+                    dff_params(Edge::Posedge, ResetKind::None, false, one(2), None),
+                    7,
+                    9,
+                    2,
+                )
+                .with_input(PortKind::Clock, 3),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                ("d", NodeStimulus::Input(one(2))),
+            ],
+        );
+        let mut sim = sim(netlist);
+        let outcome = sim.step_cycle().unwrap();
+        assert_eq!(sim.query_signal(7), &zero(2), "同沿输入先经过组合逻辑");
+        assert_eq!(sim.query_signal(9), &zero(2), "DFF 采样收敛后的数据");
+        let seen: Vec<(u64, u32)> = outcome
+            .events
+            .iter()
+            .filter(|e| e.signal == 9)
+            .map(|e| (e.time, e.delta))
+            .collect();
+        assert_eq!(seen, vec![(0, 2)], "q 在组合收敛后的下一 delta 更新");
     }
 
     #[test]

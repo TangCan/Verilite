@@ -1,7 +1,7 @@
 //! 波形面板（需求 FR-GUI-11、设计 §7.7）：画布下方的 `egui_plot` 阶梯线视图。
 //!
-//! 迹线取的是**已应用网表**的 net 历史（`SimHandle::query_waveform`），一根 net 一条，
-//! 以驱动端（输出端口）的名字命名，按 net ID 升序——排序口径与内核的事件排序一致（§7.2），
+//! 迹线取的是**已应用网表**的 root 已连接 net 历史（`SimHandle::query_waveform`），一根 net 一条，
+//! 以源端「节点名 端口名」命名，按 net ID 升序——排序口径与内核的事件排序一致（§7.2），
 //! 面板不再自己排一遍。横轴是 tick，一步 = 一次 `step_*` 调用（§6.6）。
 //!
 //! 阶梯线不是 `egui_plot` 的图元类型：每次变化写成「旧电平持续到此刻，再垂直跳到新电平」
@@ -214,7 +214,8 @@ pub fn staircase(changes: &[(u64, LogicVec)]) -> Vec<[f64; 2]> {
     points
 }
 
-/// 某节点的驱动 net：输出端口 → net，显示名 `节点名 端口名`。未应用或解析不到路径的端口不出迹线。
+/// root 已连接 net：优先列输出端口，再补只能从目的端解析的源端（如 Submodule 输出）。
+/// 显示名取源端「节点名 端口名」，同一 net 只保留一条。
 fn driven_nets(
     handle: &SimHandle,
     project: &Project,
@@ -238,6 +239,23 @@ fn driven_nets(
             }
             out.push((signal, format!("{} {}", n.name, g.ports[pid].name)));
         }
+    }
+    for wire in g.wires.values() {
+        let Some(signal) = echo::endpoint_signal(handle, project, graph, wire.from.0, wire.from.1)
+            .or_else(|| echo::endpoint_signal(handle, project, graph, wire.to.0, wire.to.1))
+        else {
+            continue;
+        };
+        if out.iter().any(|(s, _)| *s == signal) {
+            continue;
+        }
+        out.push((
+            signal,
+            format!(
+                "{} {}",
+                g.nodes[&wire.from.0].name, g.ports[&wire.from.1].name
+            ),
+        ));
     }
     out
 }
