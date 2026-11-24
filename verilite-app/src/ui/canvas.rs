@@ -19,6 +19,14 @@ use crate::ui::properties;
 /// 与五档取值色和 pending 提示色都不同：高亮说的是「谁在动」，不是「现在是什么」。
 pub const ACTIVE_TINT: egui::Color32 = egui::Color32::from_rgb(90, 210, 230);
 
+/// 编辑期多驱动冲突端口的引脚色（FR-SIM-13、§7.5「GUI 高亮冲突端口」）。
+/// 与 `ACTIVE_TINT` 的青色和取值色都分开：冲突说的是「这一头接多了」，不是「这一头在动」。
+pub const MULTI_DRIVER_TINT: egui::Color32 = egui::Color32::from_rgb(240, 130, 45);
+
+/// 冲突端口标签的后缀。远档不画端口名（§7.7 LOD 三档），标记只在中/近档出现，
+/// 远档靠引脚色表达同一件事——连接保留、不阻止，只是标出来。
+pub const MULTI_DRIVER_MARK: &str = " ⚠";
+
 /// snarl 侧节点：持 core `NodeId` 与该方向内的端口顺序，pin 序号即此 Vec 下标。
 #[derive(Clone)]
 pub struct CanvasNode {
@@ -79,6 +87,9 @@ pub struct Canvas {
     /// 成组选中的节点（Shift+点击逐个加入，再点一次移出），封装子模块的入参（FR-GUI-18）。
     /// 与 `selected` 分开存：属性面板只管单选，成组不该把用户正在编辑的属性带走。
     group: Vec<NodeId>,
+    /// 本帧的编辑期多驱动冲突端口集合（FR-SIM-13、§7.5「GUI 高亮冲突端口」）。
+    /// 每帧从当前图重算，判定与 `check_graph` 的 `MultiDriver` Warning 同源。
+    conflicts: HashSet<(NodeId, PortId)>,
 }
 
 impl Canvas {
@@ -107,6 +118,7 @@ impl Canvas {
             pending_enter: None,
             last_press: None,
             group: Vec::new(),
+            conflicts: HashSet::new(),
         }
     }
 
@@ -125,6 +137,11 @@ impl Canvas {
 
     pub fn wire_count(&self) -> usize {
         self.snarl.wires().count()
+    }
+
+    /// 本帧被判为多驱动冲突的目的端口数（FR-SIM-13 的画布观测口径）。
+    pub fn conflict_count(&self) -> usize {
+        self.conflicts.len()
     }
 
     pub fn selected(&self) -> Option<NodeId> {
@@ -248,6 +265,16 @@ impl Canvas {
         };
         self.sync_from_core(editor.project(), graph, &mounted);
 
+        // 冲突集合按当前图的模型重算，不缓存到编辑动作上：§7.5 的编辑期判定只有
+        // `validate::multi_driven_ports` 一处，画布高亮与诊断面板的 MultiDriver Warning
+        // 共用同一份，两边不可能漂移（连线本帧回写，故高亮在下一帧落地）。
+        self.conflicts = match editor.project().graphs.get(&graph) {
+            Some(g) => verilite_core::validate::multi_driven_ports(g)
+                .into_iter()
+                .collect(),
+            None => HashSet::new(),
+        };
+
         // egui 默认把 label 变成可选中文本，其拖拽选区会吞掉 snarl 的节点拖动（§14.1 C-1）。
         ui.style_mut().interaction.selectable_labels = false;
 
@@ -259,6 +286,11 @@ impl Canvas {
             active,
             selected: self.selected,
             group: self.group.clone(),
+            conflicts: self.conflicts.clone(),
+            default_pin_fill: self
+                .style
+                .pin_fill
+                .unwrap_or(ui.style().visuals.widgets.active.bg_fill),
             lod: self.lod(),
             transform: None,
             rendered: 0,
@@ -761,6 +793,8 @@ struct Viewer<'a> {
     active: &'a HashSet<InstancePath>,
     selected: Option<NodeId>,
     group: Vec<NodeId>,
+    conflicts: HashSet<(NodeId, PortId)>,
+    default_pin_fill: egui::Color32,
     lod: Lod,
     transform: Option<(f32, egui::Vec2)>,
     rendered: usize,
@@ -816,6 +850,38 @@ impl Viewer<'_> {
             return false;
         };
         self.active.contains(&path)
+    }
+
+    /// 冲突端口的引脚：填充与描边都换成警示色，其余形状不变。
+    fn pin_info(&self, conflict: bool) -> PinInfo {
+        if conflict {
+            PinInfo::circle()
+                .with_fill(MULTI_DRIVER_TINT)
+                .with_stroke(egui::Stroke::new(1.5, MULTI_DRIVER_TINT))
+                // PinInfo 未显式指定时用填充色画线；冲突引脚只染色，不能顺手改变连线颜色。
+                .with_wire_color(self.default_pin_fill)
+        } else {
+            PinInfo::circle()
+        }
+    }
+
+    /// 引脚行 = 端口名（冲突时带标记后缀）+ 引脚。`target` 为 `None` 是 snarl 里
+    /// 节点已不存在的兜底帧，与改动前一样画空标签和默认引脚。
+    fn pin_row(&mut self, target: Option<(NodeId, PortId)>, ui: &mut Ui) -> PinInfo {
+        let conflict = match target {
+            Some((node, port)) => self.conflicts.contains(&(node, port)),
+            None => false,
+        };
+        let mut label = match target {
+            Some((_, port)) => self.port_label(port),
+            None => String::new(),
+        };
+        // 远档没有端口名可标，冲突只靠引脚色（§7.7 LOD 三档）。
+        if conflict && self.lod != Lod::Far {
+            label.push_str(MULTI_DRIVER_MARK);
+        }
+        ui.label(label);
+        self.pin_info(conflict)
     }
 }
 
@@ -926,12 +992,10 @@ impl SnarlViewer<CanvasNode> for Viewer<'_> {
         snarl: &mut Snarl<CanvasNode>,
     ) -> impl SnarlPin + 'static {
         self.capture_transform(ui);
-        let label = snarl
+        let target = snarl
             .get_node(pin.id.node)
-            .and_then(|n| n.inputs.get(pin.id.input).map(|p| self.port_label(*p)))
-            .unwrap_or_default();
-        ui.label(label);
-        PinInfo::circle()
+            .and_then(|n| n.inputs.get(pin.id.input).map(|p| (n.id, *p)));
+        self.pin_row(target, ui)
     }
 
     fn show_output(
@@ -941,11 +1005,9 @@ impl SnarlViewer<CanvasNode> for Viewer<'_> {
         snarl: &mut Snarl<CanvasNode>,
     ) -> impl SnarlPin + 'static {
         self.capture_transform(ui);
-        let label = snarl
+        let target = snarl
             .get_node(pin.id.node)
-            .and_then(|n| n.outputs.get(pin.id.output).map(|p| self.port_label(*p)))
-            .unwrap_or_default();
-        ui.label(label);
-        PinInfo::circle()
+            .and_then(|n| n.outputs.get(pin.id.output).map(|p| (n.id, *p)));
+        self.pin_row(target, ui)
     }
 }

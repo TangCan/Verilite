@@ -328,11 +328,28 @@ fn check_graph(project: &Project, id: GraphId, g: &CircuitGraph, out: &mut Vec<D
 
     let mut wids: Vec<WireId> = g.wires.keys().copied().collect();
     wids.sort_unstable();
-    let mut driven: HashMap<(NodeId, PortId), u32> = HashMap::new();
     for wid in wids {
         let w = &g.wires[&wid];
-        *driven.entry(w.to).or_default() += 1;
         check_wire(g, wid, w, out);
+    }
+    for (nid, pid) in multi_driven_ports(g) {
+        out.push(Diagnostic::warning(
+            DiagCode::MultiDriver,
+            format!("port {pid} of node {nid} has multiple drivers"),
+        ));
+    }
+}
+
+/// 多驱动目的端口集合，按 `(NodeId, PortId)` 升序（§7.5 编辑期口径的唯一判定处）。
+///
+/// 判据是**按目的端口数连线**，不看方向也不看端口是否存在：`check_wire` 已经把畸形端点
+/// 报成 Error，这里只回答「这一头接了几根」。画布的冲突端口高亮与 `check_graph` 的
+/// `MultiDriver` Warning 共用这一份，否则「面板报了警告而画布不高亮」这种漂移只能靠人
+/// 记住两边规则一样。
+pub fn multi_driven_ports(g: &CircuitGraph) -> Vec<(NodeId, PortId)> {
+    let mut driven: HashMap<(NodeId, PortId), u32> = HashMap::new();
+    for w in g.wires.values() {
+        *driven.entry(w.to).or_default() += 1;
     }
     let mut multi: Vec<(NodeId, PortId)> = driven
         .into_iter()
@@ -340,12 +357,7 @@ fn check_graph(project: &Project, id: GraphId, g: &CircuitGraph, out: &mut Vec<D
         .map(|(k, _)| k)
         .collect();
     multi.sort_unstable();
-    for (nid, pid) in multi {
-        out.push(Diagnostic::warning(
-            DiagCode::MultiDriver,
-            format!("port {pid} of node {nid} has multiple drivers"),
-        ));
-    }
+    multi
 }
 
 fn check_wire(g: &CircuitGraph, wid: WireId, w: &Wire, out: &mut Vec<Diagnostic>) {
@@ -1332,5 +1344,131 @@ mod tests {
         );
         g.next_wire_id = 1;
         assert!(check_all(&p).is_empty());
+    }
+
+    /// 两根线接同一个目的端口、第三根接另一目的端口：只有前者进集合。
+    #[test]
+    fn multi_driven_ports_counts_by_destination_port() {
+        let mut p = project();
+        let a = add_node(&mut p, 0, NodeKind::Const, "a", PrimitiveParams::None);
+        let b = add_node(&mut p, 0, NodeKind::Const, "b", PrimitiveParams::None);
+        let t = add_node(&mut p, 0, NodeKind::And, "t", PrimitiveParams::None);
+        let pa = add_port(&mut p, 0, a, "Const.out", Direction::Out, 1, PortKind::Data);
+        let pb = add_port(&mut p, 0, b, "Const.out", Direction::Out, 1, PortKind::Data);
+        let t0 = add_port(&mut p, 0, t, "And.in0", Direction::In, 1, PortKind::Data);
+        let t1 = add_port(&mut p, 0, t, "And.in1", Direction::In, 1, PortKind::Data);
+        let g = p.graphs.get_mut(&0).unwrap();
+        g.wires.insert(
+            0,
+            Wire {
+                from: (a, pa),
+                to: (t, t0),
+                width: 1,
+            },
+        );
+        g.wires.insert(
+            1,
+            Wire {
+                from: (b, pb),
+                to: (t, t0),
+                width: 1,
+            },
+        );
+        g.wires.insert(
+            2,
+            Wire {
+                from: (a, pa),
+                to: (t, t1),
+                width: 1,
+            },
+        );
+        g.next_wire_id = 3;
+        let g = p.graphs.get(&0).unwrap();
+        assert_eq!(
+            multi_driven_ports(g),
+            vec![(t, t0)],
+            "只有被两根线接住的目的端口该进集合"
+        );
+    }
+
+    #[test]
+    fn multi_driven_ports_is_empty_when_every_input_takes_one_wire() {
+        let mut p = project();
+        let a = add_node(&mut p, 0, NodeKind::Const, "a", PrimitiveParams::None);
+        let b = add_node(&mut p, 0, NodeKind::Const, "b", PrimitiveParams::None);
+        let t = add_node(&mut p, 0, NodeKind::And, "t", PrimitiveParams::None);
+        let pa = add_port(&mut p, 0, a, "Const.out", Direction::Out, 1, PortKind::Data);
+        let pb = add_port(&mut p, 0, b, "Const.out", Direction::Out, 1, PortKind::Data);
+        let t0 = add_port(&mut p, 0, t, "And.in0", Direction::In, 1, PortKind::Data);
+        let t1 = add_port(&mut p, 0, t, "And.in1", Direction::In, 1, PortKind::Data);
+        let g = p.graphs.get_mut(&0).unwrap();
+        g.wires.insert(
+            0,
+            Wire {
+                from: (a, pa),
+                to: (t, t0),
+                width: 1,
+            },
+        );
+        g.wires.insert(
+            1,
+            Wire {
+                from: (b, pb),
+                to: (t, t1),
+                width: 1,
+            },
+        );
+        g.next_wire_id = 2;
+        assert!(multi_driven_ports(p.graphs.get(&0).unwrap()).is_empty());
+    }
+
+    /// 画布高亮用的集合与 `check_all` 报出的 Warning 必须逐条对得上，
+    /// 否则会出现「画布标了两个端口、诊断面板只报一条」。
+    #[test]
+    fn multi_driven_ports_matches_the_multi_driver_warnings() {
+        let mut p = project();
+        let a = add_node(&mut p, 0, NodeKind::Const, "a", PrimitiveParams::None);
+        let b = add_node(&mut p, 0, NodeKind::Const, "b", PrimitiveParams::None);
+        let t = add_node(&mut p, 0, NodeKind::And, "t", PrimitiveParams::None);
+        let u = add_node(&mut p, 0, NodeKind::Or, "u", PrimitiveParams::None);
+        let pa = add_port(&mut p, 0, a, "Const.out", Direction::Out, 1, PortKind::Data);
+        let pb = add_port(&mut p, 0, b, "Const.out", Direction::Out, 1, PortKind::Data);
+        let t0 = add_port(&mut p, 0, t, "And.in0", Direction::In, 1, PortKind::Data);
+        let u0 = add_port(&mut p, 0, u, "Or.in0", Direction::In, 1, PortKind::Data);
+        let u1 = add_port(&mut p, 0, u, "Or.in1", Direction::In, 1, PortKind::Data);
+        {
+            let g = p.graphs.get_mut(&0).unwrap();
+            for (id, (from, to)) in [
+                (0, ((a, pa), (t, t0))),
+                (1, ((b, pb), (t, t0))),
+                (2, ((a, pa), (u, u0))),
+                (3, ((b, pb), (u, u0))),
+                (4, ((a, pa), (u, u1))),
+            ] {
+                g.wires.insert(id, Wire { from, to, width: 1 });
+            }
+            g.next_wire_id = 5;
+        }
+        let ports = multi_driven_ports(p.graphs.get(&0).unwrap());
+        assert_eq!(ports, vec![(t, t0), (u, u0)], "两个冲突端口按升序进集合");
+        let all = check_all(&p);
+        let warnings: Vec<&str> = all
+            .iter()
+            .filter(|d| d.code == DiagCode::MultiDriver)
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(
+            warnings.len(),
+            ports.len(),
+            "Warning 条数与集合不等：{:?}",
+            warnings
+        );
+        for (nid, pid) in &ports {
+            let want = format!("port {pid} of node {nid} has multiple drivers");
+            assert!(
+                warnings.contains(&want.as_str()),
+                "集合里有 {want} 却没有对应诊断"
+            );
+        }
     }
 }

@@ -656,6 +656,27 @@ pub fn palette_button(out: &egui::FullOutput, kind: NodeKind) -> Pos2 {
     find_text(out, palette::kind_label(kind)) + egui::vec2(4.0, 4.0)
 }
 
+/// 按填充色统计圆形图元（引脚圆点）的中心：冲突高亮的判据要数得出「亮的是哪几个」，
+/// 只看文本会在远档（不画端口名）时误判。
+pub fn circles_with_fill(out: &egui::FullOutput, fill: egui::Color32) -> Vec<Pos2> {
+    fn walk(s: &egui::epaint::Shape, fill: egui::Color32, out: &mut Vec<Pos2>) {
+        match s {
+            egui::epaint::Shape::Circle(c) if c.fill == fill => out.push(c.center),
+            egui::epaint::Shape::Vec(v) => {
+                for c in v {
+                    walk(c, fill, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut hit = Vec::new();
+    for cs in &out.shapes {
+        walk(&cs.shape, fill, &mut hit);
+    }
+    hit
+}
+
 /// snarl 把引脚画成圆点：按端口标签的左右侧取最近圆心，避免硬编码偏移。
 pub fn pin(out: &egui::FullOutput, label: &str, dir: Direction) -> Pos2 {
     fn walk(s: &egui::epaint::Shape, out: &mut Vec<Pos2>) {
