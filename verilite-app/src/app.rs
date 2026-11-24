@@ -18,7 +18,7 @@ use crate::ui::project;
 use crate::ui::properties::Properties;
 use crate::ui::shortcuts;
 use crate::ui::stimulus::Stimulus;
-use crate::ui::wave::{Marks, Wave};
+use crate::ui::wave::{Marks, Wave, WaveView};
 
 /// §11.2 帧时间计量的口径：时间常数 1ms 的 EMA，单帧超过 10ms 记一次掉帧。
 const EMA_TAU_MS: f32 = 1.0;
@@ -289,14 +289,16 @@ impl eframe::App for VeriliteApp {
                     reset_at: self.control.reset_at(),
                     break_at: self.control.break_at(),
                 };
-                let focus = self.canvas.focus();
                 self.wave.show(
                     ui,
                     self.sim.as_ref(),
-                    self.editor.project(),
+                    &self.editor,
                     self.current_graph,
-                    focus,
-                    marks,
+                    WaveView {
+                        focus: self.canvas.focus(),
+                        marks,
+                    },
+                    &mut self.sink,
                 );
             });
 

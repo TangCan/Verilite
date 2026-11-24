@@ -5,6 +5,7 @@ pub mod bridge;
 pub mod diag;
 pub mod error;
 pub mod ui;
+pub mod waveform_export;
 
 pub use app::VeriliteApp;
 pub use bridge::{

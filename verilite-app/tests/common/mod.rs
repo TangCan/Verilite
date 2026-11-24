@@ -20,7 +20,7 @@ use verilite_app::ui::project;
 use verilite_app::ui::properties::Properties;
 use verilite_app::ui::shortcuts;
 use verilite_app::ui::stimulus::Stimulus;
-use verilite_app::ui::wave::{Marks, Wave};
+use verilite_app::ui::wave::{Marks, Wave, WaveView};
 use verilite_app::{EditorHandle, SimHandle};
 use verilite_core::{
     CircuitGraph, Direction, GraphId, NodeId, NodeKind, PortKind, PrimitiveParams, Project,
@@ -246,7 +246,6 @@ impl Gui {
                 .default_size(220.0)
                 .show(ui, |ui| {
                     let graph = self.graph;
-                    let focus = self.canvas.focus();
                     let marks = Marks {
                         reset_at: self.control.reset_at(),
                         break_at: self.control.break_at(),
@@ -254,10 +253,13 @@ impl Gui {
                     self.wave.show(
                         ui,
                         self.sim.as_ref(),
-                        self.editor.project(),
+                        &self.editor,
                         graph,
-                        focus,
-                        marks,
+                        WaveView {
+                            focus: self.canvas.focus(),
+                            marks,
+                        },
+                        &mut self.sink,
                     );
                 });
             egui::CentralPanel::default().show(ui, |ui| {

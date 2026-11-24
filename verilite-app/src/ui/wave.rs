@@ -19,8 +19,10 @@
 use egui::Ui;
 use verilite_core::{CircuitGraph, Direction, GraphId, LogicVec, NodeId, Project, SignalId};
 
-use crate::bridge::SimHandle;
+use crate::bridge::{EditorHandle, SimHandle};
+use crate::diag::DiagnosticSink;
 use crate::ui::echo;
+use crate::waveform_export::{export_file, WaveformFormat};
 
 /// 每帧最多画这么多条迹线：迹线数随网表规模线性增长，不设上限会把帧预算花在画图上
 /// （NFR-03 B1）。超出时按 net ID 升序取前若干条，聚焦那条始终保留。
@@ -43,6 +45,12 @@ pub const BREAK_TINT: egui::Color32 = egui::Color32::from_rgb(230, 160, 90);
 pub struct Marks {
     pub reset_at: Option<u64>,
     pub break_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WaveView {
+    pub focus: Option<SignalId>,
+    pub marks: Marks,
 }
 
 impl Marks {
@@ -72,6 +80,7 @@ pub struct Wave {
     focus: Option<SignalId>,
     focus_name: String,
     marks: Marks,
+    export_path: String,
 }
 
 impl Wave {
@@ -100,16 +109,46 @@ impl Wave {
         &mut self,
         ui: &mut Ui,
         sim: Option<&SimHandle>,
-        project: &Project,
+        editor: &EditorHandle,
         graph: GraphId,
-        focus: Option<SignalId>,
-        marks: Marks,
+        view: WaveView,
+        sink: &mut DiagnosticSink,
     ) {
-        self.focus = focus;
-        self.marks = marks;
+        self.focus = view.focus;
+        self.marks = view.marks;
         self.traces.clear();
         self.focus_name.clear();
 
+        ui.horizontal(|ui| {
+            ui.label("波形导出");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.export_path)
+                    .hint_text("waveform path")
+                    .desired_width(220.0),
+            );
+            if ui.button("导出 VCD").clicked() {
+                export_file(
+                    &self.export_path,
+                    WaveformFormat::Vcd,
+                    sim,
+                    editor,
+                    graph,
+                    sink,
+                );
+            }
+            if ui.button("导出 CSV").clicked() {
+                export_file(
+                    &self.export_path,
+                    WaveformFormat::Csv,
+                    sim,
+                    editor,
+                    graph,
+                    sink,
+                );
+            }
+        });
+
+        let project = editor.project();
         let Some(handle) = sim else {
             ui.label("波形：无仿真网表，先「应用修改」");
             return;
@@ -126,14 +165,14 @@ impl Wave {
 
         let mut nets = driven_nets(handle, project, graph, g);
         nets.sort_by_key(|(signal, _)| *signal);
-        if let Some(focused) = focus {
+        if let Some(focused) = view.focus {
             if !nets.iter().any(|(s, _)| *s == focused) {
                 nets.push((focused, format!("net {focused}")));
             }
         }
 
         for (signal, name) in nets {
-            let focused = focus == Some(signal);
+            let focused = view.focus == Some(signal);
             if focused {
                 self.focus_name = name.clone();
             } else if self.traces.len() >= MAX_TRACES {
@@ -216,7 +255,7 @@ pub fn staircase(changes: &[(u64, LogicVec)]) -> Vec<[f64; 2]> {
 
 /// root 已连接 net：优先列输出端口，再补只能从目的端解析的源端（如 Submodule 输出）。
 /// 显示名取源端「节点名 端口名」，同一 net 只保留一条。
-fn driven_nets(
+pub(crate) fn driven_nets(
     handle: &SimHandle,
     project: &Project,
     graph: GraphId,
