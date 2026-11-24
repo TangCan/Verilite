@@ -1,0 +1,36 @@
+name: Nightly fuzz
+
+on:
+  schedule:
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-fuzz
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build fuzz driver
+        run: cargo build --release -p verilite-tests --bin fuzz
+      - name: Fuzz parser and graph editor for one hour
+        run: timeout --signal=INT --kill-after=10s 3610s target/release/fuzz --seconds 3600 --seed "$GITHUB_RUN_NUMBER"
+      - name: Upload failing fuzz case
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-fuzz-current-case
+          path: target/fuzz-current.txt
+          if-no-files-found: ignore

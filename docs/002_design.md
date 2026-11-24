@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.41（与需求文档 v0.5.13 配套）
+**版本**：v0.42（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
 **状态**：架构基线。对应阶段 0—3 已交付设计与阶段 4 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
@@ -1894,13 +1894,19 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 
 ### 12.4 fuzz
 
-- 目标：Verilog 解析器、图编辑 API。
-- CI 每 PR 60s；nightly 1h；无 panic（NFR-04）。
+- **目标与入口**：`verilite-tests/src/bin/fuzz.rs` 用公共 `verilite_frontend::import` 覆盖读文件 → 解析 → 展开 → 校验 → 自动布局；图编辑侧走公共 `GraphEditor` API。**这是无第三方依赖、跨平台、确定性的黑盒变异 fuzz，不是 coverage-guided libFuzzer / cargo-fuzz，也不声称统计代码覆盖率**。选择理由是本机带 C 构建步骤的依赖不可用（§14.2），且当前目标是不变量与 panic 回归，不是覆盖率最大化。
+- **确定性**：内置 xorshift64* PRNG；默认 seed 固定，`--seed N` 可复现，`--iterations N` 可在无时钟环境下给出固定案例数。每个案例的 seed / iteration / target 在执行前写入 `target/fuzz-current.txt`；失败时由 CI 上传，配合 seed 与 iteration 可重建同一输入与操作序列。解析输入另有系统临时目录中的 `verilite-fuzz-<pid>.v` 供本机诊断，但 CI 只上传元数据。
+- **解析变异**：九份种子覆盖空输入、最小模块、组合逻辑、层次实例、寄存器 / `always`、向量 / 位选 / 拼接、畸形输入、中文标识符与异步复位；变异含 token 插入、区间删除、字节覆盖、片段重复与随机字节。输入上限 **4096 bytes**，合法与非法结果都只要求不 panic，不把「某次变异被拒收」当失败。
+- **图编辑变异**：以含 root 与子图的小工程为底座，每案例执行 **48** 个操作，覆盖全部 **30** 种非 Submodule `NodeKind`、增删改与移动、参数、连线 / 断连、子图创建 / 删除 / 实例化 / 封装、clock / reset / enable / input 设置及 undo / redo；合法与非法 ID、空 / 重复 / 保留 / 空白 / 中文名称、`u32::MAX` / `usize::MAX` 边界参数均混入。每图新增节点上限 **32**、总图上限 **8**；实例化只允许指向图号更大的子图，避免生成环与递归校验挂起。每 **8** 步执行 `validate::check_all` 与 JSON 序列化，案例末尾再执行 undo / redo、校验与序列化。
+- **CI 口径**：`.github/workflows/ci.yml` 每个 PR 在 Ubuntu 用 stable Rust 构建 release 后运行 **60 s**；`.github/workflows/nightly-fuzz.yml` 每日 **03:00（中国时间）**运行 **1 h**，以 `GITHUB_RUN_NUMBER` 作 seed 获得每日变化，也支持手动触发。这里的 nightly 指定时工作流，**不是 Rust nightly 工具链**。release profile 为 `panic = "abort"`；Linux `timeout` 负责把超时 / 挂起判失败，CI 失败上传最后案例元数据。PR 固定 seed，nightly 变化 seed，两者都不把超时当通过。
+- **实测证据（2026-11-24）**：默认 seed `5641130470374200393` 的 debug **60 s** 实跑完成 **43,338** 案例（parser **21,669** / graph **21,669**），elapsed **60.001 s**，无 panic；release 构建后 seed `20261124` 的 **10 s** 实跑完成 **9,395** 案例（parser **4,698** / graph **4,697**），elapsed **10.001 s**，无 panic。确定性 **200** 案例与 **10,000** 案例 campaign 均通过；binary **4** 条单测覆盖 PRNG 复现、解析输入上限、种子语料与图编辑 smoke。
 
 ### 12.5 CI
 
 - `cargo test`：全部单元测试 + golden 回归 + 互逆测试。
 - `cargo deny`：许可证（NFR-11）。
+- fuzz：每 PR **60 s**、nightly **1 h**，解析器与图编辑 API 的黑盒变异 campaign；口径与实测见 §12.4。
+- fuzz：每 PR **60 s**、nightly **1 h**，解析器与图编辑 API 的黑盒变异 campaign；口径与实测见 §12.4。
 - `python tools/check_doc.py`：文档机械校验（FR-TEST-01；**检查对象 001/002/003 三份**；**23 条 = A 系列 16 条机械项 + K 系列 7 条**，口径见 CHANGELOG 附录 A 与 `003_tasks.md` §18；A5b 待源码、A9b 人工、A11/A12/A13 待需求定义后启用）。
 - `criterion`：**B2/B3** 基准。
 - app 内建计时：**B1/B4/B5** 在 CI nightly 记录基线（**CI 门禁非阻塞**，趋势观测）。**达标判定属阶段 4 人工验收，见 §13.6 与需求 §8.2**——「CI 门禁非阻塞」与「验收须达标」是两个口径，并不矛盾（需求 §10 OQ-97）。
@@ -1990,9 +1996,11 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。
 
-**T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。TX-02 / TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
+**T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
 
 **T4-04 已交付**：VCD / CSV 导出合同、root net 全量收集、tick / cycle 映射、格式解析与真实 GUI 入口见 §10.3；app **4** 条导出单测、**4** 条解析级对照与 **2** 条 GUI 判据通过。全仓 **43 套件 / 738 passed / 0 failed / 0 ignored**，严格 Clippy 通过。Icarus 实跑对照仍归 T4-05，本机未执行；阶段 4 与 M4 尚未验收。
+
+**TX-02 已交付**：解析器与图编辑 API 的确定性黑盒变异 fuzz、PR 60 s 与 nightly 1 h 工作流、失败元数据上传及边界约束见 §12.4。binary **4** 条单测通过，60 s campaign **43,338** 案例无 panic，release **10 s** campaign **9,395** 案例无 panic；全仓 **44 套件 / 742 passed / 0 failed / 0 ignored**，严格 Clippy 通过。该结果不证明无 bug，也不替代覆盖率引导 fuzz。
 
 **验收**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
@@ -2180,7 +2188,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.41 |
+| 本文档版本 | v0.42 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2223,4 +2231,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.41 是**T4-04 VCD / CSV 波形导出交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。§10.3 收口 root net 全量收集、tick 权威时间、VCD 声明 / 标识符 / 位序 / 排序、CSV cycle 与转义、准入诊断及无副作用；app **4** 条导出单测、**4** 条真实历史解析对照与 **2** 条 GUI 判据通过，全仓 **43 套件 / 738 passed / 0 failed / 0 ignored**，严格 Clippy 通过。§16.1 FR-PRJ-05 转已落地，设计覆盖统计改为 **69 / 2**。T4-01 的 BRAM / DSP 行为契约、T4-02 小地图、T4-03 激励向量与阶段 3 的 **99** 条判据、M3 结论保留；T4-05、TX-02 / TX-03、Icarus 实跑对照与 M4 尚未完成，FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v0.42 是**TX-02 解析器 / 图编辑 fuzz 交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。§12.4 收口确定性黑盒变异、公共 `import` 与 `GraphEditor` 覆盖、输入 / 图规模上限、递归环预防、PR 60 s 与 nightly 1 h 工作流及失败复现；明确它不是覆盖率引导 fuzz。binary **4** 条单测、60 s **43,338** 案例与 release 10 s **9,395** 案例均无 panic，全仓 **44 套件 / 742 passed / 0 failed / 0 ignored**，严格 Clippy 通过。T4-01 的 BRAM / DSP 行为契约、T4-02 小地图、T4-03 激励向量、T4-04 波形导出、阶段 3 的 **99** 条判据与 M3 结论保留；§16.1 设计覆盖统计仍为 **69 / 2**。T4-05、TX-03、Icarus 实跑对照与 M4 尚未完成，FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

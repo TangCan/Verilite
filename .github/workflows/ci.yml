@@ -26,6 +26,25 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build fuzz driver
+        run: cargo build --release -p verilite-tests --bin fuzz
+      - name: Fuzz parser and graph editor for 60 seconds
+        run: timeout --signal=INT --kill-after=5s 70s target/release/fuzz --seconds 60
+      - name: Upload failing fuzz case
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-current-case
+          path: target/fuzz-current.txt
+          if-no-files-found: ignore
+
   doc-check:
     runs-on: ubuntu-latest
     steps:
