@@ -196,6 +196,7 @@ pub struct AlwaysCond {
 pub struct Always {
     pub edge: Edge,
     pub clock: Ident,
+    pub async_reset: Option<Ident>,
     pub body: AlwaysBody,
     pub span: Span,
 }

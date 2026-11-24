@@ -716,6 +716,14 @@ impl<'a> Parser<'a> {
             return Err(Fail::unsupported(SINGLE_EDGE, edge_start));
         };
         let clock = self.ident()?;
+        let async_reset = if self.eat_kw(Kw::Or) {
+            if !self.eat_kw(Kw::PosEdge) {
+                return Err(Fail::unsupported(SINGLE_EDGE, self.offset()));
+            }
+            Some(self.ident()?)
+        } else {
+            None
+        };
         if !self.is_p(")") {
             return Err(Fail::unsupported(
                 format!(
@@ -730,6 +738,7 @@ impl<'a> Parser<'a> {
         Ok(Always {
             edge,
             clock,
+            async_reset,
             body,
             span: Span::new(start, self.prev_end()),
         })

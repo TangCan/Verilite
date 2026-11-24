@@ -40,6 +40,32 @@ pub fn elaborate(ast: &Ast, source: &Source) -> Result<Project, Vec<Diagnostic>>
     Ctx::new(ast, source).run().map_err(|d| vec![d])
 }
 
+pub(crate) fn async_reset_diagnostic(ast: &Ast, source: &Source) -> Option<Diagnostic> {
+    ast.modules.iter().find_map(|module| {
+        module.items.iter().find_map(|item| match item {
+            Item::Always(always) => unsupported_async_reset(always, source),
+            _ => None,
+        })
+    })
+}
+
+fn unsupported_async_reset(always: &Always, source: &Source) -> Option<Diagnostic> {
+    let reset = always.async_reset.as_ref()?;
+    let loc = source.locate(reset.span.start);
+    let mut message = format!(
+        "异步复位 `always @(... or posedge {})` 的 P0 导入未交付（需求 §4.6.10）（{}:{}:{}）",
+        reset.text, loc.file, loc.line, loc.column
+    );
+    let snippet = source.snippet(reset.span.start).trim();
+    if !snippet.is_empty() {
+        message.push('：');
+        message.push_str(snippet);
+    }
+    let mut diagnostic = Diagnostic::error(DiagCode::ParamInvalid, message);
+    diagnostic.source = Some(loc);
+    Some(diagnostic)
+}
+
 /// 从 root 深度优先列出全部子模块实例的路径与所指子图。路径是 `Node.name` 链，
 /// 与 `lower_to_flat` 的 `InstancePath` 同口径（root 层节点即单段路径）。
 /// 收口后生产代码暂无消费方，只由判据测试使用。
@@ -1600,6 +1626,9 @@ impl<'a, 'c, 's> Build<'a, 'c, 's> {
     // ---------- 时序 ----------
 
     fn always(&mut self, a: &Always) -> Result<(), Diagnostic> {
+        if let Some(diagnostic) = unsupported_async_reset(a, self.ctx.source) {
+            return Err(diagnostic);
+        }
         let (nba, reset) = match &a.body {
             AlwaysBody::Plain(n) => (n, None),
             AlwaysBody::Cond(c) => {

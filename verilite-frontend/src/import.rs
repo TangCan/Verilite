@@ -35,6 +35,9 @@ pub fn import(path: &Path) -> Result<LoadedProject, ImportError> {
         .unwrap_or_else(|| path.display().to_string());
     let source = Source::new(name, text);
     let ast = parse(&source).map_err(ImportError::Parse)?;
+    if let Some(diagnostic) = crate::elaborate::async_reset_diagnostic(&ast, &source) {
+        return Err(ImportError::Validate(vec![diagnostic]));
+    }
     let mut project = elaborate(&ast, &source).map_err(ImportError::Elaborate)?;
     let diagnostics = validate::check_all(&project);
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {

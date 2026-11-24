@@ -579,14 +579,24 @@ fn division_is_rejected_with_exact_location() {
 }
 
 #[test]
-fn async_reset_is_rejected_at_the_second_edge() {
+fn async_reset_sensitivity_is_parsed_for_the_validation_gate() {
+    let source = Source::new(
+        "async.v",
+        "module m(input clk, input rst, output reg q);\n  always @(posedge clk or posedge rst) if (rst) q <= 1'b0; else q <= 1'b1;\nendmodule\n",
+    );
+    let ast = parse(&source).unwrap();
+    let always = always_of(&ast.modules[0]);
+    assert_eq!(always.async_reset.as_ref().unwrap().text, "rst");
+    assert!(matches!(always.body, AlwaysBody::Cond(_)));
+}
+
+#[test]
+fn async_reset_with_a_negative_reset_edge_is_rejected() {
     let diag = fail_diag(
-        "module m(input clk, input rst, output reg q);\n  always @(posedge clk or posedge rst) q <= 1'b0;\nendmodule\n",
+        "module m(input clk, input rst, output reg q);\n  always @(posedge clk or negedge rst) q <= 1'b0;\nendmodule\n",
     );
     assert_eq!(diag.code, DiagCode::UnsupportedSyntax);
-    let loc = diag.source.clone().unwrap();
-    assert_eq!((loc.line, loc.column), (2, 24));
-    assert!(diag.message.contains("异步复位"), "{}", diag.message);
+    assert!(diag.message.contains("敏感表"), "{}", diag.message);
 }
 
 #[test]
