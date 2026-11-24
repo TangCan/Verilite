@@ -138,13 +138,21 @@ impl Gui {
     pub fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         let t = self.clock;
         self.clock += FRAME_DT;
-        self.frame_at(t, events)
+        self.frame_at(t, events, Modifiers::default())
     }
 
     /// 按给定帧时刻跑一帧。egui 的双击判定读 `RawInput::time`，装置不给时间戳它就恒为
     /// 0，任意两次点击都会串成双击——故 `frame` 每步推进 `FRAME_DT`，需要落在双击窗口
     /// 内的手势走 `double_click` 显式给时刻。
-    fn frame_at(&mut self, t: f64, events: Vec<Event>) -> egui::FullOutput {
+    fn frame_at(
+        &mut self,
+        t: f64,
+        mut events: Vec<Event>,
+        modifiers: Modifiers,
+    ) -> egui::FullOutput {
+        if modifiers.shift || modifiers.ctrl || modifiers.alt || modifiers.command {
+            events.insert(0, Event::ModifiersChanged(modifiers));
+        }
         let input = RawInput {
             screen_rect: Some(SCREEN),
             time: Some(t),
@@ -202,8 +210,13 @@ impl Gui {
                 .default_size(210.0)
                 .show(ui, |ui| {
                     let picked = self.canvas.selected_set();
-                    self.graphs
-                        .show(ui, &mut self.editor, &mut self.sink, &mut self.graph, &picked);
+                    self.graphs.show(
+                        ui,
+                        &mut self.editor,
+                        &mut self.sink,
+                        &mut self.graph,
+                        &picked,
+                    );
                 });
             // 属性、激励与已删除键按页签共用一列，与 app.rs 同构。
             egui::Panel::right("inspector")
@@ -314,31 +327,40 @@ impl Gui {
     }
 
     /// Shift+点击：用于成组选择（FR-GUI-18）。
+    ///
+    /// egui 的全局 `InputState::modifiers` 只能由 `ModifiersChanged` 和事件自带的
+    /// `modifiers` 驱动；`RawInput` 本身没有修饰键字段。按住 Shift 的手势要在按下、
+    /// 释放两帧都显式给出 Shift，手势结束后再补一帧清空，否则修饰态会泄漏给后续判据。
     pub fn shift_click(&mut self, pos: Pos2) {
-        self.frame(vec![
-            Event::PointerMoved(pos),
-            Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: Modifiers {
-                    shift: true,
-                    ..Default::default()
-                },
-            },
-        ]);
-        self.frame(vec![
-            Event::PointerMoved(pos),
-            Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: Modifiers {
-                    shift: true,
-                    ..Default::default()
-                },
-            },
-        ]);
+        let modifiers = Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        let t = self.clock;
+        self.frame_at(
+            t,
+            vec![
+                Event::PointerMoved(pos),
+                button_with(pos, true, false, modifiers),
+            ],
+            modifiers,
+        );
+        let t = t + FRAME_DT;
+        self.frame_at(
+            t,
+            vec![
+                Event::PointerMoved(pos),
+                button_with(pos, false, false, modifiers),
+            ],
+            modifiers,
+        );
+        self.clock = t + FRAME_DT;
+        self.frame_at(
+            self.clock,
+            vec![Event::ModifiersChanged(Modifiers::default())],
+            Modifiers::default(),
+        );
+        self.clock += FRAME_DT;
         self.pause(SINGLE_CLICK_GAP);
     }
 
@@ -379,6 +401,7 @@ impl Gui {
             self.frame_at(
                 t0 + dt,
                 vec![Event::PointerMoved(pos), button(pos, pressed, false)],
+                Modifiers::default(),
             );
         }
         self.clock = t0 + w * 0.3 + FRAME_DT;
@@ -480,6 +503,10 @@ pub fn content_center(g: &Gui) -> Pos2 {
 }
 
 pub fn button(pos: Pos2, pressed: bool, secondary: bool) -> Event {
+    button_with(pos, pressed, secondary, Modifiers::default())
+}
+
+pub fn button_with(pos: Pos2, pressed: bool, secondary: bool, modifiers: Modifiers) -> Event {
     Event::PointerButton {
         pos,
         button: if secondary {
@@ -488,7 +515,7 @@ pub fn button(pos: Pos2, pressed: bool, secondary: bool) -> Event {
             egui::PointerButton::Primary
         },
         pressed,
-        modifiers: Modifiers::default(),
+        modifiers,
     }
 }
 

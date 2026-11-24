@@ -657,9 +657,9 @@ pub enum EditCommand {
     Encapsulate {
         parent: GraphId,
         child: GraphId,
-        prev_parent: CircuitGraph,
-        next_parent: CircuitGraph,
-        next_child: CircuitGraph,
+        prev_parent: Box<CircuitGraph>,
+        next_parent: Box<CircuitGraph>,
+        next_child: Box<CircuitGraph>,
         prev_next_graph: u64,
         migrated: Vec<(Slot, InstancePath, InstancePath)>,
     },
@@ -817,9 +817,9 @@ impl Command for EditCommand {
                 migrated,
                 ..
             } => {
-                project.graphs.insert(*child, next_child.clone());
+                project.graphs.insert(*child, next_child.as_ref().clone());
                 let g = project.graphs.get_mut(parent).expect("graph exists");
-                *g = next_parent.clone();
+                *g = next_parent.as_ref().clone();
                 project.next_graph_id = child + 1;
                 migrate(project, migrated, false);
             }
@@ -985,7 +985,7 @@ impl Command for EditCommand {
             } => {
                 project.graphs.remove(child);
                 let g = project.graphs.get_mut(parent).expect("graph exists");
-                *g = prev_parent.clone();
+                *g = prev_parent.as_ref().clone();
                 project.next_graph_id = *prev_next_graph;
                 migrate(project, migrated, true);
             }
@@ -1220,7 +1220,9 @@ impl Encapsulation {
             }
         }
         next_parent.next_node_id = inst + 1;
-        next_parent.next_port_id = ports.last().map_or(prev_parent.next_port_id, |(p, _)| p + 1);
+        next_parent.next_port_id = ports
+            .last()
+            .map_or(prev_parent.next_port_id, |(p, _)| p + 1);
         insert_node(
             &mut next_parent,
             inst,
@@ -1770,9 +1772,9 @@ impl<'a> GraphEditor<'a> {
         let cmd = EditCommand::Encapsulate {
             parent,
             child,
-            prev_parent: plan.prev_parent,
-            next_parent: plan.next_parent,
-            next_child: plan.next_child,
+            prev_parent: Box::new(plan.prev_parent),
+            next_parent: Box::new(plan.next_parent),
+            next_child: Box::new(plan.next_child),
             prev_next_graph: child,
             migrated: plan.migrated,
         };
@@ -2889,7 +2891,10 @@ mod tests {
         assert_eq!(child.ports[&b.ports[0]].width, 1);
         let zod = child.name_index["z"];
         assert_eq!(child.nodes[&zod].kind, NodeKind::Output);
-        assert_eq!(child.ports[&child.nodes[&zod].ports[0]].direction, Direction::In);
+        assert_eq!(
+            child.ports[&child.nodes[&zod].ports[0]].direction,
+            Direction::In
+        );
         let ip: Vec<String> = parent.nodes[&inst]
             .ports
             .iter()
@@ -2931,7 +2936,9 @@ mod tests {
                     PrimitiveParams::Const(LogicVec::from_slice(&[Logic4::One])),
                 )
                 .unwrap();
-            let g = e.add_node(0, NodeKind::And, "g", PrimitiveParams::None).unwrap();
+            let g = e
+                .add_node(0, NodeKind::And, "g", PrimitiveParams::None)
+                .unwrap();
             let co = e.project.graphs[&0].nodes[&c].ports[0];
             let ports: Vec<PortId> = e.project.graphs[&0].nodes[&g].ports[..2].to_vec();
             for pid in ports {
