@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use verilite_core::{
     Direction, GraphId, InstancePath, Logic4, LogicVec, NodeId, NodeKind, PortKind,
-    PrimitiveParams, Project, ResizeMode,
+    PrimitiveParams, Project, ResetKind, ResizeMode,
 };
 
 use crate::naming::{module_ports, ModulePort};
@@ -120,12 +120,23 @@ fn collect_graphs(
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+enum Declaration {
+    Wire {
+        width: u32,
+    },
+    Reg {
+        width: u32,
+        initial: Option<LogicVec>,
+    },
+}
+
 struct Emitter<'a> {
     project: &'a Project,
     graph: &'a verilite_core::CircuitGraph,
     ports: Vec<ModulePort>,
     signals: HashMap<(NodeId, u64), String>,
-    declarations: BTreeMap<String, u32>,
+    declarations: BTreeMap<String, Declaration>,
     body: Vec<String>,
 }
 
@@ -158,7 +169,7 @@ impl<'a> Emitter<'a> {
                 })?;
                 let name = fresh_name(format!("verilite_n{id}_p{slot}"), &mut used_names);
                 signals.insert((*id, port), name.clone());
-                declarations.insert(name, p.width);
+                declarations.insert(name, Declaration::Wire { width: p.width });
             }
         }
 
@@ -193,8 +204,21 @@ impl<'a> Emitter<'a> {
             ));
         }
         lines.push(");".into());
-        for (name, width) in self.declarations {
-            lines.push(format!("  wire [{}:0] {name};", width_minus_one(width)));
+        for (name, declaration) in self.declarations {
+            match declaration {
+                Declaration::Wire { width } => {
+                    lines.push(format!("  wire [{}:0] {name};", width_minus_one(width)));
+                }
+                Declaration::Reg { width, initial } => {
+                    let initial = initial
+                        .map(|value| format!(" = {}", literal(&value)))
+                        .unwrap_or_default();
+                    lines.push(format!(
+                        "  reg [{}:0] {name}{initial};",
+                        width_minus_one(width)
+                    ));
+                }
+            }
         }
         lines.extend(self.body.into_iter().map(|line| format!("  {line}")));
         lines.push("endmodule".into());
@@ -217,6 +241,7 @@ impl<'a> Emitter<'a> {
             | NodeKind::Reset
             | NodeKind::Enable => return Ok(()),
             NodeKind::Bram | NodeKind::Dsp => return self.map_stub(id),
+            NodeKind::Dff => return self.map_dff(id),
             NodeKind::Const => {
                 let PrimitiveParams::Const(value) = &node.params else {
                     return Err(invalid(id, "Const params must contain a LogicVec"));
@@ -296,6 +321,108 @@ impl<'a> Emitter<'a> {
             "assign {target} [{}:0] = {expression};",
             width_minus_one(out.width)
         ));
+        Ok(())
+    }
+
+    fn map_dff(&mut self, id: NodeId) -> Result<(), EmitError> {
+        let node = &self.graph.nodes[&id];
+        let PrimitiveParams::Dff {
+            edge,
+            reset,
+            enable,
+            init,
+            reset_value,
+        } = &node.params
+        else {
+            return Err(invalid(
+                id,
+                "Dff params must contain edge/reset/enable/init",
+            ));
+        };
+        if init.width == 0 {
+            return Err(invalid(id, "Dff width must be nonzero"));
+        }
+        if *reset == ResetKind::None && reset_value.is_some() {
+            return Err(invalid(id, "Dff reset_value requires a reset kind"));
+        }
+        if reset_value.as_ref() == Some(init) {
+            return Err(invalid(id, "Dff reset_value must differ from init"));
+        }
+        if reset_value
+            .as_ref()
+            .is_some_and(|value| value.width != init.width)
+        {
+            return Err(invalid(id, "Dff reset_value width does not match init"));
+        }
+
+        let inputs: Vec<_> = node
+            .ports
+            .iter()
+            .copied()
+            .filter_map(|port| self.graph.ports.get(&port).map(|p| (port, p)))
+            .filter(|(_, p)| p.direction == Direction::In)
+            .collect();
+        let input_count = 2 + usize::from(*reset != ResetKind::None) + usize::from(*enable);
+        if inputs.len() != input_count || node.ports.len() != input_count + 1 {
+            return Err(invalid(id, "Dff ports do not match its params"));
+        }
+        for (slot, (_, port)) in inputs.iter().enumerate() {
+            let (width, kind) = match slot {
+                0 => (init.width, PortKind::Data),
+                1 => (1, PortKind::Clock),
+                2 if *reset != ResetKind::None => (1, PortKind::Reset),
+                2 | 3 if *enable => (1, PortKind::Enable),
+                _ => return Err(invalid(id, "Dff input slot has an invalid kind")),
+            };
+            if port.width != width || port.kind != kind {
+                return Err(invalid(id, &format!("invalid Dff input slot {slot}")));
+            }
+        }
+        let (out_port, out) = self
+            .node_port(id, Direction::Out)
+            .ok_or_else(|| invalid(id, "missing Dff output"))?;
+        if out.width != init.width || out.kind != PortKind::Data {
+            return Err(invalid(id, "Dff output must be Data with init width"));
+        }
+
+        let target = self.signal(id, out_port)?;
+        let data = self.input(id, 0)?;
+        let clock = self.input(id, 1)?;
+        let edge = match edge {
+            verilite_core::Edge::Posedge => "posedge",
+            verilite_core::Edge::Negedge => "negedge",
+        };
+        let reset_event = if *reset == ResetKind::Async {
+            format!(" or posedge {}", self.input(id, 2)?)
+        } else {
+            String::new()
+        };
+        let update = if *enable {
+            format!(
+                "if ({}) {target} <= {data};",
+                self.input(id, (input_count - 1) as u8)?
+            )
+        } else {
+            format!("{target} <= {data};")
+        };
+        let statement = match reset {
+            ResetKind::None => update,
+            ResetKind::Sync | ResetKind::Async => {
+                let reset = self.input(id, 2)?;
+                let value = literal(reset_value.as_ref().unwrap_or(init));
+                format!("if ({reset}) {target} <= {value}; else {update}")
+            }
+        };
+        let initial = (!init.bits.iter().all(|bit| *bit == Logic4::X)).then(|| init.clone());
+        self.declarations.insert(
+            target.clone(),
+            Declaration::Reg {
+                width: init.width,
+                initial,
+            },
+        );
+        self.body
+            .push(format!("always @({edge} {clock}{reset_event}) {statement}"));
         Ok(())
     }
 
@@ -549,9 +676,19 @@ mod tests {
         }
 
         fn connect(&mut self, from: NodeId, to: NodeId) {
+            self.connect_input(from, to, 0);
+        }
+
+        fn connect_input(&mut self, from: NodeId, to: NodeId, index: usize) {
             let g = self.project.graphs.get_mut(&0).unwrap();
             let fp = port(g, from, Direction::Out);
-            let tp = port(g, to, Direction::In);
+            let tp = g.nodes[&to]
+                .ports
+                .iter()
+                .copied()
+                .filter(|port| g.ports[port].direction == Direction::In)
+                .nth(index)
+                .unwrap();
             let width = g.ports[&fp].width;
             let id = g.next_wire_id;
             g.next_wire_id += 1;
@@ -656,6 +793,228 @@ mod tests {
         b.connect(amount, op);
         b.connect(op, z);
         emit(&b.project, 0).unwrap()
+    }
+
+    fn dff_project(
+        edge: verilite_core::Edge,
+        reset: ResetKind,
+        enable: bool,
+        init: LogicVec,
+        reset_value: Option<LogicVec>,
+    ) -> Builder {
+        let mut b = Builder::new();
+        let data = b.boundary(NodeKind::Input, "d", init.width);
+        let clock = b.node(NodeKind::Clock, "clk", PrimitiveParams::None, 1);
+        let reset_node = (reset != ResetKind::None)
+            .then(|| b.node(NodeKind::Reset, "rst", PrimitiveParams::None, 1));
+        let enable_node = enable.then(|| b.node(NodeKind::Enable, "en", PrimitiveParams::None, 1));
+        let width = init.width;
+        let dff = b.shaped_node(
+            NodeKind::Dff,
+            "state",
+            PrimitiveParams::Dff {
+                edge,
+                reset,
+                enable,
+                init,
+                reset_value,
+            },
+        );
+        let q = b.boundary(NodeKind::Output, "q", width);
+        b.connect(data, dff);
+        b.connect_input(clock, dff, 1);
+        if let Some(reset_node) = reset_node {
+            b.connect_input(reset_node, dff, 2);
+        }
+        if let Some(enable_node) = enable_node {
+            b.connect_input(enable_node, dff, input_slot(reset, enable));
+        }
+        b.connect(dff, q);
+        b
+    }
+
+    fn dff_fixture(
+        edge: verilite_core::Edge,
+        reset: ResetKind,
+        enable: bool,
+        init: LogicVec,
+        reset_value: Option<LogicVec>,
+    ) -> String {
+        let b = dff_project(edge, reset, enable, init, reset_value);
+        emit(&b.project, 0).unwrap()
+    }
+
+    fn input_slot(reset: ResetKind, enable: bool) -> usize {
+        2 + usize::from(reset != ResetKind::None) + usize::from(enable) - 1
+    }
+
+    fn zero4() -> LogicVec {
+        LogicVec::from_slice(&[Logic4::Zero; 4])
+    }
+
+    fn ones4() -> LogicVec {
+        LogicVec::from_slice(&[Logic4::One; 4])
+    }
+
+    #[test]
+    fn dff_posedge_without_reset_preserves_declaration_initial_value() {
+        let text = dff_fixture(
+            verilite_core::Edge::Posedge,
+            ResetKind::None,
+            false,
+            ones4(),
+            None,
+        );
+        assert!(
+            text.contains("reg [3:0] verilite_n2_p2 = 4'b1111;"),
+            "{text}"
+        );
+        assert!(
+            text.contains("always @(posedge verilite_n2_p1) verilite_n2_p2 <= verilite_n2_p0;"),
+            "{text}"
+        );
+        assert!(!text.contains("wire [3:0] verilite_n2_p2"));
+    }
+
+    #[test]
+    fn dff_negedge_without_reset_uses_negative_clock_edge() {
+        let text = dff_fixture(
+            verilite_core::Edge::Negedge,
+            ResetKind::None,
+            false,
+            zero4(),
+            None,
+        );
+        assert!(
+            text.contains("always @(negedge verilite_n2_p1) verilite_n2_p2 <= verilite_n2_p0;"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn dff_sync_reset_uses_init_when_reset_value_is_normalized_away() {
+        let text = dff_fixture(
+            verilite_core::Edge::Posedge,
+            ResetKind::Sync,
+            false,
+            ones4(),
+            None,
+        );
+        assert!(text.contains(
+            "always @(posedge verilite_n3_p1) if (verilite_n3_p2) verilite_n3_p3 <= 4'b1111; else verilite_n3_p3 <= verilite_n3_p0;"
+        ), "{text}");
+    }
+
+    #[test]
+    fn dff_negedge_sync_reset_prefers_an_independent_reset_value() {
+        let text = dff_fixture(
+            verilite_core::Edge::Negedge,
+            ResetKind::Sync,
+            false,
+            ones4(),
+            Some(zero4()),
+        );
+        assert!(text.contains(
+            "always @(negedge verilite_n3_p1) if (verilite_n3_p2) verilite_n3_p3 <= 4'b0000; else verilite_n3_p3 <= verilite_n3_p0;"
+        ), "{text}");
+    }
+
+    #[test]
+    fn dff_async_reset_is_readable_for_both_clock_edges() {
+        for edge in [verilite_core::Edge::Posedge, verilite_core::Edge::Negedge] {
+            let text = dff_fixture(edge, ResetKind::Async, false, zero4(), None);
+            let clock = match edge {
+                verilite_core::Edge::Posedge => "posedge",
+                verilite_core::Edge::Negedge => "negedge",
+            };
+            assert!(text.contains(&format!(
+                "always @({clock} verilite_n3_p1 or posedge verilite_n3_p2) if (verilite_n3_p2) verilite_n3_p3 <= 4'b0000; else verilite_n3_p3 <= verilite_n3_p0;"
+            )), "{text}");
+        }
+    }
+
+    #[test]
+    fn dff_all_x_init_omits_the_declaration_initializer() {
+        let init = LogicVec::from_slice(&[Logic4::X; 4]);
+        let text = dff_fixture(
+            verilite_core::Edge::Posedge,
+            ResetKind::Sync,
+            false,
+            init,
+            None,
+        );
+        assert!(text.contains("reg [3:0] verilite_n3_p3;"), "{text}");
+        assert!(!text.contains("verilite_n3_p3 ="), "{text}");
+        assert!(
+            text.contains("if (verilite_n3_p2) verilite_n3_p3 <= 4'bxxxx;"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn dff_enable_guards_the_update_after_reset() {
+        let text = dff_fixture(
+            verilite_core::Edge::Posedge,
+            ResetKind::Sync,
+            true,
+            zero4(),
+            Some(ones4()),
+        );
+        assert!(text.contains("always @(posedge verilite_n4_p1) if (verilite_n4_p2) verilite_n4_p4 <= 4'b1111; else if (verilite_n4_p3) verilite_n4_p4 <= verilite_n4_p0;"), "{text}");
+    }
+
+    #[test]
+    fn dff_enable_without_reset_uses_the_enable_slot() {
+        let text = dff_fixture(
+            verilite_core::Edge::Posedge,
+            ResetKind::None,
+            true,
+            zero4(),
+            None,
+        );
+        assert!(
+            text.contains("always @(posedge verilite_n3_p1) if (verilite_n3_p2) verilite_n3_p3 <= verilite_n3_p0;"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn dff_rejects_params_that_violate_core_invariants() {
+        let cases = [
+            (ResetKind::None, Some(ones4())),
+            (ResetKind::Sync, Some(ones4())),
+            (ResetKind::Sync, Some(LogicVec::from_slice(&[Logic4::Zero]))),
+        ];
+        for (reset, reset_value) in cases {
+            let b = dff_project(
+                verilite_core::Edge::Posedge,
+                reset,
+                false,
+                ones4(),
+                reset_value,
+            );
+            assert!(matches!(
+                emit(&b.project, 0),
+                Err(EmitError::ParamInvalid { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn dff_rejects_mismatched_data_and_control_ports() {
+        let mut b = dff_project(
+            verilite_core::Edge::Posedge,
+            ResetKind::None,
+            false,
+            ones4(),
+            None,
+        );
+        let g = b.project.graphs.get_mut(&0).unwrap();
+        g.ports.get_mut(&0).unwrap().kind = PortKind::Clock;
+        assert!(matches!(
+            emit(&b.project, 0),
+            Err(EmitError::ParamInvalid { .. })
+        ));
     }
 
     #[test]
