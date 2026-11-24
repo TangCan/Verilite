@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use egui::{Pos2, Ui};
-use egui_snarl::ui::{PinInfo, SnarlPin, SnarlStyle, SnarlViewer};
+use egui_snarl::ui::{BackgroundPattern, PinInfo, SnarlPin, SnarlStyle, SnarlViewer};
 use egui_snarl::{InPin, InPinId, NodeId as SnarlNodeId, OutPin, OutPinId, Snarl};
 use verilite_core::{
     CircuitGraph, Direction, GraphId, InstancePath, NodeId, NodeKind, PortId, Project, SignalId,
@@ -12,6 +12,7 @@ use verilite_core::{
 
 use crate::bridge::{EditorHandle, SimHandle};
 use crate::ui::echo;
+use crate::ui::minimap::Minimap;
 use crate::ui::palette::{self, PaletteItem};
 use crate::ui::properties;
 
@@ -90,6 +91,7 @@ pub struct Canvas {
     /// 本帧的编辑期多驱动冲突端口集合（FR-SIM-13、§7.5「GUI 高亮冲突端口」）。
     /// 每帧从当前图重算，判定与 `check_graph` 的 `MultiDriver` Warning 同源。
     conflicts: HashSet<(NodeId, PortId)>,
+    minimap: Minimap,
 }
 
 impl Canvas {
@@ -119,6 +121,7 @@ impl Canvas {
             last_press: None,
             group: Vec::new(),
             conflicts: HashSet::new(),
+            minimap: Minimap::default(),
         }
     }
 
@@ -209,6 +212,30 @@ impl Canvas {
         self.area
     }
 
+    pub fn minimap_rect(&self) -> Option<egui::Rect> {
+        self.minimap.panel()
+    }
+
+    pub fn minimap_node_count(&self) -> usize {
+        self.minimap.node_count()
+    }
+
+    pub fn minimap_wire_count(&self) -> usize {
+        self.minimap.wire_count()
+    }
+
+    pub fn minimap_node_rect(&self, id: NodeId) -> Option<egui::Rect> {
+        self.minimap.node_rect(id)
+    }
+
+    pub fn minimap_viewport_rect(&self) -> Option<egui::Rect> {
+        self.minimap.viewport_rect()
+    }
+
+    pub fn world_viewport(&self) -> Option<egui::Rect> {
+        self.minimap.world_viewport()
+    }
+
     /// 屏幕点 → 世界点（§14.1 C-4：viewer 内的 `Ui` 已是世界坐标，落点须自己换算）。
     pub fn world_at(&self, screen: Pos2) -> Pos2 {
         let (scale, translation) = self.transform.unwrap_or((1.0, egui::Vec2::ZERO));
@@ -252,6 +279,7 @@ impl Canvas {
             self.last_press = None;
             // 成组同理：节点 ID 跨图会撞，留着上一张图的组等于把封装目标指到别的图上。
             self.group.clear();
+            self.minimap.clear_graph();
         }
 
         // snarl 不给节点做视口裁剪（实测 500 节点全量进入 viewer 回调），
@@ -293,6 +321,11 @@ impl Canvas {
                 .unwrap_or(ui.style().visuals.widgets.active.bg_fill),
             lod: self.lod(),
             transform: None,
+            view_transform: None,
+            jump_to: self.minimap.take_jump(),
+            viewport_world: None,
+            viewport_screen: None,
+            observed_sizes: Vec::new(),
             rendered: 0,
             node_rects: Vec::new(),
         };
@@ -304,10 +337,17 @@ impl Canvas {
         self.snarl.show(&mut viewer, &self.style, &area, ui);
         self.rendered = viewer.rendered;
         self.node_rects = std::mem::take(&mut viewer.node_rects);
+        self.minimap.observe(&viewer.observed_sizes);
+        if let (Some(world), Some(screen)) = (viewer.viewport_world, viewer.viewport_screen) {
+            self.minimap.set_viewport(world, screen);
+        }
         if viewer.transform.is_some() {
             self.transform = viewer.transform;
         }
         self.draw_echo_chips(ui, editor.project(), graph, sim);
+        if let Some(g) = editor.project().graphs.get(&graph) {
+            self.minimap.show(ui, rect, g);
+        }
 
         let dropped_from_palette = self.accept_palette_drop(ui, editor, graph);
         if !dropped_from_palette {
@@ -340,7 +380,7 @@ impl Canvas {
         let Some(pos) = ui.ctx().pointer_interact_pos() else {
             return false;
         };
-        if !rect.contains(pos) {
+        if !rect.contains(pos) || self.minimap.contains(pos) {
             return false;
         }
         let Some(item) = egui::DragAndDrop::take_payload::<PaletteItem>(ui.ctx()) else {
@@ -463,6 +503,11 @@ impl Canvas {
             )
         });
         let Some(pos) = pos else { return };
+        if self.minimap.contains(pos) {
+            self.press = None;
+            self.last_press = None;
+            return;
+        }
         let scale = self.scale();
         if pressed {
             if !canvas_rect.contains(pos) {
@@ -798,6 +843,11 @@ struct Viewer<'a> {
     default_pin_fill: egui::Color32,
     lod: Lod,
     transform: Option<(f32, egui::Vec2)>,
+    view_transform: Option<egui::emath::TSTransform>,
+    jump_to: Option<(egui::Pos2, egui::Rect)>,
+    viewport_world: Option<egui::Rect>,
+    viewport_screen: Option<egui::Rect>,
+    observed_sizes: Vec<(NodeId, egui::Vec2)>,
     rendered: usize,
     node_rects: Vec<(NodeId, egui::Rect)>,
 }
@@ -887,6 +937,36 @@ impl Viewer<'_> {
 }
 
 impl SnarlViewer<CanvasNode> for Viewer<'_> {
+    fn current_transform(
+        &mut self,
+        to_global: &mut egui::emath::TSTransform,
+        _snarl: &mut Snarl<CanvasNode>,
+    ) {
+        if let Some((center, screen)) = self.jump_to.take() {
+            to_global.translation =
+                screen.center().to_vec2() - center.to_vec2() * to_global.scaling;
+        }
+        self.view_transform = Some(*to_global);
+    }
+
+    fn draw_background(
+        &mut self,
+        background: Option<&BackgroundPattern>,
+        viewport: &egui::Rect,
+        snarl_style: &SnarlStyle,
+        style: &egui::Style,
+        painter: &egui::Painter,
+        _snarl: &Snarl<CanvasNode>,
+    ) {
+        self.viewport_world = Some(*viewport);
+        self.viewport_screen = self
+            .view_transform
+            .map(|transform| transform.mul_rect(*viewport));
+        if let Some(background) = background {
+            background.draw(viewport, snarl_style, style, painter);
+        }
+    }
+
     fn title(&mut self, node: &CanvasNode) -> String {
         let Some(g) = self.graph else {
             return String::new();
@@ -983,6 +1063,7 @@ impl SnarlViewer<CanvasNode> for Viewer<'_> {
         self.capture_transform(ui);
         if let Some(cn) = snarl.get_node(node) {
             self.node_rects.push((cn.id, rect));
+            self.observed_sizes.push((cn.id, rect.size()));
         }
     }
 

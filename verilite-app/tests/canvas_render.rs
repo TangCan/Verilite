@@ -71,7 +71,11 @@ fn empty_graph_renders_a_canvas() {
     let out = render(&ctx, &mut canvas, &mut editor, 0);
     assert_eq!(canvas.node_count(), 0);
     assert!(!out.shapes.is_empty(), "canvas must paint something");
-    assert!(texts(&out).is_empty(), "empty graph has no node text");
+    assert!(texts(&out).contains(&"Overview".to_owned()));
+    assert!(texts(&out).contains(&"empty graph".to_owned()));
+    assert!(texts(&out).iter().all(|text| {
+        !text.starts_with("Const  ") && !text.starts_with("Not  ") && text != "Const.out"
+    }));
 }
 
 #[test]
@@ -228,12 +232,13 @@ fn canvas_tracks_core_additions_and_removals() {
         .unwrap();
     let out = render(&ctx, &mut canvas, &mut editor, 0);
     assert_eq!(canvas.node_count(), 1);
-    assert!(texts(&out).iter().any(|s| s.contains('c')));
+    assert!(texts(&out).contains(&"Const  c".to_owned()));
 
     editor.editor().remove_node(0, id).unwrap();
     let out = render(&ctx, &mut canvas, &mut editor, 0);
     assert_eq!(canvas.node_count(), 0);
-    assert!(texts(&out).is_empty());
+    assert!(!texts(&out).contains(&"Const  c".to_owned()));
+    assert!(texts(&out).contains(&"empty graph".to_owned()));
 }
 
 #[test]

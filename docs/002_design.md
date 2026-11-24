@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.38（与需求文档 v0.5.13 配套）
+**版本**：v0.39（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
 **状态**：架构基线。对应阶段 0—3 已交付设计与阶段 4 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
@@ -1500,7 +1500,7 @@ fn fill_stimulus(project, flat):
 
 **坐标系统**：世界坐标 `[f32; 2]` 存于 `LayoutData.positions`，其写入者自本版起有两个——编辑命令（§6.2.1）与 `import` 末尾的自动布局（§6.2.7 / §6.4）；缺位置的节点画布按 `[0.0, 0.0]` 回落，故 T2-08 的判据断的是「每个节点都有槽位」，不是「画上不重叠」；屏幕坐标由 `Viewport { center, scale }` 变换；命中测试按屏幕像素最小半径 8px。**画布侧该变换由 `egui-snarl` 内部持有**，app 只读取 scale 用于 LOD 分档、并把 8px 换算为世界单位，读取通道与换算口径见 §14.1 C-3 / C-4。
 
-**视口裁剪**：只渲染与视口相交的节点和连线（NFR-03 B1）；文本缓存按节点缓存。
+**视口裁剪**：只渲染与视口相交的节点和连线（NFR-03 B1）；文本缓存按节点缓存。小地图另读当前图的全量节点与连线，不受挂载集合裁剪，见 §7.11。
 
 **帧预算与 run_cycles 分片**：每帧预算 M（默认 256，单位 = 一次 `step_*` 调用）；「运行 N」点击时由 app `SimHandle::run_cycles` 做准入并推进第一片，其后每帧调 `SimHandle::advance_run` 续跑（各推进 `min(M, remaining)` 步，剩余跨帧保留，暂停即停）；有主时钟分片推进 `step_cycle`，无主时钟分片推进 `step_delta`；**N 超 `run_cycles_max` 时整次请求拒绝**（`StepError::RunCyclesLimitExceeded`，不钳制、一步不推进，§6.6），控制栏 N 输入的 10^6 上限即该值（需求 FR-GUI-09）。控制栏在运行态每帧**先续跑后画按钮**，并主动 `request_repaint()` 绕开 §11.2 的空闲降频；剩余步数在句柄里，暂停不需要取消接口。
 
@@ -1571,6 +1571,17 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 **BRAM `clk` 的实际限制**：为符合需求 §7.5.1 的 Bram / Dsp Data → Data 矩阵，当前 `clk` 也是 `PortKind::Data`，而兼容矩阵不允许 Clock → Data。因此 root `Clock` 源节点**不能直接连接** `Bram.clk`；当前验收用 Data `Input` 提供时钟波形。把它改成 Clock 端口或增加 Clock → Data 豁免会改变既有兼容规则，本版不做，也不声称 root Clock 可直接驱动 BRAM。
 
 **导出**：BRAM 输出 `verilite_bram_stub` 的 `DEPTH` / `WIDTH` / `ADDR_WIDTH` 参数化模块，包含 `always @(posedge clk)` 同步写与 `assign q` 组合读；DSP 输出 `verilite_dsp_stub` 的 `WIDTH` 参数化模块与 `assign result = a * b + c`。内部 `Kind.role` 端口名映射为命名连接 `.role(...)`。这些是可读、可综合形状的行为模块，但本机无 iverilog，T4-01 只验证导出文本与内核行为，未冒充已完成 Icarus 实跑对照。
+
+
+### 7.11 小地图（T4-02 已交付）
+
+**全图来源与尺寸**：`ui::minimap` 每帧直接遍历当前 `CircuitGraph.nodes` 与 `wires`，位置取 `LayoutData.positions`，故视口裁剪掉的节点与连线仍进入全局缩略图。`final_node_rect` 只对已挂载节点回调，Canvas 用它观察真实宽高并按 `NodeId` 缓存历次最大值；新建或从未进入视口的节点按标题字符数、端口数与 90px 最小宽度估算。该尺寸缓存是视图状态，不写回 `LayoutData`，也不改变节点端口。
+
+**精确视口**：`SnarlViewer::draw_background` 收到的 `viewport` 是 snarl 本帧的精确世界视口，用它和 `current_transform` 捕获的 `TSTransform` 算出屏幕矩形；不能用 Canvas 为 C-9 外扩一屏的裁剪视口代替。映射取全图节点矩形与精确视口的并集，加内边距后用单一等比缩放，非有限或退化矩形不产生映射。节点按角色色、连线按两端右侧中心到左侧中心、当前视口以半透明黄色矩形绘制；线序按端点 ID 固定，避免 `HashMap` 迭代序漂移。
+
+**点击跳转**：小地图在 snarl 与取值片之后用前景 `Area` 绘制并只在该面板注册点击。命中内容区时反算世界中心，下一帧在 `current_transform` 仅改 `to_global.translation`，保持 scale 与 LOD 不变。跳转不提交 `CommandHistory`、不改布局位置、选择 / 成组、当前图或 `Nav` 链；Canvas 的点击判定与调色板投放显式排除小地图面板，避免同时选中节点或触发平移。换图清理旧视口与待跳转状态，`reset_view()` 重建时也不复用旧目标。
+
+**空态与小窗口**：空图显示 `Overview` / `empty graph`，点击不产生跳转；面板目标尺寸 192×142px，可用空间不足 96×92px 时整个小地图隐藏，画布照常渲染。判据落点 `verilite-app/tests/minimap.rs` **5** 条真实 `Context::run_ui` 用例与 `ui::minimap.rs` **3** 条几何单测，覆盖裁剪下的全图保留、离屏节点点击、平移 / 缩放后的视口、模型与导航不变、空图 / 换图和小画布。无头形状验证不替代物理窗口的视觉与手感签收。
 
 ---
 
@@ -1908,7 +1919,9 @@ emit：逐 NodeKind 映射（T3-11~T3-16）、端口名规则、导出顺序；�
 
 BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
-**T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。小地图、激励序列、波形导出与 TX-02 / TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
+**T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。
+
+**T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。激励序列、波形导出与 TX-02 / TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
 
 **验收**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
@@ -1931,13 +1944,13 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ### 14.1 R-01 spike 结论（T0-10 / T0-11 / T0-12 / T0-13，阶段 0）
 
-**总结论：可行。缩放、平移、节点拖拽、连线均由 `egui-snarl` 0.12 原生提供，不需要外层自定义视口变换。** 但落地必须满足下列 14 项约束，其中 C-1 是 R-01 所指「交互冲突」的真实形态。
+**总结论：可行。缩放、平移、节点拖拽、连线均由 `egui-snarl` 0.12 原生提供，不需要外层自定义视口变换。** 但落地必须满足下列 15 项约束，其中 C-1 是 R-01 所指「交互冲突」的真实形态。
 
 **C-1 必须关闭 `selectable_labels`（否则节点拖不动）**：egui 0.36 默认把 `Label` 变成可选中文本，其选区拖拽会吞掉 snarl 的节点拖动——实测抓在节点标题**文字上**拖拽完全无效，抓标题**空白处**才有效。在调用 `Snarl::show` 前置 `ui.style_mut().interaction.selectable_labels = false` 后，标题区域全部可拖。
 
 **C-2 必须显式设定缩放区间**：`SnarlStyle` 默认 `max_scale = 2.0` 过窄，且首帧 auto-fit 会按内容尺寸把 scale 顶到上限（实测 2 节点、世界间距 200 → scale 3.145）。本项目取 `min_scale = 0.1`、`max_scale = 4.0`，覆盖 §7.7 三档阈值 0.4 / 1.2。**首帧 scale 随内容变化**，T0-12 若要稳定的初始档位须显式设定初始视图。
 
-**C-3 LOD 的 scale 只能在 viewer 回调内读取**：`Snarl` 无公开的 scale/transform getter，`SnarlViewer::current_transform` 的 `TSTransform` 也未在 `egui_snarl` 下重导出。可用通道是 viewer 回调内的 `ui.ctx().layer_transform_to_global(ui.layer_id())`——`.scaling` 即 LOD 分档用的 scale，`.translation` 即平移。**帧结束后用 `layer_id_at` 查不到该变换**，故 scale 必须由 viewer 记录后交给 Canvas，不能在帧末查询。
+**C-3 LOD 的 scale 只能在 viewer 回调内读取**：`Snarl` 无公开的 scale/transform getter，`SnarlViewer::current_transform` 的 `TSTransform` 也未在 `egui_snarl` 下重导出。初始 spike 使用 viewer 回调内的 `ui.ctx().layer_transform_to_global(ui.layer_id())`；T4-02 核对 0.12.0 源码后改由公开的 `current_transform(&mut to_global, ...)` 记录并覆盖本次变换，`.scaling` 即 LOD 分档用的 scale、`.translation` 即平移。该回调在 snarl 钳制 scale、注册平移缩放之后、持久化与逆变换之前调用，故也是小地图一次性跳转的合法入口。**帧结束后用 `layer_id_at` 查不到该变换**，故 Canvas 仍须在回调里记录，不能在帧末查询。
 
 **C-4 viewer 的 `Ui` 是世界坐标**：`ui.max_rect()` 直接等于节点世界矩形，`ui.pixels_per_point()` 恒为 1.0（snarl 用 layer 变换而非 ppp 实现缩放）。因此 §7.7「命中测试按屏幕像素最小半径 8px」在 viewer 内须换算为 `8.0 / scale` 世界单位。
 
@@ -1959,6 +1972,9 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **C-13 刚由禁用变亮的按钮，下一帧的点击不被认领**：egui 0.36 的 `Response::clicked()` 由 `clicked_by(PointerButton)` 决定，而 CLICKED 标志要求**按下帧**该 widget 的 id 已被判为悬停，悬停判定用的是**上一帧**的布局结果。于是「同一帧点『运行』让『暂停』由灰变亮，紧接下一帧按下 + 释放」点不着：实测按下帧 `pointer.button_clicked(Primary)` 为真、`interact_pos` 正落在按钮矩形内，而 `clicked_by(Primary)` 为假、该 widget 的 `hovered()` 亦为假。真人操作天然多给一帧，手感无影响；**无头交互测试必须在换态帧之后先跑一帧再取落点点击**（现有 `click_bar` 的取落点帧正好充当该帧）。派生约束：置灰判定与点击判定同帧完成的面板，其状态机跨两帧推进，测试与验收都不得假设「一帧点、下一帧就停」。
 **C-14 无头 harness 的修饰键只能经 `Event::ModifiersChanged` 注入**：egui 0.36 的 `RawInput` **没有** `modifiers` 字段——全局修饰键是 `Context` 从事件流里累加出来的，故 `Event::PointerButton { modifiers }` 只改这一条事件自带的那组，`ui.ctx().input(|i| i.modifiers.shift)` 读到的仍是全局那份。Shift+点击类判据必须在同一帧的事件向量**首位**插 `Event::ModifiersChanged(Modifiers { shift: true, .. })`，手势结束后再补一帧 `ModifiersChanged(Modifiers::default())` 清键：不清则 Shift 漏进下一次普通点击，「非 Shift 点击清组」（§7.7 多选与封装条）这类判据会被夹具自己洗掉。T2-10 之前 harness 没有这条通道，故多选封装判据长期只能测到按钮文案。
+
+
+**C-15 小地图必须读全模型，精确视口只能从 `draw_background` 取得**：C-9 的挂载集合是视口裁剪结果，`final_node_rect` 也只回调已挂载节点，二者都不能充当「全局」来源；小地图因此另遍历当前图的全部节点 / 连线，并用已观察尺寸加估算值补齐离屏节点。`draw_background` 的 `viewport` 是精确世界视口，与 C-9 为保挂载而外扩的裁剪视口不同。点击反算出的世界中心在下一帧 `current_transform` 只改平移，公式为 `translation = 上一帧屏幕视口中心 - 目标世界中心 × scale`；不在该回调改 scale，也不写 core 位置。前景面板是唯一允许的交互 widget，Canvas 点击与调色板投放都要排除它（§7.11）。
 
 **实测帧预算（无头只含 egui UI pass，不含 tessellation 与 GPU 呈现）**：500 节点夹具首帧全量挂载，auto-fit 后 scale 被 min_scale 0.1 钳住，稳定帧挂载 399（余下 101 个在屏外，C-9 的裁剪生效）。本组数值是 1a 的最终布局（两条顶栏 + 右栏三页签 + 诊断与波形两条底栏）下重测，画布仍是 650px 宽。**夹具一**：500 个无连线 Const、未「应用修改」——release 六次运行均值 **2.49—3.41ms** / 峰值 **3.49—5.16ms** / 掉帧 0；同一夹具缩放到近档只挂 1 个节点后均值 0.07—0.11ms；debug 构建均值 26.8—29.4ms / 峰值 30.9—38.9ms，近档 1.22—1.27ms。**夹具二（v0.20 随 T1a-08 新增）**：500 节点两两连成 250 根线、建起仿真句柄并步进四步，停在 scale 0.434 的中档，全 500 节点挂载、**250 张取值片 + 64 条波形迹线**同时在场——release 三次运行均值 **6.09—6.57ms** / 峰值 **8.39—10.82ms** / 掉帧 0—2；debug 均值 46.7ms。两档之差**不能全部归给回显**：夹具二比夹具一多挂 101 个节点、且停在中档（端口名照画），量的是「回显叠层 + 波形 + 中档节点」的合计。即便如此，1a 的全部绘制量仍远在 33ms 内。区间是多次运行的实测散布，不是估计。故 FR-GUI-06 的「500 节点 ≤ 33ms」以 **release 构建 + 生产 `FrameMeter`** 为验收口径（§11.5），debug 数值只作开发参考；端到端含呈现的 B1 仍须真机窗口量。
 
@@ -2069,7 +2085,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 | FR-GUI-11 | P0 / 1a | §7.7 波形视图 | 已落地（阶段 1a） |
 | FR-GUI-12 | P1 / 2 | §7.7 层次导航（阶段 2） | 已落地（阶段 2） |
 | FR-GUI-13 | P1 / 2 | §7.7 聚焦与定位（阶段 2） | 已落地（阶段 2） |
-| FR-GUI-14 | P2 / 4 | §13.6 小地图 | 未落地（阶段 4） |
+| FR-GUI-14 | P2 / 4 | §7.11 小地图；§13.6 | 已落地（阶段 4，T4-02） |
 | FR-GUI-15 | P1 / 1a | §7.7 节点内联查看 | 已落地（阶段 1a） |
 | FR-GUI-16 | P0 / 1a | §7.7 诊断面板；§9.3 | 已落地（阶段 1a） |
 | FR-GUI-17 | P0 / 0 | §7.7 撤销/重做快捷键 | 已落地 |
@@ -2087,13 +2103,13 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 | FR-PRJ-05 | P2 / 4 | §10.3 波形导出 | 未落地（阶段 4） |
 | FR-TEST-01 | P0 / 0 | §1.3 断言口径；§6.1 CLI；§12.5 CI；§13.1 交付（**23 条 / 三份文档**）；`tools/check_doc.py` | 已落地 |
 
-**覆盖统计（设计 / 计划口径，非实时进度）**：表内 71 条现役 FR——已落地 **66**、未落地 **5**（FR-VF-06、FR-VF-08、FR-GUI-14、FR-GUI-19、FR-PRJ-05）；FR-VF-04 已退役，不计入表体。未落地项均为 P2 阶段 3/4 或行为级语法。
+**覆盖统计（设计 / 计划口径，非实时进度）**：表内 71 条现役 FR——已落地 **67**、未落地 **4**（FR-VF-06、FR-VF-08、FR-GUI-19、FR-PRJ-05）；FR-VF-04 已退役，不计入表体。未落地项均为 P2 阶段 3/4 或行为级语法。
 
 ### 16.2 版本绑定
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.38 |
+| 本文档版本 | v0.39 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2136,4 +2152,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.38 是**T4-01（BRAM / DSP 行为节点）交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。§7.10 闭合多端口形状、稀疏 BRAM 的 0→1 同步写 / 组合读 / X 初值 / 越界 / write-first / 按路径 rebuild，以及 DSP 无符号模宽乘加与 X/Z 传播；实现、仿真与行为 Verilog 导出同步落码，并如实登记 BRAM `clk` 为 Data、root Clock 不能直连。`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据通过，全仓 **38 套件 / 705 passed / 0 failed / 0 ignored**，严格 Clippy 通过。阶段 3 的 **99** 条判据与 M3 结论保留；§16.1 设计覆盖统计改为 **66 / 5**。阶段 4 余项、TX-02 / TX-03、Icarus 实跑对照与 M4 尚未完成；FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v0.39 是**T4-02 小地图交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。新增 §7.11 与 C-15：全模型缩略图不受视口裁剪，`draw_background` 提供精确视口，点击经 `current_transform` 只改平移且不写布局、选择或导航；小窗口隐藏、空图与换图状态已收口。**5** 条真实 GUI 判据与 **3** 条几何单测通过，全仓 **39 套件 / 713 passed / 0 failed / 0 ignored**，严格 Clippy 通过。T4-01 的 BRAM / DSP 行为契约与阶段 3 的 **99** 条判据、M3 结论保留；§16.1 设计覆盖统计改为 **67 / 4**。阶段 4 余项、TX-02 / TX-03、Icarus 实跑对照与 M4 尚未完成；FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

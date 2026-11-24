@@ -24,6 +24,7 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **T4-02 的小地图以全模型为缩略图来源、以 `draw_background` 的精确视口为取景，点击只通过 `current_transform` 改平移**（002 §7.11、§14.1 C-15）。**不改 001**：FR-GUI-14 只要求全局缩略图、当前视口矩形与点击跳转，没有规定内部缓存或跳转机制。已挂载节点的真实尺寸按历史最大值缓存，离屏节点用标题 / 端口估算；跳转保持 scale、LOD、布局、选择、导航与模型连线不变。前景小地图是独立交互区，Canvas 点击与调色板投放显式排除它；空图、换图、reset 与小画布均有状态约束。**5** 条真实 GUI 判据 + **3** 条几何单测验证，无头形状证据不替代物理窗口视觉签收。
 - **T4-01 将 BRAM / DSP 从参数化空桩升级为确定性行为节点，保留 Data→Data 兼容矩阵而不擅自扩大 Clock→Data**（002 §6.2.1、§7.10、§13.6）。**不改 001**：FR-SIM-04 要求的可实例化 / 可仿真行为在阶段 4 兑现。BRAM 用 `{depth,width}` 原参数和 `clk/we/waddr/wdata/raddr → q` 六端口，地址宽 `max(1,ceil(log2(depth)))`，固定最低位 0→1 同步写、组合读、稀疏独立内存、未写 / 非法地址读 X、同地址 write-first、rebuild 仅延续同路径同形状状态；DSP 为 `(a*b+c) mod 2^W`，任一原始操作数含 X/Z 即全 X。**实际限制**：BRAM `clk` 是 Data 端口，root Clock 源按现有矩阵不能直连，验收使用 Data Input 时钟；本版不新增 edge 字段、不改兼容矩阵。`Simulator::schedule_stimulus` 是内核公开入口，尚未加 `SimHandle` 包装或 GUI 操作；导出为真实 `always` / `assign` 行为模块，但本机无 iverilog，Icarus 实跑对照留待 T4-05。
 - **阶段 3 的互逆按「结构 / 功能」分轨，不把可读当成功能等价**（002 §12.3 / §13.5）。31 份结构 distinct 覆盖 25 kind，按图结构比较；3 份 Lut distinct 因回读后落成 SOP 而不是 `Lut` 节点，按真值表与输出波形比较，穷举 2 / 4 / 6 输入的 **84** 个向量。阶段 3 交付时 Bram / Dsp 只交参数化空桩（T4-01 已升级为行为节点）、Async-Reset DFF 只交可读导出，两者均明确排除在 FR-CG-06 功能互逆之外；Enable 边界与不可唯一推断的 `PortKind` 按路径 / 证据拒收，不静默降级。
 - **v1→v2 是显式迁移而不是加载时自动升级**（002 §10.2）。当前版本 2 与 v1 尚无字段差异，`Project::from_json` 对 v1 直接返回 `VersionMismatch`；`migrate_v1_to_v2` 只接受来源版本 1，改版本号后重建名称索引并立即 `check_all`。T3-10 对全部 34 份夹具逐份验证迁移前后序列化结构一致、迁移后仍可互逆，并覆盖非 v1 来源、损坏 JSON 与迁移后非法工程。**不改 001**：这是 FR-PRJ-04 的落地与验收，不新增迁移语义。
@@ -100,6 +101,9 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Changed
 
+- **002 v0.38 → v0.39**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：T4-02 小地图契约与交付版。新增 §7.11，记录全模型来源、尺寸缓存 / 估算、精确视口、等比例映射、点击平移、交互隔离、空态与小窗口；§14.1 约束 **14 → 15**，新增 C-15 并订正 C-3 的公开 `current_transform` 通道；§13.6 增交付记录，§16.1 FR-GUI-14 转已落地，覆盖统计 **66 / 5 → 67 / 4**；文末总结更新。**001 零改动，未新增第三方依赖。**
+- **003 v0.27 → v0.28**（002 v0.38 → **v0.39**）：T4-02 行保留原验收原文并追加五组实测判据，设计落点补 §7.11 / §14.1 C-15，复杂度改注「M（已交付）」；§10.2 图后补交付记录；文末总结更新为 **39 套件 / 713 passed / 0 failed / 0 ignored**。**任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改（K1—K6 不变）**；K7 由 `check_doc.py -v` 实测回填。
+- **实现代码**：app 新增 `ui::minimap`，Canvas 接入全图小地图、精确视口捕获与下一帧 `current_transform` 平移，并把小地图区域排除出画布点击和调色板投放；新增 `tests/minimap.rs` **5** 条真实 GUI 判据与几何单测 **3** 条，旧空图文本断言收窄为节点标题证据。**core / sim / frontend / emit、持久化 schema、P0 调色板清单、001 与 Cargo.lock 均未改。**
 - **002 v0.37 → v0.38**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：T4-01 行为契约与交付版。§6.1 / §6.2.1 / §6.2.2 补地址宽函数、参数 / 端口校验；§6.3 补 `schedule_stimulus` 与 BRAM rebuild 状态延续；§7.2 摘掉 Bram / Dsp 未交付表述；新增 §7.10 完整端口、沿、初值、越界、未知值、write-first、实例隔离、DSP 溢出、导出与 Data `clk` 限制；§12.1 / §12.3 / §13.6 登记行为模块与 **5** 条跨 crate 判据；§16.1 FR-SIM-04 转已落地，覆盖统计 **65 / 6 → 66 / 5**；文末总结更新。**001 零改动，未新增第三方依赖。**
 - **003 v0.26 → v0.27**（002 v0.37 → **v0.38**）：T4-01 行保留原验收原文并追加五组实测判据，复杂度改注「M（已交付）」；§10.1 图后补交付记录、端口 Data 限制与 Icarus 未实跑边界；文末总结更新为 **38 套件 / 705 passed / 0 failed / 0 ignored**。**任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改（K1—K6 不变）**；K7 由 `check_doc.py -v` 实测回填。
 - **实现代码**：core 补 BRAM / DSP 多端口形状、固定角色名、非零参数与端口契约校验；sim 新增按实例隔离的稀疏 BRAM 状态、0→1 写入门禁、组合读、同沿 write-first、形状匹配 rebuild 与 DSP 模宽乘加；emit 将空桩换成参数化行为模块并改用命名连接；app 补两类默认参数。新增 `verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据，旧 T3-20 空桩断言改为真实行为断言。**持久化 schema、P0 调色板 20 种清单、001 与 Cargo.lock 均未改。**
@@ -151,6 +155,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Notes
 
+- **本版（T4-02）读数**：`cargo fmt --all --check`、`CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets -j 1 -- -D warnings`、`CARGO_INCREMENTAL=0 cargo test --workspace -j 1` 均退出码 **0**；全仓 **39 套件 / 713 passed / 0 failed / 0 ignored**。分布：app 单测 **59** + app 集成 **172**、core **148**、emit **64**、frontend **115**、sim **78**、`verilite-tests` 集成 **77**；另有 **6** 个 doc-test 套件（均 0 用例），不计入 39。文档门禁在 K7 实测回填后复跑。
+- **本版（T4-02）交付事实**：FR-GUI-14 已落地；小地图覆盖裁剪外的全图节点与连线，点击居中不改模型或导航。尚未完成：T4-03 / T4-04、TX-02 / TX-03、行为模块 Icarus 实跑对照与 M4 验收。D-09 未因本版改变或关闭。
 - **本版（T4-01）读数**：`cargo fmt --all --check`、`CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets -j 1 -- -D warnings`、`CARGO_INCREMENTAL=0 cargo test --workspace -j 1` 均退出码 **0**；全仓 **38 套件 / 705 passed / 0 failed / 0 ignored**。分布：app 单测 **56** + app 集成 **167**、core **148**、emit **64**、frontend **115**、sim **78**、`verilite-tests` 集成 **77**；另有 **6** 个 doc-test 套件（均 0 用例），不计入 38。文档门禁在 K7 实测回填后复跑；BRAM X→1 不产生写沿由跨 crate 判据钉住。
 - **本版（T4-01）交付事实**：BRAM / DSP 已可实例化、降级、仿真并导出真实行为模块，不再是「未交付」探针；`Outcome::Undelivered` 与 sim 未交付回归统一改指 `Submodule`。尚未完成：行为 Verilog 的 Icarus 实跑对照、T4-02~T4-05、TX-02 / TX-03 与 M4 验收。D-09 未因本版改变或关闭。
 - **本版（T3-01~T3-20）交付事实**：`verilite-emit` 从占位变为确定性结构化导出器（`emit.rs` **2196** 行 / **64** 条单测，`naming.rs` **151** 行）；`verilite-core/src/project.rs` 落显式版本迁移与迁移后校验；`verilite-frontend` 只补 Async-Reset 回读拒收及其诊断测试。互逆基础设施与 **35** 份磁盘 JSON 夹具落 `verilite-tests`，结构 distinct **31** + Lut distinct **3**；8 个阶段 3 集成套件共 **35** 条判据。阶段 3 交付时 Bram / Dsp 空桩、Async-Reset DFF 与 Enable 边界均按明确边界处理，不冒充功能互逆；Bram / Dsp 已由 T4-01 升级为行为节点。阶段 3 累计代码 / 夹具改动 **58 个文件（含 T3-10）+10987 / −33 行**（T3-10 提交前实测），未新增第三方依赖。
