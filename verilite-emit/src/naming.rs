@@ -26,18 +26,30 @@ pub fn module_ports(project: &Project, graph: GraphId) -> Result<Vec<ModulePort>
     let mut names = HashSet::new();
     let mut ports = Vec::new();
 
+    if graph != project.root {
+        let mut ids: Vec<_> = g.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        if let Some((id, _)) = ids.iter().map(|id| (*id, &g.nodes[id])).find(|(_, node)| {
+            matches!(
+                node.kind,
+                verilite_core::NodeKind::Clock
+                    | verilite_core::NodeKind::Reset
+                    | verilite_core::NodeKind::Enable
+            )
+        }) {
+            return Err(EmitError::ParamInvalid {
+                node: id,
+                reason: "source nodes are only allowed in the root graph".into(),
+            });
+        }
+    }
+
     for id in emission_order(project, graph) {
         let node = &g.nodes[&id];
         let (name, kind) = match node.kind {
             verilite_core::NodeKind::Clock
             | verilite_core::NodeKind::Reset
             | verilite_core::NodeKind::Enable => {
-                if graph != project.root {
-                    return Err(EmitError::ParamInvalid {
-                        node: id,
-                        reason: "source nodes are only allowed in the root graph".into(),
-                    });
-                }
                 let nth = source_counts.entry(node.kind).or_insert(0u32);
                 let name = root_source_port_name(node, *nth);
                 *nth += 1;

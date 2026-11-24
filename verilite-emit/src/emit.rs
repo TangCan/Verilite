@@ -380,13 +380,31 @@ mod tests {
             params: PrimitiveParams,
             width: u32,
         ) -> NodeId {
-            let g = self.project.graphs.get_mut(&0).unwrap();
+            self.node_in(0, kind, name, params, |specs| {
+                for spec in specs {
+                    spec.width = width;
+                }
+            })
+        }
+
+        fn shaped_node(&mut self, kind: NodeKind, name: &str, params: PrimitiveParams) -> NodeId {
+            self.node_in(0, kind, name, params, |_| {})
+        }
+
+        fn node_in(
+            &mut self,
+            graph: GraphId,
+            kind: NodeKind,
+            name: &str,
+            params: PrimitiveParams,
+            adjust_widths: impl FnOnce(&mut Vec<verilite_core::PortSpec>),
+        ) -> NodeId {
+            let graphs = self.project.graphs.clone();
+            let mut specs = port_specs(&graphs, kind, &params);
+            adjust_widths(&mut specs);
+            let g = self.project.graphs.get_mut(&graph).unwrap();
             let id = g.next_node_id;
             g.next_node_id += 1;
-            let mut specs = port_specs(&HashMap::new(), kind, &params);
-            for spec in &mut specs {
-                spec.width = width;
-            }
             let mut node = Node {
                 kind,
                 name: name.into(),
@@ -431,14 +449,29 @@ mod tests {
         }
 
         fn boundary(&mut self, kind: NodeKind, name: &str, width: u32) -> NodeId {
-            self.node(
+            self.boundary_in(0, kind, name, PortKind::Data, width)
+        }
+
+        fn boundary_in(
+            &mut self,
+            graph: GraphId,
+            kind: NodeKind,
+            name: &str,
+            port_kind: PortKind,
+            width: u32,
+        ) -> NodeId {
+            self.node_in(
+                graph,
                 kind,
                 name,
-                PrimitiveParams::Boundary {
-                    port_kind: PortKind::Data,
-                },
-                width,
+                PrimitiveParams::Boundary { port_kind },
+                |specs| specs[0].width = width,
             )
+        }
+
+        fn add_graph(&mut self, id: GraphId, name: &str) {
+            self.project.graphs.insert(id, CircuitGraph::new(id, name));
+            self.project.next_graph_id = self.project.next_graph_id.max(id + 1);
         }
     }
 
@@ -547,11 +580,79 @@ mod tests {
     fn constant_preserves_all_four_logic_values() {
         let mut b = Builder::new();
         let value = LogicVec::from_slice(&[Logic4::Zero, Logic4::One, Logic4::X, Logic4::Z]);
-        let c = b.node(NodeKind::Const, "c", PrimitiveParams::Const(value), 4);
+        let c = b.shaped_node(NodeKind::Const, "c", PrimitiveParams::Const(value));
         let z = b.boundary(NodeKind::Output, "z", 4);
         b.connect(c, z);
         let text = emit(&b.project, 0).unwrap();
         assert!(text.contains("4'bzx10"));
+    }
+
+    #[test]
+    fn input_and_output_boundaries_keep_bus_width_and_internal_direction() {
+        let mut b = Builder::new();
+        let a = b.boundary(NodeKind::Input, "data_in", 8);
+        let z = b.boundary(NodeKind::Output, "data_out", 8);
+        b.connect(a, z);
+        let text = emit(&b.project, 0).unwrap();
+        assert!(text.contains("input [7:0] data_in"));
+        assert!(text.contains("output [7:0] data_out"));
+        assert!(text.contains("assign data_out [7:0] = data_in;"));
+        assert_eq!(text.matches("assign ").count(), 1);
+    }
+
+    #[test]
+    fn child_boundaries_keep_port_kinds_widths_and_export_order() {
+        let mut b = Builder::new();
+        b.add_graph(1, "child");
+        b.boundary_in(1, NodeKind::Input, "d_in", PortKind::Data, 8);
+        b.boundary_in(1, NodeKind::Input, "en_b", PortKind::Enable, 1);
+        b.boundary_in(1, NodeKind::Input, "rst_b", PortKind::Reset, 1);
+        b.boundary_in(1, NodeKind::Output, "d_out", PortKind::Data, 4);
+        b.boundary_in(1, NodeKind::Input, "clk_b", PortKind::Clock, 1);
+        b.boundary_in(1, NodeKind::Input, "rst_2", PortKind::Reset, 1);
+        let text = emit(&b.project, 1).unwrap();
+        let header = text.split(");").next().unwrap();
+        let names: Vec<_> = header
+            .lines()
+            .skip(1)
+            .map(|line| {
+                line.trim()
+                    .trim_end_matches(',')
+                    .split_whitespace()
+                    .last()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(names, ["clk_b", "rst_b", "rst_2", "en_b", "d_in", "d_out"]);
+        assert!(text.contains("input [7:0] d_in"));
+        assert!(text.contains("output [3:0] d_out"));
+    }
+
+    #[test]
+    fn source_nodes_are_rejected_outside_root() {
+        for kind in [NodeKind::Clock, NodeKind::Reset, NodeKind::Enable] {
+            let mut b = Builder::new();
+            b.add_graph(1, "child");
+            b.node_in(1, kind, "source", PrimitiveParams::None, |specs| {
+                specs[0].width = 1
+            });
+            assert!(matches!(
+                emit(&b.project, 1),
+                Err(EmitError::ParamInvalid { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn root_rejects_non_data_boundary_nodes() {
+        for port_kind in [PortKind::Clock, PortKind::Reset, PortKind::Enable] {
+            let mut b = Builder::new();
+            b.boundary_in(0, NodeKind::Input, "port", port_kind, 1);
+            assert!(matches!(
+                emit(&b.project, 0),
+                Err(EmitError::ParamInvalid { .. })
+            ));
+        }
     }
 
     #[test]
