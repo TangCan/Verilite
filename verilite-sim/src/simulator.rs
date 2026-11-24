@@ -40,6 +40,13 @@ impl ClockPlan {
     }
 }
 
+#[derive(Debug, Clone)]
+struct BramState {
+    depth: usize,
+    width: u32,
+    words: HashMap<u64, LogicVec>,
+}
+
 #[derive(Debug)]
 pub struct Simulator {
     netlist: FlatNetlist,
@@ -52,6 +59,7 @@ pub struct Simulator {
     /// 节点当前驱动值。P0 的交付原语恒为单输出（需求 §7.3），故按节点键控；
     /// 子模块的多输出端口随 T1a-05 降级改按 `FlatEndpoint` 键控。
     src: HashMap<FlatNodeId, LogicVec>,
+    brams: HashMap<FlatNodeId, BramState>,
     /// Input 的配置值排队区：有主时钟时等下一个上升沿落地（需求 §4.6.1）。
     pending: HashMap<FlatNodeId, LogicVec>,
     by_path: HashMap<InstancePath, FlatNodeId>,
@@ -75,6 +83,7 @@ impl Simulator {
     pub fn new(netlist: FlatNetlist, config: SimConfig) -> Result<Self, SimInitError> {
         init_check(&netlist)?;
         let layout = Layout::of(&netlist);
+        let brams = new_brams(&netlist);
         let (src, pending) = seeds(&netlist);
         let time = TimeCursor {
             cycle: if netlist.has_primary_clock() {
@@ -92,6 +101,7 @@ impl Simulator {
             scheduler: Scheduler::new(),
             values: HashMap::new(),
             src,
+            brams,
             pending,
             by_path: layout.by_path,
             port_nets: layout.port_nets,
@@ -121,12 +131,23 @@ impl Simulator {
     pub fn rebuild(&mut self, netlist: FlatNetlist) -> Result<(), RebuildError> {
         init_check(&netlist).map_err(|e| RebuildError::IncompatibleNetlist(e.to_string()))?;
         let held = self.held_dff_states();
+        let held_brams: HashMap<_, _> = self
+            .netlist
+            .instance_paths
+            .iter()
+            .filter_map(|(node, path)| {
+                self.brams
+                    .get(node)
+                    .map(|state| (path.clone(), state.clone()))
+            })
+            .collect();
         let layout = Layout::of(&netlist);
         let tick = self.time.tick;
         let (src, pending) = seeds(&netlist);
         let src = carry_dff_state(&netlist, &held, src);
         self.netlist = netlist;
         self.src = src;
+        self.brams = carry_bram_states(&self.netlist, &held_brams, new_brams(&self.netlist));
         self.pending = pending;
         self.by_path = layout.by_path;
         self.clock = layout.clock;
@@ -273,6 +294,8 @@ impl Simulator {
             let width = prim::output_width(flat);
             if flat.kind == NodeKind::Dff {
                 self.dff_initial_state(node, &flat.params, width)
+            } else if flat.kind == NodeKind::Bram {
+                Some(self.bram_read(node, width))
             } else {
                 let ins = self.data_inputs(node);
                 match prim::evaluate(flat.kind, &flat.params, &ins, width) {
@@ -315,6 +338,77 @@ impl Simulator {
             .filter(|(_, port)| port.direction == Direction::In && port.kind == PortKind::Data)
             .map(|(index, port)| self.port_value(node, index, port.width))
             .collect()
+    }
+
+    fn bram_port(&self, node: FlatNodeId, role: &str) -> Option<(usize, u32)> {
+        self.netlist
+            .nodes
+            .get(&node)?
+            .ports
+            .iter()
+            .enumerate()
+            .find_map(|(index, port)| {
+                (port.direction == Direction::In
+                    && port.kind == PortKind::Data
+                    && port.name.ends_with(&format!(".{role}")))
+                .then_some((index, port.width))
+            })
+    }
+
+    fn bram_input(&self, node: FlatNodeId, role: &str) -> LogicVec {
+        let (index, width) = self
+            .bram_port(node, role)
+            .unwrap_or((0, prim::output_width(&self.netlist.nodes[&node])));
+        self.port_value(node, index, width)
+    }
+
+    fn bram_read(&self, node: FlatNodeId, width: u32) -> LogicVec {
+        let unknown = LogicVec::filled(width, Logic4::X);
+        let (Some(state), Some(address)) = (
+            self.brams.get(&node),
+            bram_address(&self.bram_input(node, "raddr")),
+        ) else {
+            return unknown;
+        };
+        usize::try_from(address)
+            .ok()
+            .filter(|address| *address < state.depth)
+            .and_then(|address| state.words.get(&(address as u64)))
+            .cloned()
+            .unwrap_or(unknown)
+    }
+
+    fn write_bram(&mut self, node: FlatNodeId) {
+        if low_bit(&self.bram_input(node, "we")) != Logic4::One {
+            return;
+        }
+        let Some(address) = bram_address(&self.bram_input(node, "waddr")) else {
+            return;
+        };
+        let value = self.bram_input(node, "wdata");
+        let Some(state) = self.brams.get_mut(&node) else {
+            return;
+        };
+        let Ok(address) = usize::try_from(address) else {
+            return;
+        };
+        if address >= state.depth {
+            return;
+        }
+        state.words.insert(address as u64, value);
+    }
+
+    fn is_bram_posedge(
+        &self,
+        node: FlatNodeId,
+        port: u8,
+        signal: SignalId,
+        old: &LogicVec,
+    ) -> bool {
+        self.bram_port(node, "clk")
+            .is_some_and(|(index, _)| index as u8 == port)
+            && low_bit(old) == Logic4::Zero
+            && low_bit(&self.net_value(signal)) == Logic4::One
     }
 
     /// 按时序节点的端口顺序取第 `index` 个数据输入（`Dff.d`）；没有数据端口是畸形网表，取 X。
@@ -477,6 +571,14 @@ impl Simulator {
 
     pub fn drain_diagnostics(&mut self) -> Vec<Diagnostic> {
         std::mem::take(&mut self.diagnostics)
+    }
+
+    /// 把面板激励排到下一个 tick，由事件循环按既有 Input / Clock / Reset 规则生效。
+    pub fn schedule_stimulus(&mut self, path: InstancePath, value: NodeStimulus) {
+        self.scheduler.push(
+            self.time.tick + 1,
+            BucketEvent::StimulusApply { path, value },
+        );
     }
 
     /// 取下一个事件（设计 §7.2 主循环）。空队列是需求 §4.6.4 的正常静止态，返回空 outcome 而不报错。
@@ -689,6 +791,11 @@ impl Simulator {
                 }
                 self.src.insert(load.node, value);
             } else {
+                if flat.kind == NodeKind::Bram
+                    && self.is_bram_posedge(load.node, load.port, signal, old)
+                {
+                    self.write_bram(load.node);
+                }
                 self.evaluate_node(load.node);
             }
             self.push_outputs(load.node, delta);
@@ -1125,6 +1232,65 @@ fn clock_plan(
     })
 }
 
+fn bram_params(flat: &FlatNode) -> Option<(usize, u32)> {
+    match flat.params {
+        PrimitiveParams::Bram { depth, width } if depth != 0 && width != 0 => Some((depth, width)),
+        _ => None,
+    }
+}
+
+fn new_brams(netlist: &FlatNetlist) -> HashMap<FlatNodeId, BramState> {
+    netlist
+        .nodes
+        .iter()
+        .filter_map(|(node, flat)| {
+            bram_params(flat).map(|(depth, width)| {
+                (
+                    *node,
+                    BramState {
+                        depth,
+                        width,
+                        words: HashMap::new(),
+                    },
+                )
+            })
+        })
+        .collect()
+}
+
+fn carry_bram_states(
+    netlist: &FlatNetlist,
+    held: &HashMap<InstancePath, BramState>,
+    mut states: HashMap<FlatNodeId, BramState>,
+) -> HashMap<FlatNodeId, BramState> {
+    for (node, flat) in &netlist.nodes {
+        let Some(path) = netlist.instance_paths.get(node) else {
+            continue;
+        };
+        let Some((depth, width)) = bram_params(flat) else {
+            continue;
+        };
+        if let Some(old) = held
+            .get(path)
+            .filter(|state| state.depth == depth && state.width == width)
+        {
+            states.insert(*node, old.clone());
+        }
+    }
+    states
+}
+
+fn bram_address(value: &LogicVec) -> Option<u64> {
+    if value.bits.iter().any(|bit| !bit.is_known()) {
+        return None;
+    }
+    value.bits.iter().rev().try_fold(0u64, |address, bit| {
+        address
+            .checked_mul(2)?
+            .checked_add(u64::from(*bit == Logic4::One))
+    })
+}
+
 /// 控制端口只看最低位；空向量按 X（不产生沿、不算有效电平）。
 fn low_bit(value: &LogicVec) -> Logic4 {
     value.bits.first().copied().unwrap_or(Logic4::X)
@@ -1353,13 +1519,20 @@ mod tests {
         )
     }
 
-    /// 主时钟 + 一个求值未交付的 Bram（阶段 4 桩）：既跑时序又留一条可见诊断。
-    /// P1 运算已交付，不能拿来当「未交付」的探针。
+    /// 主时钟 + 一个求值未交付的 Submodule：既跑时序又留一条可见诊断。
+    /// P0 / P1 / 阶段 4 运算均已交付，不能拿来当「未交付」的探针。
     fn clocked() -> FlatNetlist {
         fixture(
             &[
                 NodeSpec::source("clk", NodeKind::Clock, PrimitiveParams::None, 3, 1),
-                NodeSpec::load("b0", NodeKind::Bram, PrimitiveParams::None, 3, 9, 2),
+                NodeSpec::load(
+                    "b0",
+                    NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+                    PrimitiveParams::None,
+                    3,
+                    9,
+                    2,
+                ),
             ],
             &[("clk", running_clock(1))],
         )
@@ -1371,6 +1544,140 @@ mod tests {
 
     fn sim_with(netlist: FlatNetlist, config: SimConfig) -> Simulator {
         Simulator::new(netlist, config).unwrap()
+    }
+
+    fn bram_fixture(stimulus: &[(&str, NodeStimulus)]) -> FlatNetlist {
+        let mut netlist = fixture(
+            &[
+                NodeSpec::source("clk", NodeKind::Input, PrimitiveParams::None, 1, 1),
+                NodeSpec::source("we", NodeKind::Input, PrimitiveParams::None, 2, 1),
+                NodeSpec::source("waddr", NodeKind::Input, PrimitiveParams::None, 3, 2),
+                NodeSpec::source("wdata", NodeKind::Input, PrimitiveParams::None, 4, 4),
+                NodeSpec::source("raddr", NodeKind::Input, PrimitiveParams::None, 5, 2),
+                NodeSpec::source(
+                    "mem",
+                    NodeKind::Bram,
+                    PrimitiveParams::Bram { depth: 4, width: 4 },
+                    6,
+                    4,
+                )
+                .with_input(PortKind::Data, 1)
+                .with_input(PortKind::Data, 2)
+                .with_input(PortKind::Data, 3)
+                .with_input(PortKind::Data, 4)
+                .with_input(PortKind::Data, 5),
+            ],
+            stimulus,
+        );
+        let ports = &mut netlist.nodes.get_mut(&5).unwrap().ports;
+        for (port, (name, width)) in ports.iter_mut().zip([
+            ("Bram.clk", 1),
+            ("Bram.we", 1),
+            ("Bram.waddr", 2),
+            ("Bram.wdata", 4),
+            ("Bram.raddr", 2),
+            ("q", 4),
+        ]) {
+            port.name = name.into();
+            port.width = width;
+        }
+        netlist
+    }
+
+    fn settle(sim: &mut Simulator) {
+        for _ in 0..32 {
+            if sim.step_event().unwrap() == StepOutcome::empty() {
+                return;
+            }
+        }
+        panic!("test fixture did not settle");
+    }
+
+    fn set_and_settle(sim: &mut Simulator, name: &str, value: LogicVec) {
+        sim.apply_now(name, NodeStimulus::Input(value));
+        settle(sim);
+    }
+
+    #[test]
+    fn bram_writes_on_rising_edges_and_reads_combinationally_with_x_gaps() {
+        let mut sim = sim(bram_fixture(&[
+            ("clk", NodeStimulus::Input(zero(1))),
+            ("we", NodeStimulus::Input(zero(1))),
+            ("waddr", NodeStimulus::Input(zero(2))),
+            (
+                "wdata",
+                NodeStimulus::Input(LogicVec::filled(4, Logic4::One)),
+            ),
+            ("raddr", NodeStimulus::Input(zero(2))),
+        ]));
+        assert_eq!(sim.query_signal(6), &unknown(4));
+        set_and_settle(&mut sim, "we", one(1));
+        set_and_settle(&mut sim, "clk", one(1));
+        assert_eq!(sim.brams[&5].words.len(), 1, "{:?}", sim.brams[&5]);
+        assert_eq!(sim.bram_input(5, "raddr"), zero(2));
+        assert_eq!(sim.bram_input(5, "wdata"), LogicVec::filled(4, Logic4::One));
+        assert_eq!(sim.query_signal(6), &LogicVec::filled(4, Logic4::One));
+        set_and_settle(&mut sim, "wdata", unknown(4));
+        assert_eq!(sim.query_signal(6), &LogicVec::filled(4, Logic4::One));
+        set_and_settle(&mut sim, "clk", zero(1));
+        set_and_settle(&mut sim, "clk", one(1));
+        assert_eq!(sim.query_signal(6), &unknown(4));
+        set_and_settle(&mut sim, "raddr", LogicVec::from_slice(&[Logic4::One]));
+        assert_eq!(sim.query_signal(6), &unknown(4));
+    }
+
+    #[test]
+    fn bram_uses_write_first_on_a_same_address_edge_and_ignores_bad_writes() {
+        let mut sim = sim(bram_fixture(&[
+            ("clk", NodeStimulus::Input(zero(1))),
+            ("we", NodeStimulus::Input(one(1))),
+            (
+                "waddr",
+                NodeStimulus::Input(LogicVec::from_slice(&[Logic4::One, Logic4::Zero])),
+            ),
+            (
+                "wdata",
+                NodeStimulus::Input(LogicVec::filled(4, Logic4::One)),
+            ),
+            (
+                "raddr",
+                NodeStimulus::Input(LogicVec::from_slice(&[Logic4::One, Logic4::Zero])),
+            ),
+        ]));
+        set_and_settle(&mut sim, "clk", one(1));
+        assert_eq!(sim.query_signal(6), &one(4));
+        set_and_settle(
+            &mut sim,
+            "waddr",
+            LogicVec::from_slice(&[Logic4::X, Logic4::Zero]),
+        );
+        set_and_settle(&mut sim, "clk", zero(1));
+        set_and_settle(&mut sim, "clk", one(1));
+        assert_eq!(sim.query_signal(6), &one(4));
+    }
+
+    #[test]
+    fn bram_rebuild_retains_only_shape_compatible_memory_by_instance_path() {
+        let netlist = bram_fixture(&[
+            ("clk", NodeStimulus::Input(zero(1))),
+            ("we", NodeStimulus::Input(one(1))),
+            ("waddr", NodeStimulus::Input(zero(2))),
+            (
+                "wdata",
+                NodeStimulus::Input(LogicVec::filled(4, Logic4::One)),
+            ),
+            ("raddr", NodeStimulus::Input(zero(2))),
+        ]);
+        let mut sim = sim(netlist.clone());
+        set_and_settle(&mut sim, "clk", one(1));
+        assert_eq!(sim.query_signal(6), &one(4));
+        sim.rebuild(netlist.clone()).unwrap();
+        assert_eq!(sim.query_signal(6), &one(4));
+        let mut incompatible = netlist;
+        incompatible.nodes.get_mut(&5).unwrap().params =
+            PrimitiveParams::Bram { depth: 8, width: 4 };
+        sim.rebuild(incompatible).unwrap();
+        assert_eq!(sim.query_signal(6), &unknown(4));
     }
 
     #[test]
@@ -1456,8 +1763,22 @@ mod tests {
         let netlist = fixture(
             &[
                 NodeSpec::source("c0", NodeKind::Const, PrimitiveParams::Const(one(1)), 1, 1),
-                NodeSpec::load("b0", NodeKind::Bram, PrimitiveParams::None, 1, 9, 1),
-                NodeSpec::load("b1", NodeKind::Bram, PrimitiveParams::None, 1, 8, 1),
+                NodeSpec::load(
+                    "b0",
+                    NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+                    PrimitiveParams::None,
+                    1,
+                    9,
+                    1,
+                ),
+                NodeSpec::load(
+                    "b1",
+                    NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+                    PrimitiveParams::None,
+                    1,
+                    8,
+                    1,
+                ),
             ],
             &[],
         );
@@ -1468,7 +1789,7 @@ mod tests {
         assert_eq!(
             diags.iter().map(|d| d.code).collect::<Vec<_>>(),
             vec![DiagCode::Other],
-            "按原语类别去重：两个 Bram 只报一条"
+            "按原语类别去重：两个 Submodule 只报一条"
         );
     }
 
@@ -1759,7 +2080,14 @@ mod tests {
         let netlist = fixture(
             &[
                 NodeSpec::source("d", NodeKind::Input, PrimitiveParams::None, 1, 1),
-                NodeSpec::load("b0", NodeKind::Bram, PrimitiveParams::None, 1, 9, 1),
+                NodeSpec::load(
+                    "b0",
+                    NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 }),
+                    PrimitiveParams::None,
+                    1,
+                    9,
+                    1,
+                ),
             ],
             &[("d", NodeStimulus::Input(one(1)))],
         );

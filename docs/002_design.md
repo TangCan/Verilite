@@ -1,8 +1,8 @@
 # Verilite 设计文档
 
-**版本**：v0.37（与需求文档 v0.5.13 配套）
+**版本**：v0.38（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
-**状态**：架构基线。对应阶段 0—3 的可实施设计。
+**状态**：架构基线。对应阶段 0—3 已交付设计与阶段 4 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
 
 ---
@@ -672,7 +672,7 @@ sequenceDiagram
 
 - `pending` 唯一归属 app `EditorHandle`；判定 `revision != applied_revision`。**GUI 每帧顶部先判 `is_pending()` 即暂停**，不等「应用修改」：pending 期间画布上是新图、句柄跑的是旧网表，再推进就把两者错开。
 - **匹配键：`InstancePath`（末段即节点名；`FlatNode` 无 name 字段）**。
-- **匹配上的 DFF 保留状态；匹配不上（改名、位宽变了）初始化为 X 而不是 `init`**——`init` 是上电初值，「新网表里没有这个实例」不等于「它从没上过电」。**运算/LUT/Const 保持参数**（由新网表重算或重播种）；**Clock/Reset/Enable 从 `FlatNetlist.stimulus` 恢复**（需求 §4.6.2）。
+- **匹配上的 DFF 保留状态；匹配不上（改名、位宽变了）初始化为 X 而不是 `init`**——`init` 是上电初值，「新网表里没有这个实例」不等于「它从没上过电」。**运算/LUT/Const 保持参数；BRAM 仅按实例路径延续 depth / width 完全相同的稀疏内存，否则该实例从全 X 开始（§7.10）**（由新网表重算或重播种）；**Clock/Reset/Enable 从 `FlatNetlist.stimulus` 恢复**（需求 §4.6.2）。
 - **Input 的待生效值不携带旧内核队列**：排队值是激励的派生态（`eval::seed` 按 `NodeStimulus::Input` 现算，排队期间该 net 取 Z），而面板写的正是 `Project.stimulus`。携带旧队列会把用户刚写入的目标值盖掉，故「保留待生效值」在实现上等于**按新网表的激励重新排队**（D-11）。
 - **波形历史 P0 清空并标记断点**：断点是 app 侧的 tick 标记（与 §7.7 的复位竖线同一机制、颜色相异），内核不为此新增接口；首次建句柄没有「被清空的历史」，不标。
 - **事件桶整块作废后重锚**：桶里排的是旧 net 的 delta 事件与旧激励写入，换网表后一条都不该再落地；重排以当前 tick 为**上升沿**，与 `new()` 的 tick 0 上升沿同一口径（`eval::seed` 把运行中的主时钟播种为低）。
@@ -688,7 +688,7 @@ sequenceDiagram
 
 | crate | 公共模块 | 主要类型/函数 |
 |---|---|---|
-| `verilite-core` | `logic`、`graph`、`project`、`editor`、`validate`、`netlist`、`stimulus`、`layout`、`diag`、`naming`、`error` | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`LoadedProject`、`GraphEditor`、`validate::check`、`validate::check_all`、`validate::check_incremental`、`validate::check_incremental_all`、`FlatNetlist`、`lower_to_flat`、`clock_boundary_warnings`、`InstancePath`、`LayoutData`、`Diagnostic`、`naming`、`port_specs`、`PortSpec`、`EditError`、`LoadError`、`LowerError` |
+| `verilite-core` | `logic`、`graph`、`project`、`editor`、`validate`、`netlist`、`stimulus`、`layout`、`diag`、`naming`、`error` | `Logic4`、`LogicVec`、`CircuitGraph`、`Project`、`LoadedProject`、`GraphEditor`、`validate::check`、`validate::check_all`、`validate::check_incremental`、`validate::check_incremental_all`、`FlatNetlist`、`lower_to_flat`、`clock_boundary_warnings`、`InstancePath`、`LayoutData`、`Diagnostic`、`naming`、`port_specs`、`bram_address_width`、`PortSpec`、`EditError`、`LoadError`、`LowerError` |
 | `verilite-sim` | `sim`、`eval`、`schedule`、`history`、`error` | `Simulator`、`SimConfig`、`StepOutcome`、`StepError`、`SimInitError`、`RebuildError`、`WaveSlice`、`TimeCursor` |
 | `verilite-frontend` | —（自 T2-07 收口：`ast`、`lex`、`parse`、`span`、`elaborate`、`import` 六个模块全部降为 crate 内可见，口径见 §6.4「收口时点」条；端口推断与 Resize 插入落在 `elaborate` 内，不另设 `infer`） | `import`、`ImportError`、`LoadedProject`（`pub use verilite_core::LoadedProject;` 再导出） |
 | `verilite-emit` | `emit`、`naming` | `emit`、`EmitError` |
@@ -743,7 +743,7 @@ impl<'a> GraphEditor<'a> {
 - **`undo`/`redo` 同样 `*revision += 1`**（否则撤销后 pending 不更新）。
 - `rename_node` 触发 `StimulusConfig` 键迁移（FR-CG-16）；Submodule 改名是前缀递归迁移。
 - `remove_node` 触发级联删除；对 Submodule 实例不删子图（OQ-15）；同时将该实例的 `InstancePath` 加入 `removed_instance_keys`（见 §7.1 `RemoveNode.added_removed_key`）。
-- `set_params` 对 `Dff` 执行归一化与位宽校验；不合法报 `DffParamsInvalid`。对 `Lut` 检查真值表是否含 X；含 X 报 `LutXTableUnsupported`。
+- `set_params` 对 `Dff` 执行归一化与位宽校验；不合法报 `DffParamsInvalid`。对 `Lut` 检查真值表是否含 X；含 X 报 `LutXTableUnsupported`。对 `Bram` 要求 depth / width 均非零，对 `Dsp` 要求 width 非零；参数类别必须与节点类别匹配，并按 §7.10 的完整端口契约重建与校验，非法参数或端口报 `ParamInvalid`。
 - `add_node` 对 `Clock/Reset/Enable` 在子图报 `SourceNodeNotRoot`；root 第二个 primary 报 `PrimaryClockConflict`；root 边界非 Data 或保留名报 `ParamInvalid`。
 - `recover_removed_key` 与 `clear_removed_key` 是 FR-GUI-24「恢复」/「清理」的唯一内核入口：两者都**只丢弃 `removed_instance_keys` 条目，不回填激励值**（值在删除时已随快照移除，§7.1 `RemoveNode.removed_stimulus_keys`）。「恢复」的准入 = 路径当前解析到的节点是 `NodeKind::Submodule` 且其 `SubmoduleRef.graph == key.graph`（§7.8 匹配口径），不满足报 `ParamInvalid` 并返回 `EditError::Diagnostic`；「清理」不做该前置。**不新增 `Change` 变体**：两者复用 `Change::StimulusSet { path }`，其 `incremental_scope` 是工程级、回落到全量 `check_project`，故条目移除后该路径不再出 `StimulusKeyOrphaned`（§9.2）。二者都是 `Command::DropRemovedKey { index, key }`：记 `Vec` 下标，undo 原位插回。
 - `encapsulate` 将选中节点封装为子图（FR-GUI-18，阶段 2 的 T2-10 已交付）：选中的节点整体迁入新建子图 `child`，父图原位生成一个 `Submodule` 实例 `inst`（图名 / 实例名由调用方给，空名回落口径见 §7.7 多选与封装条）。**完全落在组内的连线随节点迁入且 `WireId` 不变**；穿越边界的连线保留在父图（同样 `WireId` 不变），只把组内那一端重写到 `inst` 的新端口，子图内自边界节点到原节点补一条连线。子图按需合成边界 `Input`/`Output`：命名取远端对应节点名（需求 §7.7 规则三 `boundary_port_name(node) = node.name`，撞名加 `_2`/`_3` 后缀），`PortKind` 继承被它接管的组内端口而不是重新推断（`Clock` 边界封装后仍是 `Clock`）。拒收三类：`ids` 为空、含未知 `NodeId`、含 `Input`/`Output`/`Clock`/`Reset`/`Enable`——封走边界或 root 源节点会留下悬空端口与漂移的 `StimulusConfig` 键。命令与快照见 §7.1 `Encapsulate`，GUI 侧的成组与入口见 §7.7，交付判据见 §13.4。
@@ -806,6 +806,8 @@ pub mod validate {
 | DFF 参数归一化（init/reset_value/edge/enable） | `DffParamsInvalid` | Error | 拒绝 |
 | DFF init/reset_value 位宽 ≠ 数据位宽 | `DffParamsInvalid` | Error | 拒绝 |
 | DFF `enable=true` 但无 Enable 源驱动（阶段 1a） | `ParamInvalid` | Error | 拒绝 |
+| Bram / DSP 参数与节点类别错配，或 depth / width 为零 | `ParamInvalid` | Error | 拒绝 |
+| Bram / DSP 端口数量、顺序、归属、名称、方向、位宽或 PortKind 不符合行为契约 | `ParamInvalid` | Error | 拒绝 |
 | 连线位宽不匹配 | `WidthMismatch` | Error | 拒绝 |
 | `InstancePath` 含禁用字符或键冲突 | `ParamInvalid` | Error | 拒绝 |
 | `next_*_id` 单调递增 | `Other` | Error | 拒绝 |
@@ -938,6 +940,7 @@ pub struct Simulator { /* ... */ }
 impl Simulator {
     pub fn new(netlist: FlatNetlist, config: SimConfig) -> Result<Self, SimInitError>;
     pub fn rebuild(&mut self, netlist: FlatNetlist) -> Result<(), RebuildError>;
+    pub fn schedule_stimulus(&mut self, path: InstancePath, value: NodeStimulus);
 
     // 三个方法统一 Result；都可能返回 StepError
     pub fn step_event(&mut self) -> Result<StepOutcome, StepError>;
@@ -977,6 +980,7 @@ pub struct WaveSlice<'a> {
 - `step_delta`：当前 tick 内推进一个 delta；同样 `Result`。
 - `step_cycle`：推进一个主时钟周期（2 tick）；无主时钟 `Err(NoPrimaryClock)`。
 - `rebuild`：按 `InstancePath` 匹配旧状态；**匹配上的 DFF 保留状态；匹配不上初始化为 X（不是 `init`）；运算/LUT/Const 保持参数；Input 的待生效值按新网表 `FlatNetlist.stimulus` 重新排队（排队值是激励的派生态，不携带旧内核队列）；Clock/Reset/Enable 从 `FlatNetlist.stimulus` 恢复**（需求 §4.6.2）。**结构校验（`init_check`）在任何改动之前**，与 `new` 同一组检查；失败 = `Err(RebuildError::IncompatibleNetlist)` 且旧状态一字未动。成功则**时间游标一格不回滚、波形历史整块清空、事件桶整块作废后以当前 tick 为重锚上升沿**——断点标记归 app（§5.7、§7.7）。
+- `schedule_stimulus`：把 Input / Clock / Reset / Enable 激励排到下一个 tick，由既有事件循环按 §7.2 规则生效；它是内核公开调度入口，`SimHandle` 尚无对应包装，也未接新的 GUI 操作。
 - `run_reset_sequence`：按需求 §4.6.6 五步执行；返回 `Result<StepOutcome, StepError>`，步骤 3/5 的推进**走带 delta_limit 计数的内部推进**，超限立即 `Err(DeltaLimitExceeded)` 并保留状态。
 - **`run_cycles` 不在内核接口**：由 app `SimHandle` 组合 `step_cycle`/`step_delta` 实现（FR-SIM-05）。
 - **`run_reset_sequence` 是设计侧对 FR-SIM-05 接口枚举的扩展**：复位序列第 1 步 `write_init` 是内核私有操作，公共 `step_*` 无法组合，故必须留在内核（与 `run_cycles` 相反）。需求 FR-SIM-05 描述列尚未列入该方法，**待需求侧登记**；在此之前以本节 + 需求 §4.6.6 五步为实现依据。
@@ -1334,7 +1338,7 @@ fn step_event(&mut self) -> Result<StepOutcome, StepError> {
 - **`Mul` 只取目标位宽的低 N 位**：乘积高位不进输出 net；任一操作数含 X/Z 时输出全 X，不做位级部分求值。
 - **移位量是任意位宽的数据端口**：`Shl` / `Shr` 的数据位宽 = 输出位宽；移位量含 X/Z 时输出全 X；移位量不小于目标位宽即全部移出，输出全 0；空出的位补 0，符号扩展不在本版范围。
 - **比较类输出恒 1 bit**：`Eq` / `Neq` / `Lt` / `Le` / `Gt` / `Ge` 从高位扫到低位定序，任一操作数含 X/Z 即为未知；输出 net 若宽于 1 bit，只有最低位是确定值，其余补 X，不伪装成 0。
-- **未交付仍然必须可见**：`ResizeMode::SignExtend` 排 P1（需求 §4.6.4）而本版不实现，与 `Bram` / `Dsp` / `Submodule` 同样走上一条的「输出按 X 解析 + 按原语类别各发一条 Warning」口径，不得降级成确定值。
+- **未交付仍然必须可见**：`ResizeMode::SignExtend` 排 P1（需求 §4.6.4）而本版不实现，与 `Submodule` 同样走上一条的「输出按 X 解析 + 按原语类别各发一条 Warning」口径，不得降级成确定值。BRAM / DSP 已由 T4-01 交付，按 §7.10 求值，不再走该分支。
 
 **Clock 边界未连接**：由 `clock_boundary_warnings` 在降级后产出；sim 层对该实例 DFF 按「clk 恒 Z→X，DFF 保持」处理。
 
@@ -1535,6 +1539,38 @@ flowchart LR
 - 加载后立即 `check_all`，诊断全部返回给调用方；**仅当含 `Severity::Error` 时拒绝加载**（`LoadError::InvalidProject`）。导入同理（`ImportError::Validate`）。
 - **core/frontend 不直接访问 `DiagnosticSink`**；Sink 在 app 层，由 app 汇入；**成功与失败路径诊断都由 app 汇入**。
 - **`check` / `check_incremental` 是 Error 过滤包装，P0 无 GUI 调用点，供测试与后续只判成败的调用点使用。**
+
+### 7.10 BRAM / DSP 行为契约（T4-01 已交付）
+
+**参数与端口**：BRAM 仍用 `PrimitiveParams::Bram { depth: usize, width: u32 }`，DSP 仍用 `PrimitiveParams::Dsp { width: u32 }`，持久化 schema 不变。`depth` / `width` 必须非零；`NodeKind` 与参数类别必须匹配。下表端口名是图内完整名，导出连接时去掉 `Bram.` / `Dsp.` 前缀。
+
+| 节点 | 顺序 | 输入端口（名称 / 位宽 / PortKind） | 输出端口 |
+|---|---|---|---|
+| BRAM | 0—4 | `clk` / 1 / Data；`we` / 1 / Data；`waddr` / A / Data；`wdata` / W / Data；`raddr` / A / Data | `q` / W / Data |
+| DSP | 0—2 | `a` / W / Data；`b` / W / Data；`c` / W / Data | `result` / W / Data |
+
+BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth = 1 仍取 1 位；`W = width`。端口数量、槽位顺序、归属节点、名称、方向、位宽与 PortKind 均由 `port_specs` 给出，并由 `validate` 按同一契约检查，损坏任一形状报 `ParamInvalid`。
+
+**BRAM 内存与读**：
+
+- 每个降级后的 `FlatNode` 独立持有一张 `HashMap<u64, LogicVec>` 稀疏内存；上电与新建实例时没有已写项，读任意合法地址返回全 X。
+- 读是组合读，不等待时钟沿；`raddr` 完全已知且小于 depth 时返回该地址最后写入的完整向量，未写地址或越界地址返回全 X。`raddr` 含 X / Z 时返回全 X。
+- 地址按 LogicVec 的 LSB-first 位序解释；地址向量总宽度为 A，但 depth 不是 2 的幂时仍按实际 depth 判界。
+
+**BRAM 写与沿**：
+
+- 固定上升沿同步写，不新增 edge 参数。`clk` 与 `we` 都只取最低位；只有最低位发生确定的 **0 → 1** 且 `we` 最低位为 1 时尝试写入，X / Z → 1 不构成上升沿，`we` 为 X / Z 不写。
+- `waddr` 完全已知并在范围内才写；未知或越界地址忽略，不改内存。`wdata` 可含 X / Z，并按原向量写入，不把未知位清洗成 0。
+- 同一上升沿同一地址采用 **write-first**：先提交内存，再更新组合读输出，故 `q` 立即读到本次写入值。不同地址同沿也按同一顺序完成。
+- 未写、非法写与非法读都不发确定值替代 X；`run_reset_sequence` 不清空 BRAM 内存。
+
+**rebuild 与实例隔离**：成功 rebuild 时按 `InstancePath` 匹配旧 BRAM，只有 depth / width 完全一致才延续内存；路径消失或形状改变时，新实例从全 X 开始。两个实例即使参数相同也不共享内存。rebuild 的结构校验仍在任何状态变更之前，失败保留旧网表与旧内存。
+
+**DSP**：`result = (unsigned(a) * unsigned(b) + unsigned(c)) mod 2^W`。任一原始操作数含 X / Z，输出全 X，不做位级部分求值；三个操作数均为已知值时，窄于 W 的操作数按零扩展。乘法复用既有移位相加并只保留目标低 W 位，避免中间大整数溢出。
+
+**BRAM `clk` 的实际限制**：为符合需求 §7.5.1 的 Bram / Dsp Data → Data 矩阵，当前 `clk` 也是 `PortKind::Data`，而兼容矩阵不允许 Clock → Data。因此 root `Clock` 源节点**不能直接连接** `Bram.clk`；当前验收用 Data `Input` 提供时钟波形。把它改成 Clock 端口或增加 Clock → Data 豁免会改变既有兼容规则，本版不做，也不声称 root Clock 可直接驱动 BRAM。
+
+**导出**：BRAM 输出 `verilite_bram_stub` 的 `DEPTH` / `WIDTH` / `ADDR_WIDTH` 参数化模块，包含 `always @(posedge clk)` 同步写与 `assign q` 组合读；DSP 输出 `verilite_dsp_stub` 的 `WIDTH` 参数化模块与 `assign result = a * b + c`。内部 `Kind.role` 端口名映射为命名连接 `.role(...)`。这些是可读、可综合形状的行为模块，但本机无 iverilog，T4-01 只验证导出文本与内核行为，未冒充已完成 Icarus 实跑对照。
 
 ---
 
@@ -1758,7 +1794,7 @@ flowchart LR
 | `frontend::parse` | V1—V5 五份样例（需求 §9.1.2）解析为 `Ast`：模块头的 ANSI / 非 ANSI 两种端口风格、8 种门级原语、位置式与命名式实例化连接、`assign`、`always` 的两种体、运算符优先级与结合性；拒收样例逐条断言 `ParseError` 或 `UnsupportedSyntax` 及文件 / 行 / 列；`begin` / `end` 单语句等价拼写（阶段 2，T2-02 已交付） |
 | `frontend::elaborate` | V1—V5 五份样例全部展开为 `Project`（V2 自 T2-06 起在隐式扩展处插 `Resize`，不再是拒收锚点）：层次保留与 `instance_paths`、参数特化去重与图名、门级原语降级、表达式节点树、`always` → `Dff` 与需求 §4.6.10 归一化、多驱动保留为多条 wire；root 保留名 `input` 端口识别为 `Clock`/`Reset`/`Enable` 源节点、激励默认值与 primary 按端口声明顺序置位；子图边界按用法推断 `PortKind`（敏感列表 → Clock、复位条件 → Reset、Output 纯直通传递）、父图实例端口同步、竞争推断出 `ParamInvalid` 且回显识别提示、推断经降级贯通到时钟边界警告；宽度适配按位宽判 mode（窄→宽 `ZeroExtend`、宽→窄 `Truncate`）、LHS→RHS 回传与嵌套递归、位选源先 `Slice` 再 `Resize`、实例输入侧适配而输出侧仍拒收；拒收样例逐条断言 `DiagCode` 与文件 / 行 / 列（阶段 2，T2-03 / T2-04 / T2-05 / T2-06 已交付，**63** 个用例，正向判据全部零豁免） |
 | `frontend::import` | 成功时返回 `LoadedProject`；`diagnostics` 与 `check_all` 结果逐项一致（干净样例为空集；多驱动样例含 `MultiDriver` Warning）；失败时 `ImportError::Validate(diagnostics)` / `ImportError::Parse(diagnostics)` / `ImportError::Elaborate(diagnostics)` 携带全量（阶段 2；多驱动样例 P1）。**T2-07 已交付**：判据落 `verilite-tests/tests/t2_07_import.rs` **7** 个用例——五份夹具的 `diagnostics` 与 `check_all` 逐项相等且为空集、多驱动样例 Ok + 恰一条 `MultiDriver` Warning 且无 Error、`Io` / `Parse` / `Elaborate` / `Validate` 四类失败各按其形状命中、`Err` 分支向量长度恒 1 且 `source.file` 是 basename。本行「多驱动样例 P1」的标注与 T2-07 属 P0 之间的口径归属已在 §13.4 的 T2-07 行与 CHANGELOG 登记，留给作者定 |
-| `emit::emit` | **T3-01 / T3-11~T3-16 已交付**：确定性导出、六种源与边界、十一种组合 / 位操作、九种 P1 运算、Bram / Dsp 空桩、四种 P0 DFF 与可读 Async-Reset、Lut SOP、Submodule 命名连接；`verilite-emit/src/emit.rs` **64** 条单测覆盖映射与拒收 |
+| `emit::emit` | **T3-01 / T3-11~T3-16 已交付，T4-01 升级行为节点**：确定性导出、六种源与边界、十一种组合 / 位操作、九种 P1 运算、BRAM 同步写 / 组合读与 DSP 模宽乘加行为模块、四种 P0 DFF 与可读 Async-Reset、Lut SOP、Submodule 命名连接；`verilite-emit/src/emit.rs` **64** 条单测覆盖映射与拒收 |
 
 ### 12.2 golden 回归
 
@@ -1775,6 +1811,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 - **T3-17~T3-20 已交付**：31 份结构 distinct + 3 份 Lut distinct，磁盘 35 份；25 kind 结构等价由 `t3_18_structural.rs` **6** 条判据覆盖，Lut 功能等价由 `t3_19_lut.rs` **3** 条判据覆盖并穷举 **84** 个真值表向量（2 / 4 / 6 输入），同时逐点比较原始与回读输出波形；清单、成功 / 拒收分支与缺口对账由 `t3_20_roundtrip_suite.rs` **7** 条判据覆盖。
 - `verilite-tests/benches/`：B2/B3 基准电路生成脚本 + JSON。
 - `verilite-tests/fixtures/waveform/`：阶段 1a 计数器 golden 表与定义它的 Icarus testbench（`counter4.golden.txt` / `counter4.v`，口径见 §12.2）。
+- **T4-01 已交付**：`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据覆盖端口 / 参数校验、BRAM 读写与 rebuild、实例内存隔离、DSP 模宽乘加和导出行为模块；不新增 fixture，也不把 BRAM / DSP 塞进 FR-CG-06 的结构 / Lut 功能互逆集合。
 - `verilite-tests/fixtures/verilog/`：阶段 2 的 V1—V5 五份 Verilog 样例（需求 §9.1.2 的 V1 半加器、V2 4 位行波进位加法器、V3 4 位计数器、V4 8 位移位寄存器、V5 两层嵌套），是解析、展开、渲染仿真与导出往返共用的同一批输入，`verilite-frontend` 与 `verilite-tests` 的测试按路径读取、不各留副本。
 
 ### 12.4 fuzz
@@ -1865,11 +1902,13 @@ frontend：Verilog 解析、展开、映射、推断、导入校验；`Ast` 定�
 
 emit：逐 NodeKind 映射（T3-11~T3-16）、端口名规则、导出顺序；互逆测试（T3-17~T3-20）（25 kind 图等价 + 1 kind Lut 功能等价）；版本迁移。
 
-**验收**：25 kind 图等价 + 1 kind Lut 功能等价互逆全绿；版本迁移可用。**M3 已验收 / 已交付（T3-10）**：34 份 distinct fixture 全部迁移并再次导出回读；v1 直接加载、非 v1 迁移来源、损坏 JSON 与迁移后非法工程均按明确错误分支拒收。结构夹具按图等价，Lut 按真值表与输出波形功能等价；Bram / Dsp 空桩与 Async-Reset Dff 的可读导出不计入功能互逆。阶段 3 新增 **8** 个 `verilite-tests` 集成套件（T3-01 / 10 / 14 / 16 / 17 / 18 / 19 / 20），连同 emit 单测合计 **64 + 35 = 99** 条阶段 3 判据；全仓门禁 **37 套件 / 696 passed / 0 failed / 0 ignored**。
+**验收**：25 kind 图等价 + 1 kind Lut 功能等价互逆全绿；版本迁移可用。**M3 已验收 / 已交付（T3-10）**：34 份 distinct fixture 全部迁移并再次导出回读；v1 直接加载、非 v1 迁移来源、损坏 JSON 与迁移后非法工程均按明确错误分支拒收。结构夹具按图等价，Lut 按真值表与输出波形功能等价；阶段 3 交付时 Bram / Dsp 空桩与 Async-Reset Dff 的可读导出不计入功能互逆；Bram / Dsp 的行为实现由阶段 4 的 T4-01 另行验收。阶段 3 新增 **8** 个 `verilite-tests` 集成套件（T3-01 / 10 / 14 / 16 / 17 / 18 / 19 / 20），连同 emit 单测合计 **64 + 35 = 99** 条阶段 3 判据；全仓门禁 **37 套件 / 696 passed / 0 failed / 0 ignored**。
 
 ### 13.6 阶段 4（持续）
 
-BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
+BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
+
+**T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。小地图、激励序列、波形导出与 TX-02 / TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
 
 **验收**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
@@ -1972,7 +2011,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 ### 16.1 追溯表
 
 > 来源：需求 §4 全 71 条现役 FR（FR-VF-04 已退役，不计入表体）。设计落点列引用本文档 § 或接口名。未落地的写「未落地 + 阶段」。
-> **表义（T2-12 收口）**：本表是**设计落点与计划阶段覆盖表，不是实时进度表**。「已落地（阶段 2 / 3）」按设计基线登记计划落点与阶段，具体实现和验收进度以 `docs/003_tasks.md` 的交付标记、§14 里程碑与 `docs/CHANGELOG.md` 的实测门禁为准；不得把某一行状态直接当作当前代码已完成。覆盖统计保持 **65 / 6**，本版不批量翻转状态词。
+> **表义（T2-12 收口）**：本表是**设计落点与计划阶段覆盖表，不是实时进度表**。「已落地（阶段 2 / 3）」按设计基线登记计划落点与阶段，具体实现和验收进度以 `docs/003_tasks.md` 的交付标记、§14 里程碑与 `docs/CHANGELOG.md` 的实测门禁为准；不得把某一行状态直接当作当前代码已完成。覆盖统计按本表实际状态维护；T4-01 交付后为 **66 / 5**。
 
 | FR ID | 优先级/阶段 | 设计落点 | 覆盖状态 |
 |---|---|---|---|
@@ -1995,7 +2034,7 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 | FR-SIM-01 | P0 / 1a | §4.1 `Logic4`/`LogicVec`；§12.1 单测 | 已落地 |
 | FR-SIM-02 | P0 / 1a | §7.2 delta cycle；§6.3 `delta_limit` | 已落地 |
 | FR-SIM-03 | P0 / 1a | §6.3 `Simulator`；§7.2 原语求值 | 已落地 |
-| FR-SIM-04 | P2 / 4 | §13.6 BRAM/DSP 桩 | 未落地（阶段 4） |
+| FR-SIM-04 | P2 / 4 | §7.10 BRAM/DSP 行为契约；§13.6 | 已落地（阶段 4） |
 | FR-SIM-05 | P0 / 1a | §6.3 接口；§6.6 `SimHandle`（`run_cycles` 在 app 层；`run_reset_sequence` 待需求侧登记） | 已落地 |
 | FR-SIM-06 | P0 / 1a | §6.3 `WaveSlice`；§7.2 波形历史 | 已落地 |
 | FR-SIM-07 | P0 / 1a | §4.4 `Dff`；§7.2 DFF 求值 | 已落地 |
@@ -2048,13 +2087,13 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 | FR-PRJ-05 | P2 / 4 | §10.3 波形导出 | 未落地（阶段 4） |
 | FR-TEST-01 | P0 / 0 | §1.3 断言口径；§6.1 CLI；§12.5 CI；§13.1 交付（**23 条 / 三份文档**）；`tools/check_doc.py` | 已落地 |
 
-**覆盖统计（设计 / 计划口径，非实时进度）**：表内 71 条现役 FR——已落地 **65**、未落地 **6**（FR-SIM-04、FR-VF-06、FR-VF-08、FR-GUI-14、FR-GUI-19、FR-PRJ-05）；FR-VF-04 已退役，不计入表体。未落地项均为 P2 阶段 3/4 或行为级语法。
+**覆盖统计（设计 / 计划口径，非实时进度）**：表内 71 条现役 FR——已落地 **66**、未落地 **5**（FR-VF-06、FR-VF-08、FR-GUI-14、FR-GUI-19、FR-PRJ-05）；FR-VF-04 已退役，不计入表体。未落地项均为 P2 阶段 3/4 或行为级语法。
 
 ### 16.2 版本绑定
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.37 |
+| 本文档版本 | v0.38 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2097,4 +2136,4 @@ BRAM/DSP 桩；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.37 是**阶段 3 交付与 M3 验收收口版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。`verilite-emit` 已实现确定性结构化导出，六种源 / 边界、组合与位操作、P1 运算与 Bram / Dsp 桩、DFF、Lut、Submodule 全部落码；T3-17~T3-20 以 **31 份结构 distinct + 3 份 Lut distinct = 34 份**夹具闭合互逆，Lut 穷举 **84** 个向量并比较完整输出波形。T3-10 让全部夹具实际走完 v1 拒绝、v1→v2 迁移、迁移后校验与再次互逆，M3 已验收。阶段 3 判据 **99** 条（emit 单测 64 + 集成 35），全仓 **37 套件 / 696 passed / 0 failed / 0 ignored**，严格 Clippy 通过。D-07 的范围结论不变：FR-VF-06 / FR-VF-08 仍为 P2 可选、不纳入本期；§16.1 的 **65 / 6** 是设计 / 计划覆盖统计，不随交付翻成实时进度。D-09、D-12 与 OQ ③ 保持开放，物理窗口视觉 / 手感签收仍待桌面环境。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v0.38 是**T4-01（BRAM / DSP 行为节点）交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。§7.10 闭合多端口形状、稀疏 BRAM 的 0→1 同步写 / 组合读 / X 初值 / 越界 / write-first / 按路径 rebuild，以及 DSP 无符号模宽乘加与 X/Z 传播；实现、仿真与行为 Verilog 导出同步落码，并如实登记 BRAM `clk` 为 Data、root Clock 不能直连。`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据通过，全仓 **38 套件 / 705 passed / 0 failed / 0 ignored**，严格 Clippy 通过。阶段 3 的 **99** 条判据与 M3 结论保留；§16.1 设计覆盖统计改为 **66 / 5**。阶段 4 余项、TX-02 / TX-03、Icarus 实跑对照与 M4 尚未完成；FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

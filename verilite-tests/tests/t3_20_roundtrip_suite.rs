@@ -336,7 +336,7 @@ fn excluded_areas_remain_explicit_instead_of_masquerading_as_round_trips() {
         }
     }
 
-    for (kind, params, width, module) in [
+    for (kind, params, width, module, marker) in [
         (
             NodeKind::Bram,
             PrimitiveParams::Bram {
@@ -345,12 +345,14 @@ fn excluded_areas_remain_explicit_instead_of_masquerading_as_round_trips() {
             },
             8,
             "verilite_bram_stub",
+            "always @(posedge clk)",
         ),
         (
             NodeKind::Dsp,
             PrimitiveParams::Dsp { width: 8 },
             8,
             "verilite_dsp_stub",
+            "assign result = a * b + c;",
         ),
     ] {
         let mut b = FixtureBuilder::new("stub_gap");
@@ -360,16 +362,14 @@ fn excluded_areas_remain_explicit_instead_of_masquerading_as_round_trips() {
         b.connect(0, input, stub, 0);
         b.connect(0, stub, out, 0);
         let text = emit(&b.build(), 0).unwrap();
-        let marker = format!("module {module} #(");
-        let stub = text
-            .split(&marker)
+        assert!(text.contains(&format!("module {module} #(")));
+        let body = text
+            .split(&format!("module {module} #("))
             .nth(1)
             .unwrap()
             .split("endmodule")
             .next()
             .unwrap();
-        assert!(text.contains(&marker));
-        assert!(!stub.contains("assign"));
-        assert!(!stub.contains("always"));
+        assert!(body.contains(marker), "{module}: {body}");
     }
 }

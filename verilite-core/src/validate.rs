@@ -437,7 +437,46 @@ fn data_width(g: &CircuitGraph, node: &Node) -> Option<u32> {
         .map(|p| p.width)
 }
 
+fn check_behavior_ports(g: &CircuitGraph, nid: NodeId, node: &Node, out: &mut Vec<Diagnostic>) {
+    let expected = crate::editor::port_specs(&HashMap::new(), node.kind, &node.params);
+    let valid = node.ports.len() == expected.len()
+        && node.ports.iter().zip(&expected).all(|(port_id, spec)| {
+            g.ports.get(port_id).is_some_and(|port| {
+                port.node == nid
+                    && port.name == spec.name
+                    && port.direction == spec.direction
+                    && port.width == spec.width
+                    && port.kind == spec.kind
+            })
+        });
+    if !valid {
+        out.push(Diagnostic::error(
+            DiagCode::ParamInvalid,
+            format!(
+                "{:?} `{}` ports do not match its behavioral contract",
+                node.kind, node.name
+            ),
+        ));
+    }
+}
+
 fn check_params(g: &CircuitGraph, nid: NodeId, node: &Node, out: &mut Vec<Diagnostic>) {
+    if matches!(node.kind, NodeKind::Bram | NodeKind::Dsp)
+        && !matches!(
+            (node.kind, &node.params),
+            (NodeKind::Bram, PrimitiveParams::Bram { .. })
+                | (NodeKind::Dsp, PrimitiveParams::Dsp { .. })
+        )
+    {
+        out.push(Diagnostic::error(
+            DiagCode::ParamInvalid,
+            format!(
+                "{:?} `{}` requires matching behavioral params",
+                node.kind, node.name
+            ),
+        ));
+        check_behavior_ports(g, nid, node, out);
+    }
     match &node.params {
         PrimitiveParams::Lut { table, .. } => {
             if table.contains(&crate::logic::Logic4::X) {
@@ -503,7 +542,32 @@ fn check_params(g: &CircuitGraph, nid: NodeId, node: &Node, out: &mut Vec<Diagno
                 }
             }
         }
-        _ => {}
+        PrimitiveParams::Bram { depth, width } if node.kind == NodeKind::Bram => {
+            if *depth == 0 || *width == 0 {
+                out.push(Diagnostic::error(
+                    DiagCode::ParamInvalid,
+                    format!("Bram `{}` depth and width must be nonzero", node.name),
+                ));
+            }
+            check_behavior_ports(g, nid, node, out);
+        }
+        PrimitiveParams::Dsp { width } if node.kind == NodeKind::Dsp => {
+            if *width == 0 {
+                out.push(Diagnostic::error(
+                    DiagCode::ParamInvalid,
+                    format!("Dsp `{}` width must be nonzero", node.name),
+                ));
+            }
+            check_behavior_ports(g, nid, node, out);
+        }
+        PrimitiveParams::None
+        | PrimitiveParams::Const(_)
+        | PrimitiveParams::Boundary { .. }
+        | PrimitiveParams::Slice { .. }
+        | PrimitiveParams::Concat { .. }
+        | PrimitiveParams::Resize { .. }
+        | PrimitiveParams::Bram { .. }
+        | PrimitiveParams::Dsp { .. } => {}
     }
 }
 

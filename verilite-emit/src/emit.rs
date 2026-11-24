@@ -227,15 +227,10 @@ fn stub_module_name(kind: StubKind) -> &'static str {
 }
 
 fn stub_module(kind: StubKind) -> String {
-    let depth = if kind == StubKind::Bram {
-        "    parameter DEPTH = 1,\n"
-    } else {
-        ""
-    };
-    format!(
-        "module {} #(\n{depth}    parameter WIDTH = 1\n)(\n    input [WIDTH-1:0] in,\n    output [WIDTH-1:0] out\n);\nendmodule\n",
-        stub_module_name(kind)
-    )
+    match kind {
+        StubKind::Bram => "module verilite_bram_stub #(\n    parameter DEPTH = 1,\n    parameter WIDTH = 1,\n    parameter ADDR_WIDTH = 1\n)(\n    input clk,\n    input we,\n    input [ADDR_WIDTH-1:0] waddr,\n    input [WIDTH-1:0] wdata,\n    input [ADDR_WIDTH-1:0] raddr,\n    output [WIDTH-1:0] q\n);\n    reg [WIDTH-1:0] mem [0:DEPTH-1];\n    always @(posedge clk) begin\n        if (we && waddr < DEPTH) begin\n            mem[waddr] <= wdata;\n        end\n    end\n    assign q = (raddr < DEPTH) ? mem[raddr] : {WIDTH{1'bx}};\nendmodule\n".to_owned(),
+        StubKind::Dsp => "module verilite_dsp_stub #(\n    parameter WIDTH = 1\n)(\n    input [WIDTH-1:0] a,\n    input [WIDTH-1:0] b,\n    input [WIDTH-1:0] c,\n    output [WIDTH-1:0] result\n);\n    assign result = a * b + c;\nendmodule\n".to_owned(),
+    }
 }
 
 fn collect_graphs(
@@ -648,7 +643,10 @@ impl<'a> Emitter<'a> {
     fn map_stub(&mut self, id: NodeId) -> Result<(), EmitError> {
         let node = &self.graph.nodes[&id];
         if !verilite_core::is_legal_identifier(&node.name) {
-            return Err(invalid(id, "stub instance name must be a legal identifier"));
+            return Err(invalid(
+                id,
+                "behavior instance name must be a legal identifier",
+            ));
         }
         let (kind, width, parameters) = match node.kind {
             NodeKind::Bram => {
@@ -661,7 +659,10 @@ impl<'a> Emitter<'a> {
                 (
                     StubKind::Bram,
                     width,
-                    format!(".DEPTH({depth}), .WIDTH({width})"),
+                    format!(
+                        ".DEPTH({depth}), .WIDTH({width}), .ADDR_WIDTH({})",
+                        verilite_core::bram_address_width(depth)
+                    ),
                 )
             }
             NodeKind::Dsp => {
@@ -675,28 +676,42 @@ impl<'a> Emitter<'a> {
             }
             _ => unreachable!(),
         };
-        let (out_port, out) = self
-            .node_port(id, Direction::Out)
-            .ok_or_else(|| invalid(id, "missing stub output"))?;
-        let (in_port, input) = self
-            .node_port(id, Direction::In)
-            .ok_or_else(|| invalid(id, "missing stub input"))?;
-        if input.width != out.width
-            || input.width != width
-            || input.kind != PortKind::Data
-            || out.kind != PortKind::Data
-        {
+        let expected =
+            verilite_core::port_specs(&std::collections::HashMap::new(), node.kind, &node.params);
+        let valid = node.ports.len() == expected.len()
+            && node.ports.iter().zip(&expected).all(|(port_id, spec)| {
+                self.graph.ports.get(port_id).is_some_and(|port| {
+                    port.node == id
+                        && port.name == spec.name
+                        && port.direction == spec.direction
+                        && port.width == spec.width
+                        && port.kind == spec.kind
+                })
+            });
+        if !valid || width == 0 {
             return Err(invalid(
                 id,
-                "stub data ports must have equal widths and Data kind",
+                "behavior ports do not match the primitive contract",
             ));
         }
-        let input = self.signal(id, in_port)?;
-        let output = self.signal(id, out_port)?;
+        let mut connections = Vec::new();
+        for port_id in &node.ports {
+            let port = self
+                .graph
+                .ports
+                .get(port_id)
+                .ok_or_else(|| invalid(id, format!("missing behavior port {port_id}")))?;
+            let role = port
+                .name
+                .rsplit_once('.')
+                .map_or(port.name.as_str(), |(_, role)| role);
+            connections.push(format!(".{role}({})", self.signal(id, *port_id)?));
+        }
         self.body.push(format!(
-            "{} #({parameters}) {} (.in({input}), .out({output}));",
+            "{} #({parameters}) {} ({});",
             stub_module_name(kind),
-            node.name
+            node.name,
+            connections.join(", ")
         ));
         Ok(())
     }
@@ -1741,7 +1756,7 @@ mod tests {
     }
 
     #[test]
-    fn bram_exports_a_parameterized_blackbox_without_fake_logic() {
+    fn bram_exports_parameterized_synchronous_write_and_combinational_read() {
         let mut b = Builder::new();
         let a = b.boundary(NodeKind::Input, "a", 8);
         let bram = b.shaped_node(
@@ -1760,16 +1775,17 @@ mod tests {
         assert!(stub.contains("module verilite_bram_stub #("));
         assert!(stub.contains("parameter DEPTH = 1"));
         assert!(stub.contains("parameter WIDTH = 1"));
-        assert!(!stub.contains("assign"));
-        assert!(!stub.contains("always"));
+        assert!(stub.contains("always @(posedge clk)"));
+        assert!(stub.contains("mem[waddr] <= wdata;"));
+        assert!(stub.contains("assign q = (raddr < DEPTH) ? mem[raddr]"));
         assert!(text.contains(
-            "verilite_bram_stub #(.DEPTH(256), .WIDTH(8)) memory (.in(verilite_n1_p0), .out(verilite_n1_p1));"
+            "verilite_bram_stub #(.DEPTH(256), .WIDTH(8), .ADDR_WIDTH(8)) memory (.clk(verilite_n1_p0), .we(verilite_n1_p1), .waddr(verilite_n1_p2), .wdata(verilite_n1_p3), .raddr(verilite_n1_p4), .q(verilite_n1_p5));"
         ));
         assert_eq!(text.matches("module verilite_bram_stub").count(), 1);
     }
 
     #[test]
-    fn dsp_exports_a_parameterized_blackbox_without_fake_logic() {
+    fn dsp_exports_parameterized_unsigned_multiply_accumulate() {
         let mut b = Builder::new();
         let a = b.boundary(NodeKind::Input, "a", 16);
         let dsp = b.shaped_node(
@@ -1784,10 +1800,9 @@ mod tests {
         let stub = text.split("module pass_through").next().unwrap();
         assert!(stub.contains("module verilite_dsp_stub #("));
         assert!(stub.contains("parameter WIDTH = 1"));
-        assert!(!stub.contains("assign"));
-        assert!(!stub.contains("always"));
+        assert!(stub.contains("assign result = a * b + c;"));
         assert!(text.contains(
-            "verilite_dsp_stub #(.WIDTH(16)) multiplier (.in(verilite_n1_p0), .out(verilite_n1_p1));"
+            "verilite_dsp_stub #(.WIDTH(16)) multiplier (.a(verilite_n1_p0), .b(verilite_n1_p1), .c(verilite_n1_p2), .result(verilite_n1_p3));"
         ));
         assert_eq!(text.matches("module verilite_dsp_stub").count(), 1);
     }

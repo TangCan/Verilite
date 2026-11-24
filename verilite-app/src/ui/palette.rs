@@ -68,6 +68,11 @@ pub fn default_params(kind: NodeKind) -> PrimitiveParams {
             port_kind: PortKind::Data,
         },
         NodeKind::Const => PrimitiveParams::Const(LogicVec::filled(1, Logic4::Zero)),
+        NodeKind::Bram => PrimitiveParams::Bram {
+            depth: 16,
+            width: 8,
+        },
+        NodeKind::Dsp => PrimitiveParams::Dsp { width: 8 },
         NodeKind::Lut => PrimitiveParams::Lut {
             n_inputs: 2,
             table: vec![Logic4::Zero; 4],

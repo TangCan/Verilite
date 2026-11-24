@@ -24,7 +24,7 @@ pub enum Outcome {
     Value(LogicVec),
     /// 不经组合求值器的节点：源节点的值来自激励或参数，`Output` 边界没有输出端口。
     NotEvaluable,
-    /// 求值未交付的原语（`Bram` / `Dsp` / `Submodule`，以及 `Resize` 的 `SignExtend` 模式）。
+    /// 求值尚未实现的原语（`Submodule`，以及 `Resize` 的 `SignExtend` 模式）。
     Undelivered,
 }
 
@@ -154,6 +154,17 @@ fn multiply(ins: &[LogicVec], width: u32) -> LogicVec {
         }
     }
     acc
+}
+
+fn dsp(ins: &[LogicVec], width: u32) -> LogicVec {
+    let (Some(a), Some(b), Some(c)) = (ins.first(), ins.get(1), ins.get(2)) else {
+        return xvec(width);
+    };
+    if has_unknown(a) || has_unknown(b) || has_unknown(c) {
+        return xvec(width);
+    }
+    let product = multiply(ins, width);
+    arithmetic(&[product, c.clone()], width, false)
 }
 
 /// 把移位量按无符号数读出；含 X/Z 返回 `None`（定不出移几位），位数多于 `u64` 时饱和。
@@ -326,8 +337,8 @@ pub fn evaluate(kind: NodeKind, params: &PrimitiveParams, ins: &[LogicVec], widt
     let value = match kind {
         // 源节点的值来自激励或参数，`Output` 边界只是负载；DFF 是状态更新，走 `dff_next`。
         Input | Output | Const | Clock | Reset | Enable | Dff => return Outcome::NotEvaluable,
-        // 求值还没写的原语：调用方不能把它伪装成 X 结果。
-        Bram | Dsp | Submodule(_) => return Outcome::Undelivered,
+        // Bram 是有状态节点，由 Simulator 处理沿与内存；Submodule 尚未展开求值。
+        Bram | Submodule(_) => return Outcome::Undelivered,
         // 需求 §4.6.3：Z 在 `&` / `|` / `^` / `~` 里按 X 处理。`Logic4` 的真值表中 Z 的行列与 X
         // 完全相同，所以直接用表即可，不需要先把 Z 映射成 X。
         And => bitwise(ins, width, Logic4::and),
@@ -344,6 +355,10 @@ pub fn evaluate(kind: NodeKind, params: &PrimitiveParams, ins: &[LogicVec], widt
         Add => arithmetic(ins, width, false),
         Sub => arithmetic(ins, width, true),
         Mul => multiply(ins, width),
+        Dsp => match params {
+            PrimitiveParams::Dsp { .. } => dsp(ins, width),
+            _ => return mismatched(width),
+        },
         Shl => shift(ins, width, true),
         Shr => shift(ins, width, false),
         Eq => comparison(ins, width, Ordering::is_eq),
@@ -508,13 +523,11 @@ mod tests {
 
     #[test]
     fn undelivered_kinds_are_reported_as_such() {
-        let sub = verilite_core::SubmoduleRef { graph: 0 };
-        for kind in [NodeKind::Bram, NodeKind::Dsp, NodeKind::Submodule(sub)] {
-            assert_eq!(
-                evaluate(kind, &PrimitiveParams::None, &[v(&[One])], 1),
-                Outcome::Undelivered
-            );
-        }
+        let kind = NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 0 });
+        assert_eq!(
+            evaluate(kind, &PrimitiveParams::None, &[v(&[One])], 1),
+            Outcome::Undelivered
+        );
         // SignExtend 排 P1（需求 §4.6.4）。
         let resize = PrimitiveParams::Resize {
             target_width: 4,
@@ -718,6 +731,34 @@ mod tests {
             ),
             v(&[X, X])
         );
+    }
+
+    #[test]
+    fn dsp_multiplies_and_adds_modulo_width_with_all_x_unknown_propagation() {
+        let params = PrimitiveParams::Dsp { width: 4 };
+        assert_eq!(
+            value(
+                NodeKind::Dsp,
+                params.clone(),
+                &[v(&[One, One]), v(&[Zero, One]), v(&[One])],
+                4
+            ),
+            v(&[One, One, One, Zero])
+        );
+        assert_eq!(
+            value(
+                NodeKind::Dsp,
+                params.clone(),
+                &[v(&[One, One]), v(&[One, One]), v(&[One, One])],
+                4
+            ),
+            v(&[Zero, Zero, One, One])
+        );
+        for index in 0..3 {
+            let mut inputs = vec![v(&[One, One]), v(&[One, Zero]), v(&[One])];
+            inputs[index] = v(&[One, X]);
+            assert_eq!(value(NodeKind::Dsp, params.clone(), &inputs, 4), v(&[X; 4]));
+        }
     }
 
     #[test]

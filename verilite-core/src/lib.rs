@@ -16,7 +16,8 @@ pub mod validate;
 
 pub use diag::{DiagCode, Diagnostic, Severity, SourceLoc};
 pub use editor::{
-    port_specs, Change, Command, CommandHistory, EditCommand, EntityRef, GraphEditor, PortSpec,
+    bram_address_width, port_specs, Change, Command, CommandHistory, EditCommand, EntityRef,
+    GraphEditor, PortSpec,
 };
 pub use error::{EditError, LoadError, LowerError};
 pub use event::{EventKind, Phase, SimEvent};

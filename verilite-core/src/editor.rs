@@ -402,6 +402,10 @@ fn boundary_kind(params: &PrimitiveParams) -> PortKind {
     }
 }
 
+pub fn bram_address_width(depth: usize) -> u32 {
+    (usize::BITS - depth.saturating_sub(1).leading_zeros()).max(1)
+}
+
 /// 端口形状的唯一定义处：给定 `kind` 与 `params`，出端口名 / 方向 / 槽位 / 默认位宽 / PortKind。
 ///
 /// 取图集而非 `&Project`：`Submodule` 的端口来自子图边界，导入侧在子图尚未并入 `Project` 时
@@ -520,13 +524,35 @@ pub fn port_specs(
                 }
             }
         }
-        Bram | Dsp => {
-            let w = match params {
-                PrimitiveParams::Bram { width, .. } | PrimitiveParams::Dsp { width } => *width,
+        Bram => {
+            let (depth, width) = match params {
+                PrimitiveParams::Bram { depth, width } => (*depth, *width),
+                _ => (1, 1),
+            };
+            let address_width = bram_address_width(depth);
+            for (index, port_width) in [1, 1, address_width, width, address_width]
+                .into_iter()
+                .enumerate()
+            {
+                v.push(spec(
+                    kind,
+                    Direction::In,
+                    index as u8,
+                    port_width,
+                    PortKind::Data,
+                ));
+            }
+            v.push(spec(kind, Direction::Out, 0, width, PortKind::Data));
+        }
+        Dsp => {
+            let width = match params {
+                PrimitiveParams::Dsp { width } => *width,
                 _ => 1,
             };
-            v.push(spec(kind, Direction::In, 0, w, PortKind::Data));
-            v.push(spec(kind, Direction::Out, 0, w, PortKind::Data));
+            for index in 0..3u8 {
+                v.push(spec(kind, Direction::In, index, width, PortKind::Data));
+            }
+            v.push(spec(kind, Direction::Out, 0, width, PortKind::Data));
         }
         _ => {
             v.push(spec(kind, Direction::In, 0, 1, PortKind::Data));
