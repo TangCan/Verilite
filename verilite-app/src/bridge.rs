@@ -2,9 +2,11 @@
 
 use verilite_core::{
     lower_to_flat, CommandHistory, DiagCode, Diagnostic, FlatNetlist, GraphEditor, InstancePath,
-    LoadError, LogicVec, Project, SignalId, SimEvent,
+    LoadError, LogicVec, Project, SignalId, SimEvent, StimulusVector,
 };
-use verilite_sim::{SimConfig, SimInitError, Simulator, StepOutcome, TimeCursor, WaveSlice};
+use verilite_sim::{
+    SimConfig, SimInitError, Simulator, StepOutcome, StimulusVectorStatus, TimeCursor, WaveSlice,
+};
 
 /// 面板需要按变体判定步进与状态延续的失败，故内核错误类型经 bridge 再导出，UI 不直接依赖 `verilite_sim`。
 pub use verilite_sim::{RebuildError, StepError};
@@ -228,6 +230,17 @@ impl SimHandle {
         self.sim.run_reset_sequence()
     }
 
+    pub fn load_stimulus_vector(
+        &mut self,
+        vector: StimulusVector,
+    ) -> Result<(), verilite_sim::StimulusVectorError> {
+        self.sim.load_stimulus_vector(vector)
+    }
+
+    pub fn stimulus_vector_status(&self) -> Option<StimulusVectorStatus> {
+        self.sim.stimulus_vector_status()
+    }
+
     /// 「应用修改」的状态延续入口（需求 §4.6.2 / §5.7）：换网表但保留 DFF 状态、Input 待生效值与
     /// 时间游标。失败时内核状态一字不改，调用方留着旧句柄继续跑，`pending` 也就自然保留（§9.3）。
     ///
@@ -285,6 +298,65 @@ pub fn load_project(json: &str, sink: &mut DiagnosticSink) -> Result<Project, Lo
             Err(e)
         }
     }
+}
+
+/// 读取、解析并按当前工程校验整份向量，最后才替换仿真句柄里的序列。
+pub fn load_stimulus_vector_file(
+    path: &str,
+    editor: &EditorHandle,
+    sim: &mut Option<SimHandle>,
+    sink: &mut DiagnosticSink,
+) -> Option<StimulusVectorStatus> {
+    if editor.is_pending() {
+        sink.push(Diagnostic::error(
+            DiagCode::Other,
+            "模型有未应用修改：先应用修改，再加载向量",
+        ));
+        return None;
+    }
+    if sim.is_none() {
+        sink.push(Diagnostic::error(
+            DiagCode::Other,
+            "无仿真网表：先应用修改，再加载向量",
+        ));
+        return None;
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) => {
+            sink.push(Diagnostic::error(
+                DiagCode::Other,
+                format!("read `{path}` failed: {error}"),
+            ));
+            return None;
+        }
+    };
+    let vector = match StimulusVector::parse(&text) {
+        Ok(vector) => vector,
+        Err(error) => {
+            sink.push(Diagnostic::error(
+                DiagCode::ParamInvalid,
+                format!("向量 `{path}` 解析失败：{error}"),
+            ));
+            return None;
+        }
+    };
+    if let Err(error) = vector.validate(editor.project()) {
+        sink.push(Diagnostic::error(
+            DiagCode::ParamInvalid,
+            format!("向量 `{path}` 校验失败：{error}"),
+        ));
+        return None;
+    }
+    let handle = sim.as_mut().expect("checked above");
+    if let Err(error) = handle.load_stimulus_vector(vector) {
+        sink.push(Diagnostic::error(
+            DiagCode::ParamInvalid,
+            format!("向量 `{path}` 与当前仿真网表不兼容，旧序列保持不变：{error}"),
+        ));
+        return None;
+    }
+    handle.stimulus_vector_status()
 }
 
 /// `StepError` → `Diagnostic`（设计 §6.7）：`DeltaLimitExceeded` 用 `DeltaLimit`，其余取 `Other`。

@@ -15,6 +15,8 @@ pub enum BucketEvent {
     StimulusApply {
         path: InstancePath,
         value: NodeStimulus,
+        sequence_id: Option<u64>,
+        before_anchors: bool,
     },
     ClockEdge {
         phase: Phase,
@@ -29,6 +31,16 @@ impl BucketEvent {
         match self {
             BucketEvent::SignalChange { delta, .. } => *delta,
             _ => 0,
+        }
+    }
+
+    pub(crate) fn priority(&self) -> u8 {
+        match self {
+            BucketEvent::StimulusApply {
+                before_anchors: true,
+                ..
+            } => 0,
+            _ => 1,
         }
     }
 }
@@ -46,6 +58,37 @@ impl Scheduler {
 
     pub fn push(&mut self, tick: u64, event: BucketEvent) {
         self.buckets.entry(tick).or_default().push(event);
+    }
+
+    pub fn remove_sequence(&mut self, sequence_id: u64) {
+        for bucket in self.buckets.values_mut() {
+            bucket.retain(|event| {
+                !matches!(
+                    event,
+                    BucketEvent::StimulusApply {
+                        sequence_id: Some(id),
+                        ..
+                    } if *id == sequence_id
+                )
+            });
+        }
+        self.buckets.retain(|_, bucket| !bucket.is_empty());
+    }
+
+    pub fn sequence_remaining(&self, sequence_id: u64) -> usize {
+        self.buckets
+            .values()
+            .flatten()
+            .filter(|event| {
+                matches!(
+                    event,
+                    BucketEvent::StimulusApply {
+                        sequence_id: Some(id),
+                        ..
+                    } if *id == sequence_id
+                )
+            })
+            .count()
     }
 
     /// 桶内最早的 tick；没有待办事件时为 `None`。
@@ -78,7 +121,7 @@ impl Scheduler {
             .iter()
             .enumerate()
             .filter(|(_, event)| !signals_only || matches!(event, BucketEvent::SignalChange { .. }))
-            .min_by_key(|(i, e)| (e.delta(), *i))
+            .min_by_key(|(i, e)| (e.delta(), e.priority(), *i))
             .map(|(i, _)| i)
         else {
             self.buckets.insert(tick, bucket);
@@ -154,6 +197,45 @@ mod tests {
             "时钟沿与 delta 0 先出，其后按 delta 升序"
         );
         assert!(s.is_empty(), "桶取空后应整块移除");
+    }
+
+    #[test]
+    fn vector_writes_precede_clock_anchors_and_keep_insertion_order() {
+        let mut s = Scheduler::new();
+        for value in [
+            LogicVec::from_slice(&[Logic4::One]),
+            LogicVec::from_slice(&[Logic4::Zero]),
+        ] {
+            s.push(
+                5,
+                BucketEvent::StimulusApply {
+                    path: InstancePath::root("d"),
+                    value: NodeStimulus::Input(value),
+                    sequence_id: Some(1),
+                    before_anchors: true,
+                },
+            );
+        }
+        s.push(
+            5,
+            BucketEvent::ClockEdge {
+                phase: Phase::Rising,
+            },
+        );
+        s.push(5, change(0, 2));
+        let mut order = Vec::new();
+        while let Some((_, event)) = s.pop_earliest() {
+            match event {
+                BucketEvent::StimulusApply {
+                    value: NodeStimulus::Input(value),
+                    ..
+                } => order.push(value.bits[0]),
+                BucketEvent::ClockEdge { .. } => order.push(Logic4::X),
+                BucketEvent::SignalChange { .. } => order.push(Logic4::Z),
+                _ => unreachable!(),
+            }
+        }
+        assert_eq!(order, [Logic4::One, Logic4::Zero, Logic4::X, Logic4::Z]);
     }
 
     #[test]

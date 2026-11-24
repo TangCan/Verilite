@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v0.39（与需求文档 v0.5.13 配套）
+**版本**：v0.40（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
 **状态**：架构基线。对应阶段 0—3 已交付设计与阶段 4 的可实施设计。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
@@ -437,6 +437,13 @@ pub enum StepError {
 
 pub enum RebuildError {
     IncompatibleNetlist(String),
+}
+
+pub enum StimulusVectorError {
+    NoEvents,
+    TickOverflow { tick: u64 },
+    InvalidTarget { path: InstancePath, reason: String },
+    DuplicateEvent { path: InstancePath, tick: u64 },
 }
 
 // verilite-app/src/error.rs
@@ -941,6 +948,8 @@ impl Simulator {
     pub fn new(netlist: FlatNetlist, config: SimConfig) -> Result<Self, SimInitError>;
     pub fn rebuild(&mut self, netlist: FlatNetlist) -> Result<(), RebuildError>;
     pub fn schedule_stimulus(&mut self, path: InstancePath, value: NodeStimulus);
+    pub fn load_stimulus_vector(&mut self, vector: StimulusVector) -> Result<(), StimulusVectorError>;
+    pub fn stimulus_vector_status(&self) -> Option<StimulusVectorStatus>;
 
     // 三个方法统一 Result；都可能返回 StepError
     pub fn step_event(&mut self) -> Result<StepOutcome, StepError>;
@@ -972,6 +981,13 @@ pub struct TimeCursor {
 pub struct WaveSlice<'a> {
     pub changes: &'a [(u64, LogicVec)],
 }
+
+pub struct StimulusVectorStatus {
+    pub base_tick: u64,
+    pub end_tick: u64,
+    pub total: usize,
+    pub remaining: usize,
+}
 ```
 
 **语义**：
@@ -980,7 +996,8 @@ pub struct WaveSlice<'a> {
 - `step_delta`：当前 tick 内推进一个 delta；同样 `Result`。
 - `step_cycle`：推进一个主时钟周期（2 tick）；无主时钟 `Err(NoPrimaryClock)`。
 - `rebuild`：按 `InstancePath` 匹配旧状态；**匹配上的 DFF 保留状态；匹配不上初始化为 X（不是 `init`）；运算/LUT/Const 保持参数；Input 的待生效值按新网表 `FlatNetlist.stimulus` 重新排队（排队值是激励的派生态，不携带旧内核队列）；Clock/Reset/Enable 从 `FlatNetlist.stimulus` 恢复**（需求 §4.6.2）。**结构校验（`init_check`）在任何改动之前**，与 `new` 同一组检查；失败 = `Err(RebuildError::IncompatibleNetlist)` 且旧状态一字未动。成功则**时间游标一格不回滚、波形历史整块清空、事件桶整块作废后以当前 tick 为重锚上升沿**——断点标记归 app（§5.7、§7.7）。
-- `schedule_stimulus`：把 Input / Clock / Reset / Enable 激励排到下一个 tick，由既有事件循环按 §7.2 规则生效；它是内核公开调度入口，`SimHandle` 尚无对应包装，也未接新的 GUI 操作。
+- `schedule_stimulus`：把 Input / Clock / Reset / Enable 激励排到下一个 tick，由既有事件循环按 §7.2 规则生效；它是手工激励的内核公开调度入口，`SimHandle` 尚无对应包装，也未接新的 GUI 操作。向量文件走 `load_stimulus_vector`，不复用它逐条排产。
+- `load_stimulus_vector`：以当前 tick 为相对零点原子替换整份向量，旧序列及其未来事件一并删除；任何校验失败均不改变旧序列、调度队列与时间。`stimulus_vector_status` 返回加载基点、最后事件的绝对 tick、总条数与剩余事件数，未加载时为 `None`；完整语义见 §7.12。
 - `run_reset_sequence`：按需求 §4.6.6 五步执行；返回 `Result<StepOutcome, StepError>`，步骤 3/5 的推进**走带 delta_limit 计数的内部推进**，超限立即 `Err(DeltaLimitExceeded)` 并保留状态。
 - **`run_cycles` 不在内核接口**：由 app `SimHandle` 组合 `step_cycle`/`step_delta` 实现（FR-SIM-05）。
 - **`run_reset_sequence` 是设计侧对 FR-SIM-05 接口枚举的扩展**：复位序列第 1 步 `write_init` 是内核私有操作，公共 `step_*` 无法组合，故必须留在内核（与 `run_cycles` 相反）。需求 FR-SIM-05 描述列尚未列入该方法，**待需求侧登记**；在此之前以本节 + 需求 §4.6.6 五步为实现依据。
@@ -1076,6 +1093,8 @@ impl SimHandle {
     pub fn take_diagnostics(&mut self) -> Vec<Diagnostic>;
     pub fn rebuild(&mut self, netlist: FlatNetlist) -> Result<(), RebuildError>;   // 转内核 `Simulator::rebuild`：换网表但保留状态；失败时句柄不变（§5.7）
     pub fn run_reset_sequence(&mut self) -> Result<StepOutcome, StepError>;
+    pub fn load_stimulus_vector(&mut self, vector: StimulusVector) -> Result<(), StimulusVectorError>;
+    pub fn stimulus_vector_status(&self) -> Option<StimulusVectorStatus>;
     pub fn has_primary_clock(&self) -> bool;
     pub fn time(&self) -> TimeCursor;
 }
@@ -1159,7 +1178,11 @@ impl EditorHandle {
 | `StepError` | `NoPrimaryClock` | 无主时钟调 `step_cycle` | `Other` | Error（GUI 提示改用 `step_event`） |
 | `StepError` | `DeltaLimitExceeded` | delta 超限 | `DeltaLimit` | Error；**暂停仿真** |
 | `StepError` | `RunCyclesLimitExceeded` | app `SimHandle::run_cycles` 准入判定 `n > run_cycles_max`（整次请求拒绝，§6.6） | `Other` | Error；**暂停仿真** |
-| `RebuildError` | `IncompatibleNetlist` | 新网表不兼容 | `Other` | Error |
+| `RebuildError` | `IncompatibleNetlist` | 新网表不兼容（含向量目标不兼容） | `Other` | Error |
+| `StimulusVectorError` | `NoEvents` | 空向量 | `ParamInvalid` | Error |
+| `StimulusVectorError` | `TickOverflow` | 相对 tick 加到当前 tick 后溢出 `u64` | `ParamInvalid` | Error |
+| `StimulusVectorError` | `InvalidTarget` | 路径不可解析、目标不是 Input 或位宽不匹配 | `ParamInvalid` | Error |
+| `StimulusVectorError` | `DuplicateEvent` | 同一 tick 重复写同一路径 | `ParamInvalid` | Error |
 | `ApplyError` | `Lower` | `lower_to_flat` 失败 | 同 `LowerError` | Error |
 | `ApplyError` | `Rebuild` | `rebuild` 失败 | 同 `RebuildError` | Error |
 | `ImportError` | `Io` | 文件读取失败 | `Other` | Error |
@@ -1281,7 +1304,12 @@ struct Scheduler {
 
 enum BucketEvent {
     SignalChange { delta: u32, signal: SignalId, new: LogicVec },
-    StimulusApply { path: InstancePath, value: NodeStimulus },
+    StimulusApply {
+        path: InstancePath,
+        value: NodeStimulus,
+        sequence_id: Option<u64>,
+        before_anchors: bool,
+    },
     ClockEdge { phase: Phase },
     ResetAssert,
     ResetRelease,
@@ -1301,7 +1329,12 @@ fn step_event(&mut self) -> Result<StepOutcome, StepError> {
             self.apply_signal_change(signal, new);
             self.propagate_downstream(signal, delta);
         }
-        BucketEvent::StimulusApply { path, value } => self.apply_stimulus(path, value),
+        BucketEvent::StimulusApply { path, value, sequence_id, .. } => {
+            if sequence_id.is_some() {
+                self.consumed_vector_events.insert((self.time.tick, path.clone()));
+            }
+            self.apply_stimulus(path, value)
+        }
         BucketEvent::ClockEdge { phase } => {
             self.apply_clock_edge(phase)?;
             self.schedule_next_clock_edge(phase);
@@ -1313,7 +1346,7 @@ fn step_event(&mut self) -> Result<StepOutcome, StepError> {
 }
 ```
 
-**delta cycle**：同 tick 内按 `delta` 升序；组合传播产生 `delta + 1`；`delta >= delta_limit` 返回 `DeltaLimitExceeded`。
+**delta cycle**：同 tick 内按 `(delta, priority, 插入序)` 升序；组合传播产生 `delta + 1`；`delta >= delta_limit` 返回 `DeltaLimitExceeded`。向量写入（`sequence_id: Some`、`before_anchors: true`）priority 为 0，ClockEdge / ResetAssert / ResetRelease 与普通 `StimulusApply` 为 1，因此同一 tick 内向量先于所有锚点，同优先级仍按插入序。
 
 **主时钟推进**：`step_cycle` 起始消费 `next_clock_edge` 并重新排入 `buckets`；推进 2 tick；无主时钟 `Err(NoPrimaryClock)`。**同沿 Input 收敛（T2-12 已交付）**：上升沿先按节点 ID 升序提交当前 tick 的排队 Input，再用只弹 `SignalChange` 的调度口把**当前 tick** 的组合变化收敛到静止，最后才驱动时钟 net；因此 DFF 采样的是同沿输入经组合逻辑后的值，而不是提交前的 X。未来 tick 与 `ClockEdge` / `ResetAssert` / `ResetRelease` / `StimulusApply` 锚点保持原顺序；收敛超 `delta_limit` 时错误向上返回，不得吞掉。**这不定义非 primary Clock 的排产或多时钟相位对齐**，D-09 仍开放（需求 §4.6.1）。
 
@@ -1583,6 +1616,21 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 **空态与小窗口**：空图显示 `Overview` / `empty graph`，点击不产生跳转；面板目标尺寸 192×142px，可用空间不足 96×92px 时整个小地图隐藏，画布照常渲染。判据落点 `verilite-app/tests/minimap.rs` **5** 条真实 `Context::run_ui` 用例与 `ui::minimap.rs` **3** 条几何单测，覆盖裁剪下的全图保留、离屏节点点击、平移 / 缩放后的视口、模型与导航不变、空图 / 换图和小画布。无头形状验证不替代物理窗口的视觉与手感签收。
 
+
+### 7.12 激励向量序列（T4-03 已交付）
+
+**文件格式**：`.vvec` 是 UTF-8 文本，每条有效记录独占一行，格式为 `@<相对tick> [<实例/路径>] <MSB-first位串>`。允许空行、整行 `#` 注释与记录末尾的行内 `#` 注释；三个字段之间用空白分隔。相对 tick 是非负 `u64`，以点击「加载向量」时的仿真 tick 为 `base_tick`，事件的绝对 tick = `base_tick + 相对tick`，加法溢出即整次拒绝。路径每段必须是合法 Verilog 标识符，root 目标形如 `[d]`，子图目标形如 `[outer/inner/input]`；路径按 `Project::resolve_path` 解析。
+
+**位序与目标**：文件位串按 MSB-first 书写，只接受 `0/1/x/z` 与等价大写 `X/Z`，位数必须精确等于目标 Output 端口宽度。内部 `LogicVec.bits[0]` 仍是 LSB，因此解析时反转文件字符序列。目标必须是 `NodeKind::Input`（root Input 或子图边界 Input 均可）；Clock / Reset / Enable 仍只由静态 `StimulusConfig` 管理，向量不驱动它们。工程校验与当前网表校验必须同时通过，不可解析路径、非 Input、位宽不符均整次拒绝。
+
+**顺序与查重**：同一 `(绝对tick, 路径)` 重复写入拒绝；不同 tick 重复写同一路径允许，表现为再次触发。记录按 tick 稳定升序排列，同 tick 保持文件中的书写顺序，供同 tick 的向量写入依次应用。文件必须至少含一条有效记录，空文件报 `NoEvents`。
+
+**生效时机**：向量写入排在同 tick 的 `ClockEdge` / `ResetAssert` / `ResetRelease` 及其他普通激励锚点之前。存在 primary clock 时，Input 写入先进入 pending，在该 tick 的上升沿提交，故写在沿 tick 的值能赶上本次采样；无 primary clock 时立即驱动，由事件推进而不空转 tick。EOF 后保持最后值，不重复执行、不自动停止仿真；加载本身也不启动运行。
+
+**原子替换与 rebuild**：成功加载才删除旧序列及其全部未来事件、清空旧消费标记并装载新序列；解析、工程校验、绝对 tick 溢出、重复项或当前网表目标校验任一失败，旧序列、旧未来事件、仿真状态与时间全部保留。向量仅存在仿真运行态，不写入 `Project` JSON，也不改编辑 revision / applied snapshot。成功 rebuild 保留向量及原始绝对 tick，只重新武装当前 tick 尚未消费以及未来尚未消费的事件；当前 tick 已消费的事件不得重放，当前 tick 仍 pending 的事件不得误删。rebuild 前若任一目标与新网表不兼容，整次 rebuild 原子拒绝并保留旧网表、旧状态与旧序列。
+
+**GUI 与诊断**：激励面板提供单行 `.vvec` 路径框、「加载向量」按钮、格式提示与 `路径 · 基 tick N · 剩余 R/T · 至 tick E` 状态。pending 模型或无仿真句柄时拒绝加载；IO 失败与准入失败转 `DiagCode::Other`，解析 / 校验 / 网表不兼容转 `DiagCode::ParamInvalid`，失败时已加载序列与状态保持不变。成功加载不编辑工程、不自动运行。核心判据为 `verilite-core/src/stimulus_vector.rs` **4** 条、scheduler **6** 条、`verilite-tests/tests/t4_03_stimulus_vector.rs` **7** 条，GUI 判据为 `verilite-app/tests/stimulus_vector_panel.rs` **3** 条。
+
 ---
 
 ## 8. 并发与线程模型
@@ -1613,7 +1661,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 | core 图编辑 | `EditError` | GUI 高亮 + 诊断面板（**仅 `EditError::Diagnostic` 不单独 push**；其余变体由 app 转诊断后 push） |
 | core 降级 | `LowerError` | app 层转诊断后 push；失败保留旧网表 |
 | core 加载 | `LoadError` | 拒绝加载 + 诊断（`LoadError::Json` / `LoadError::VersionMismatch` 由 app 转诊断后 push；`LoadError::InvalidProject` 的诊断由 app 汇入 Sink） |
-| sim | `StepError` / `RebuildError` / `SimInitError` | GUI 提示 + 诊断；`StepError` 一律暂停仿真；`RebuildError` / `SimInitError` 由 app 转诊断后 push |
+| sim | `StepError` / `RebuildError` / `SimInitError` / `StimulusVectorError` | GUI 提示 + 诊断；`StepError` 一律暂停仿真；`RebuildError` / `SimInitError` / `StimulusVectorError` 由 app 转诊断后 push；向量加载失败不暂停 |
 | frontend | `ImportError` | 拒绝导入 + 诊断（`ImportError::Validate` / `ImportError::Parse` / `ImportError::Elaborate` 自带 `Vec<Diagnostic>`，由 app 汇入 Sink；`ImportError::Io` 由 app 转诊断后 push） |
 | emit | `EmitError` | 拒绝导出 + 诊断（由 app 转诊断后 push） |
 | app | `ApplyError` | 保留 pending + 诊断（由 app 转诊断后 push） |
@@ -1636,7 +1684,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 | `SourceNodeNotRoot` | core::editor、core::validate | Error |
 | `DffParamsInvalid` | core::editor::set_params、frontend::elaborate、core::validate | Error |
 | `ClockBoundaryUnconnected` | `core::lower::clock_boundary_warnings` | Warning |
-| `ParamInvalid` | core::editor、core::validate、frontend::elaborate、emit | Error |
+| `ParamInvalid` | core::editor、core::validate、frontend::elaborate、emit、app::bridge（向量解析 / 工程校验 / 当前网表不兼容） | Error |
 | `Other` | 兜底（按产生点定级，见 §6.7） | Error/Info（按产生点） |
 
 **`WidthMismatch` 生产者只保留 `core::validate`**：`EmitError` 无位宽变体；导出位宽问题归 `ParamInvalid`。
@@ -1649,7 +1697,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 **汇入完备性（check_doc.py 可校验）**：§6.7 表中每个 `枚举::变体`，必须在 §9.3 汇入路径中找到**有效归属**——要么被某条的全名/合写展开命中，要么其所属枚举被裸名列入且该枚举无变体被单独排除。`EditError::Diagnostic` 允许归属为「不 push，已在暂存」。**有效归属判定**：按 `；` 把每条切成段，逐段分类为归属段 / 委托段；段内再按从句细分，**排除从句（「除…之外」）优先于段分类**——同段内即使给出 push 动作，排除从句中的变体仍不计入该段归属。命中段必须对该变体给出 push 动作（直接 push 或经 app 转换后 push）；仅出现在排除从句或委托段（「自带…走…条」）中的出现**不计入归属**。委托必须写条名、不写位置，且被委托条必须字面列出该变体。
 
-**自带声明一致性（check_doc.py 可校验）**：凡文档对 §6.7 表中 9 个错误枚举的变体声称「自带/不自带 `Vec<Diagnostic>`」（含以裸枚举名对全部变体的声称），必须与枚举定义相符。**判定口径**：从 §4.10（`EditError` / `LoadError` / `LowerError` / `SimInitError` / `StepError` / `RebuildError` / `ApplyError`）、§6.4（`ImportError`）、§6.5（`EmitError`）的定义提取各变体 payload 类型，payload 为 `Vec<Diagnostic>` 判为「自带」，否则判为「不自带」；再与声称极性逐条比对。极性按「自带」前是否紧邻「不」判定——「不自带」含子串「自带」，不得用 substring 命中。排除从句（「除…之外」）中的出现不构成自带性声称。**书写约束**：自带性声称必须写作「自带 `Vec<Diagnostic>`」或「不自带 `Vec<Diagnostic>`」，极性词紧邻类型字面（不得写「自带诊断」「不自带的」）；列举元素必须是 `枚举::变体` 全名或上述 9 个枚举的裸名，**不得用裸变体名**——`Diagnostic` 既是类型名又是 `EditError` 的变体名，裸名归约会误判；列举须紧邻标记（左或右皆可），以 `/` 或 `、` 连接，中间只允许「的」「变体」「（」「）」。**作用域**：本校验只覆盖 §1—§15 正文，排除 §9.2 五条断言自身；§16 起（含文末总结）不参与。非错误枚举（`NodeStimulus` / `Change` / `EntityRef` 等）不作为本校验的声称主体。**违规检测（两阶段）**：宽触发——作用域内**按 `；` 与 `。` 切句后**任一句出现「自带」且同句列举了 9 个错误枚举的枚举名或变体名（含裸变体名）者，必须能按上述书写约束提取出声称，且**该标记紧邻列举中的每个元素都须被声称覆盖**（全名归约为 1 条，裸枚举名归约为其全部变体）；整句提取不出任何声称、或列举中有元素未被覆盖（裸变体名、非错误枚举名），均判**形式违规 FAIL**，不得静默跳过；严比对——提取出的声称再逐条与枚举定义比极性，不符判**内容 FAIL**。裸变体名只用于宽触发，不参与内容比对。
+**自带声明一致性（check_doc.py 可校验）**：凡文档对 §6.7 表中所列错误枚举的变体声称「自带/不自带 `Vec<Diagnostic>`」（含以裸枚举名对全部变体的声称），必须与枚举定义相符。**判定口径**：从 §4.10（`EditError` / `LoadError` / `LowerError` / `SimInitError` / `StepError` / `RebuildError` / `ApplyError`）、§6.4（`ImportError`）、§6.5（`EmitError`）的定义提取各变体 payload 类型，payload 为 `Vec<Diagnostic>` 判为「自带」，否则判为「不自带」；再与声称极性逐条比对。极性按「自带」前是否紧邻「不」判定——「不自带」含子串「自带」，不得用 substring 命中。排除从句（「除…之外」）中的出现不构成自带性声称。**书写约束**：自带性声称必须写作「自带 `Vec<Diagnostic>`」或「不自带 `Vec<Diagnostic>`」，极性词紧邻类型字面（不得写「自带诊断」「不自带的」）；列举元素必须是 `枚举::变体` 全名或上述 9 个枚举的裸名，**不得用裸变体名**——`Diagnostic` 既是类型名又是 `EditError` 的变体名，裸名归约会误判；列举须紧邻标记（左或右皆可），以 `/` 或 `、` 连接，中间只允许「的」「变体」「（」「）」。**作用域**：本校验只覆盖 §1—§15 正文，排除 §9.2 五条断言自身；§16 起（含文末总结）不参与。非错误枚举（`NodeStimulus` / `Change` / `EntityRef` 等）不作为本校验的声称主体。**违规检测（两阶段）**：宽触发——作用域内**按 `；` 与 `。` 切句后**任一句出现「自带」且同句列举了 9 个错误枚举的枚举名或变体名（含裸变体名）者，必须能按上述书写约束提取出声称，且**该标记紧邻列举中的每个元素都须被声称覆盖**（全名归约为 1 条，裸枚举名归约为其全部变体）；整句提取不出任何声称、或列举中有元素未被覆盖（裸变体名、非错误枚举名），均判**形式违规 FAIL**，不得静默跳过；严比对——提取出的声称再逐条与枚举定义比极性，不符判**内容 FAIL**。裸变体名只用于宽触发，不参与内容比对。
 
 ### 9.3 诊断生命周期
 
@@ -1660,7 +1708,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
   - 编辑：`GraphEditor` 追加到 `EditorHandle.diagnostics`（含 Error）→ 每帧 `take_diagnostics` → `Sink::push_many`；**app 不再单独 push `EditError::Diagnostic`**，避免与暂存重复。
   - 仿真：`SimHandle::take_diagnostics` → `Sink::push_many`；**app 不重复 push `StepOutcome.diagnostics`**。
   - 降级后：`clock_boundary_warnings` → `Sink::push_many`。
-  - **app 转换**：§9.1 各错误枚举中除 `EditError::Diagnostic` 之外、且不自带 `Vec<Diagnostic>` 的变体（`EditError::UnknownGraph` / `EditError::UnknownNode` / `EditError::UnknownWire` / `EditError::HistoryEmpty`、`LoadError::Json` / `LoadError::VersionMismatch`、`LowerError`、`StepError`、`RebuildError`、`SimInitError`、`ApplyError`、`EmitError`、`ImportError::Io`）由 app 转 `Diagnostic` 后 → `Sink::push_many`；自带 `Vec<Diagnostic>` 的 `LoadError::InvalidProject` / `ImportError::Validate` / `ImportError::Parse` / `ImportError::Elaborate` 走「加载/导入失败」条，不重复转换；**唯一不 push 的是 `EditError::Diagnostic`**（已在 `EditorHandle.diagnostics` 中）。
+  - **app 转换**：§9.1 各错误枚举中除 `EditError::Diagnostic` 之外、且不自带 `Vec<Diagnostic>` 的变体（`EditError::UnknownGraph` / `EditError::UnknownNode` / `EditError::UnknownWire` / `EditError::HistoryEmpty`、`LoadError::Json` / `LoadError::VersionMismatch`、`LowerError`、`StepError`、`RebuildError`、`SimInitError`、`StimulusVectorError`、`ApplyError`、`EmitError`、`ImportError::Io`）由 app 转 `Diagnostic` 后 → `Sink::push_many`；自带 `Vec<Diagnostic>` 的 `LoadError::InvalidProject` / `ImportError::Validate` / `ImportError::Parse` / `ImportError::Elaborate` 走「加载/导入失败」条，不重复转换；**唯一不 push 的是 `EditError::Diagnostic`**（已在 `EditorHandle.diagnostics` 中）。
 - GUI 诊断面板可点击定位到节点；解析错误可定位到源码行（P1）。定位入口按 `resolve_path` 现算，解析不到的行置灰（§7.7）。
 - `StimulusKeyOrphaned` 在加载时与编辑期工程级复检产生，Info 级，不阻止加载也不使编辑失败，但会出现在诊断面板与 FR-GUI-24 面板高亮。
 
@@ -1674,6 +1722,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 | 导入校验失败 | 不改当前 `Project`；诊断面板提示（`ImportError::Validate(diagnostics)` 已进 Sink） |
 | 降级失败 | 保留旧网表；`pending` 保持；诊断面板提示 |
 | rebuild 失败 | 保留旧网表；`pending` 保持；诊断面板提示 |
+| 向量加载失败 | 保留旧序列、旧未来事件、时间与仿真状态；诊断面板提示，不暂停仿真 |
 | delta 超限（含复位中） | 返回 `DeltaLimitExceeded`；app 转诊断并暂停仿真 |
 | `run_cycles` 超上限 | 返回 `RunCyclesLimitExceeded`；整次请求拒绝，一步不推进、`pending_remaining` 与网表状态不变；app 转诊断并暂停仿真（§6.6） |
 | 无主时钟调 `step_cycle` | 返回 `NoPrimaryClock`；GUI 提示改用 `step_event` |
@@ -1921,7 +1970,9 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。
 
-**T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。激励序列、波形导出与 TX-02 / TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
+**T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。
+
+**T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。波形导出与 TX-02 / TX-03 尚未交付，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
 
 **验收**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
@@ -2090,7 +2141,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 | FR-GUI-16 | P0 / 1a | §7.7 诊断面板；§9.3 | 已落地（阶段 1a） |
 | FR-GUI-17 | P0 / 0 | §7.7 撤销/重做快捷键 | 已落地 |
 | FR-GUI-18 | P1 / 2 | §13.4 封装子模块 | 已落地（阶段 2） |
-| FR-GUI-19 | P2 / 4 | §13.6 激励序列 | 未落地（阶段 4） |
+| FR-GUI-19 | P2 / 4 | §7.12 激励向量序列；§13.6 | 已落地（阶段 4，T4-03） |
 | FR-GUI-20 | P0 / 0 | §6.2.1 `create_subgraph`；§7.7 | 已落地 |
 | FR-GUI-21 | P1 / 1b | §13.3 P1 运算渲染 | 已落地（阶段 1b） |
 | FR-GUI-22 | P0 / 0 | §7.7 StimulusConfig 面板 | 已落地 |
@@ -2103,13 +2154,13 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 | FR-PRJ-05 | P2 / 4 | §10.3 波形导出 | 未落地（阶段 4） |
 | FR-TEST-01 | P0 / 0 | §1.3 断言口径；§6.1 CLI；§12.5 CI；§13.1 交付（**23 条 / 三份文档**）；`tools/check_doc.py` | 已落地 |
 
-**覆盖统计（设计 / 计划口径，非实时进度）**：表内 71 条现役 FR——已落地 **67**、未落地 **4**（FR-VF-06、FR-VF-08、FR-GUI-19、FR-PRJ-05）；FR-VF-04 已退役，不计入表体。未落地项均为 P2 阶段 3/4 或行为级语法。
+**覆盖统计（设计 / 计划口径，非实时进度）**：表内 71 条现役 FR——已落地 **68**、未落地 **3**（FR-VF-06、FR-VF-08、FR-PRJ-05）；FR-VF-04 已退役，不计入表体。未落地项均为 P2 阶段 3/4 或行为级语法。
 
 ### 16.2 版本绑定
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.39 |
+| 本文档版本 | v0.40 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2152,4 +2203,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.39 是**T4-02 小地图交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。新增 §7.11 与 C-15：全模型缩略图不受视口裁剪，`draw_background` 提供精确视口，点击经 `current_transform` 只改平移且不写布局、选择或导航；小窗口隐藏、空图与换图状态已收口。**5** 条真实 GUI 判据与 **3** 条几何单测通过，全仓 **39 套件 / 713 passed / 0 failed / 0 ignored**，严格 Clippy 通过。T4-01 的 BRAM / DSP 行为契约与阶段 3 的 **99** 条判据、M3 结论保留；§16.1 设计覆盖统计改为 **67 / 4**。阶段 4 余项、TX-02 / TX-03、Icarus 实跑对照与 M4 尚未完成；FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v0.40 是**T4-03 激励向量加载交付版**，与需求 v0.5.13 配套，**001 零改动、未新增第三方依赖**。新增 §7.12：`.vvec` 采用相对 tick、实例路径与 MSB-first 位串，只驱动 Input；向量先于同 tick 锚点，加载原子替换旧序列，rebuild 保留绝对 tick 且不重放当前 tick 已消费事件。core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过，全仓 **41 套件 / 728 passed / 0 failed / 0 ignored**，严格 Clippy 通过。T4-01 的 BRAM / DSP 行为契约、T4-02 小地图与阶段 3 的 **99** 条判据、M3 结论保留；§16.1 设计覆盖统计改为 **68 / 3**。阶段 4 余项、TX-02 / TX-03、Icarus 实跑对照与 M4 尚未完成；FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

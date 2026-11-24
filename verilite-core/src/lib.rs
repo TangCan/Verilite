@@ -12,6 +12,7 @@ pub mod naming;
 pub mod netlist;
 pub mod project;
 pub mod stimulus;
+pub mod stimulus_vector;
 pub mod validate;
 
 pub use diag::{DiagCode, Diagnostic, Severity, SourceLoc};
@@ -40,3 +41,4 @@ pub use smallvec::SmallVec;
 pub use stimulus::{
     ClockStimulus, EnableStimulus, InstancePath, RemovedInstanceKey, ResetStimulus, StimulusConfig,
 };
+pub use stimulus_vector::{StimulusEvent, StimulusVector, VectorError};

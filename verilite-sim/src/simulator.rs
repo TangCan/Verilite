@@ -13,11 +13,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use verilite_core::{
     DiagCode, Diagnostic, Direction, EventKind, FlatEndpoint, FlatNetlist, FlatNode, FlatNodeId,
     InstancePath, Logic4, LogicVec, NodeKind, NodeStimulus, Phase, PortKind, PrimitiveParams,
-    SignalId, SimEvent,
+    SignalId, SimEvent, StimulusVector,
 };
 
 use crate::config::SimConfig;
-use crate::error::{RebuildError, SimInitError, StepError};
+use crate::error::{RebuildError, SimInitError, StepError, StimulusVectorError};
 use crate::eval::{self, Seed};
 use crate::outcome::StepOutcome;
 use crate::prim::{self, DffEvent};
@@ -47,6 +47,21 @@ struct BramState {
     words: HashMap<u64, LogicVec>,
 }
 
+#[derive(Debug, Clone)]
+struct LoadedStimulusVector {
+    id: u64,
+    base_tick: u64,
+    vector: StimulusVector,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StimulusVectorStatus {
+    pub base_tick: u64,
+    pub end_tick: u64,
+    pub total: usize,
+    pub remaining: usize,
+}
+
 #[derive(Debug)]
 pub struct Simulator {
     netlist: FlatNetlist,
@@ -54,6 +69,9 @@ pub struct Simulator {
     time: TimeCursor,
     clock: Option<ClockPlan>,
     scheduler: Scheduler,
+    stimulus_vector: Option<LoadedStimulusVector>,
+    consumed_vector_events: HashSet<(u64, InstancePath)>,
+    next_vector_id: u64,
     /// net 的生效值；未被驱动的信号初始为 Z（设计 §7.5）。
     values: HashMap<SignalId, LogicVec>,
     /// 节点当前驱动值。P0 的交付原语恒为单输出（需求 §7.3），故按节点键控；
@@ -99,6 +117,9 @@ impl Simulator {
             time,
             clock: layout.clock,
             scheduler: Scheduler::new(),
+            stimulus_vector: None,
+            consumed_vector_events: HashSet::new(),
+            next_vector_id: 0,
             values: HashMap::new(),
             src,
             brams,
@@ -130,6 +151,10 @@ impl Simulator {
     /// 结构不合法即整次拒绝：校验全在任何改动之前，失败后旧状态一字未动（§9.3「rebuild 失败保留旧网表」）。
     pub fn rebuild(&mut self, netlist: FlatNetlist) -> Result<(), RebuildError> {
         init_check(&netlist).map_err(|e| RebuildError::IncompatibleNetlist(e.to_string()))?;
+        if let Some(loaded) = &self.stimulus_vector {
+            Self::validate_vector_targets(&netlist, &loaded.vector)
+                .map_err(|error| RebuildError::IncompatibleNetlist(error.to_string()))?;
+        }
         let held = self.held_dff_states();
         let held_brams: HashMap<_, _> = self
             .netlist
@@ -159,6 +184,7 @@ impl Simulator {
         self.scheduler = Scheduler::new();
         // 时钟重新播种成低电平，故恢复点与初始化同口径：下一个沿就是上升沿，只是锚在当前 tick。
         self.bootstrap(tick);
+        self.arm_stimulus_vector();
         Ok(())
     }
 
@@ -577,8 +603,144 @@ impl Simulator {
     pub fn schedule_stimulus(&mut self, path: InstancePath, value: NodeStimulus) {
         self.scheduler.push(
             self.time.tick + 1,
-            BucketEvent::StimulusApply { path, value },
+            BucketEvent::StimulusApply {
+                path,
+                value,
+                sequence_id: None,
+                before_anchors: false,
+            },
         );
+    }
+
+    /// 原子替换当前向量，并以当前 tick 为相对零点。向量事件排在同 tick 的时钟沿之前。
+    pub fn load_stimulus_vector(
+        &mut self,
+        vector: StimulusVector,
+    ) -> Result<(), StimulusVectorError> {
+        if vector.events.is_empty() {
+            return Err(StimulusVectorError::NoEvents);
+        }
+        let base_tick = self.time.tick;
+        let mut keys = HashSet::new();
+        for event in &vector.events {
+            base_tick
+                .checked_add(event.tick)
+                .ok_or(StimulusVectorError::TickOverflow { tick: event.tick })?;
+            if !keys.insert((event.tick, event.path.clone())) {
+                return Err(StimulusVectorError::DuplicateEvent {
+                    path: event.path.clone(),
+                    tick: event.tick,
+                });
+            }
+        }
+        Self::validate_vector_targets(&self.netlist, &vector)?;
+
+        let id = self.next_vector_id.wrapping_add(1);
+        if let Some(old) = self.stimulus_vector.take() {
+            self.scheduler.remove_sequence(old.id);
+        }
+        self.consumed_vector_events.clear();
+        self.next_vector_id = id;
+        self.stimulus_vector = Some(LoadedStimulusVector {
+            id,
+            base_tick,
+            vector,
+        });
+        self.arm_stimulus_vector();
+        Ok(())
+    }
+
+    pub fn stimulus_vector_status(&self) -> Option<StimulusVectorStatus> {
+        let loaded = self.stimulus_vector.as_ref()?;
+        let end_tick = loaded
+            .vector
+            .events
+            .iter()
+            .filter_map(|event| loaded.base_tick.checked_add(event.tick))
+            .max()
+            .unwrap_or(loaded.base_tick);
+        Some(StimulusVectorStatus {
+            base_tick: loaded.base_tick,
+            end_tick,
+            total: loaded.vector.events.len(),
+            remaining: self.scheduler.sequence_remaining(loaded.id),
+        })
+    }
+
+    fn validate_vector_targets(
+        netlist: &FlatNetlist,
+        vector: &StimulusVector,
+    ) -> Result<(), StimulusVectorError> {
+        let by_path: HashMap<_, _> = netlist
+            .instance_paths
+            .iter()
+            .map(|(node, path)| (path, node))
+            .collect();
+        for event in &vector.events {
+            let Some(node) = by_path.get(&event.path) else {
+                return Err(StimulusVectorError::InvalidTarget {
+                    path: event.path.clone(),
+                    reason: "网表中没有该实例路径".into(),
+                });
+            };
+            let Some(flat) = netlist.nodes.get(node) else {
+                return Err(StimulusVectorError::InvalidTarget {
+                    path: event.path.clone(),
+                    reason: "网表中没有该节点".into(),
+                });
+            };
+            if flat.kind != NodeKind::Input {
+                return Err(StimulusVectorError::InvalidTarget {
+                    path: event.path.clone(),
+                    reason: "目标不是 Input".into(),
+                });
+            }
+            let width = flat
+                .ports
+                .iter()
+                .find(|port| port.direction == Direction::Out)
+                .map(|port| port.width);
+            let Some(width) = width else {
+                return Err(StimulusVectorError::InvalidTarget {
+                    path: event.path.clone(),
+                    reason: "Input 没有输出端口".into(),
+                });
+            };
+            if event.value.bits.len() != width as usize {
+                return Err(StimulusVectorError::InvalidTarget {
+                    path: event.path.clone(),
+                    reason: format!("需要 {width} 位，文件给出 {} 位", event.value.bits.len()),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn arm_stimulus_vector(&mut self) {
+        let Some(loaded) = self.stimulus_vector.clone() else {
+            return;
+        };
+        for event in loaded.vector.events {
+            let Some(tick) = loaded.base_tick.checked_add(event.tick) else {
+                continue;
+            };
+            if tick < self.time.tick
+                || self
+                    .consumed_vector_events
+                    .contains(&(tick, event.path.clone()))
+            {
+                continue;
+            }
+            self.scheduler.push(
+                tick,
+                BucketEvent::StimulusApply {
+                    path: event.path,
+                    value: NodeStimulus::Input(event.value),
+                    sequence_id: Some(loaded.id),
+                    before_anchors: true,
+                },
+            );
+        }
     }
 
     /// 取下一个事件（设计 §7.2 主循环）。空队列是需求 §4.6.4 的正常静止态，返回空 outcome 而不报错。
@@ -730,7 +892,17 @@ impl Simulator {
                     self.propagate_downstream(signal, &old, delta);
                 }
             }
-            BucketEvent::StimulusApply { path, value } => self.apply_stimulus(&path, &value),
+            BucketEvent::StimulusApply {
+                path,
+                value,
+                sequence_id,
+                ..
+            } => {
+                if sequence_id.is_some() {
+                    self.consumed_vector_events.insert((tick, path.clone()));
+                }
+                self.apply_stimulus(&path, &value)
+            }
             BucketEvent::ClockEdge { phase } => self.apply_clock_edge(phase)?,
             BucketEvent::ResetAssert => self.apply_reset_levels(true),
             BucketEvent::ResetRelease => self.apply_reset_levels(false),
@@ -1348,6 +1520,8 @@ impl Simulator {
             BucketEvent::StimulusApply {
                 path: InstancePath::root(name),
                 value,
+                sequence_id: None,
+                before_anchors: false,
             },
         );
     }

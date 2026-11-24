@@ -13,9 +13,9 @@ pub mod simulator;
 pub mod time;
 
 pub use config::SimConfig;
-pub use error::{RebuildError, SimInitError, StepError};
+pub use error::{RebuildError, SimInitError, StepError, StimulusVectorError};
 pub use eval::{seed, Seed};
 pub use outcome::StepOutcome;
 pub use scheduler::{BucketEvent, Scheduler};
-pub use simulator::Simulator;
+pub use simulator::{Simulator, StimulusVectorStatus};
 pub use time::{TimeCursor, WaveSlice};

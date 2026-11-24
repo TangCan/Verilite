@@ -232,7 +232,8 @@ impl Gui {
                                 .show(ui, &mut self.editor, &mut self.sink, graph, selected);
                         }
                         Inspector::Stimulus => {
-                            self.stim.show(ui, &mut self.editor, &mut self.sink);
+                            self.stim
+                                .show(ui, &mut self.editor, &mut self.sim, &mut self.sink);
                         }
                         Inspector::Keys => {
                             keys::show(ui, &mut self.editor, &mut self.sink);

@@ -1,6 +1,6 @@
 //! sim 层错误类型（设计 §4.10 / §9.2）。
 
-use verilite_core::SignalId;
+use verilite_core::{InstancePath, SignalId};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SimInitError {
@@ -28,4 +28,16 @@ pub enum StepError {
 pub enum RebuildError {
     #[error("incompatible netlist: {0}")]
     IncompatibleNetlist(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StimulusVectorError {
+    #[error("stimulus vector has no events")]
+    NoEvents,
+    #[error("relative tick {tick} overflows the absolute simulation tick")]
+    TickOverflow { tick: u64 },
+    #[error("stimulus target {path} is invalid: {reason}")]
+    InvalidTarget { path: InstancePath, reason: String },
+    #[error("stimulus target {path} is written more than once at tick {tick}")]
+    DuplicateEvent { path: InstancePath, tick: u64 },
 }

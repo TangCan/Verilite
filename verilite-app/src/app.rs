@@ -271,7 +271,8 @@ impl eframe::App for VeriliteApp {
                         );
                     }
                     Inspector::Stimulus => {
-                        self.stimulus.show(ui, &mut self.editor, &mut self.sink);
+                        self.stimulus
+                            .show(ui, &mut self.editor, &mut self.sim, &mut self.sink);
                     }
                     Inspector::Keys => {
                         keys::show(ui, &mut self.editor, &mut self.sink);

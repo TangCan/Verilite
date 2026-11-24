@@ -13,7 +13,7 @@ use verilite_core::{
     PrimitiveParams, Project, ResetStimulus,
 };
 
-use crate::bridge::EditorHandle;
+use crate::bridge::{load_stimulus_vector_file, EditorHandle, SimHandle};
 use crate::diag::DiagnosticSink;
 use crate::ui::properties::{format_bits, parse_bits};
 
@@ -259,6 +259,8 @@ fn toggled(cur: Option<&LogicVec>) -> LogicVec {
 }
 
 pub struct Stimulus {
+    vector_path: String,
+    loaded_vector: Option<(u64, String)>,
     /// Input 待生效值的编辑草稿。提交失败时保留，正是要用户改这一个字段。
     drafts: HashMap<InstancePath, String>,
     /// 周期拖动中的中间值：每帧都从内核重读的话，松手帧只剩最后一小步增量。
@@ -268,12 +270,46 @@ pub struct Stimulus {
 impl Stimulus {
     pub fn new() -> Self {
         Self {
+            vector_path: String::new(),
+            loaded_vector: None,
             drafts: HashMap::new(),
             periods: HashMap::new(),
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, editor: &mut EditorHandle, sink: &mut DiagnosticSink) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        editor: &mut EditorHandle,
+        sim: &mut Option<SimHandle>,
+        sink: &mut DiagnosticSink,
+    ) {
+        ui.strong("激励序列（.vvec）");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.vector_path)
+                    .desired_width(160.0)
+                    .hint_text("vector path"),
+            );
+            if ui.button("加载向量").clicked() {
+                if let Some(status) =
+                    load_stimulus_vector_file(&self.vector_path, editor, sim, sink)
+                {
+                    self.loaded_vector = Some((status.base_tick, self.vector_path.clone()));
+                }
+            }
+        });
+        ui.weak("UTF-8：@相对tick [实例/路径] MSB-first位串；只驱动 Input，加载不自动运行");
+        if let (Some((base, path)), Some(status)) = (
+            &self.loaded_vector,
+            sim.as_ref().and_then(SimHandle::stimulus_vector_status),
+        ) {
+            ui.strong(format!(
+                "{} · 基 tick {base} · 剩余 {}/{} · 至 tick {}",
+                path, status.remaining, status.total, status.end_tick
+            ));
+        }
+        ui.separator();
         let all = rows(editor.project());
         let timed = root_has_primary_clock(editor.project());
         egui::ScrollArea::vertical().show(ui, |ui| {
