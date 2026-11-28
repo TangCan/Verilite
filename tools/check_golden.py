@@ -138,7 +138,7 @@ def main():
 
             actual = normalized(executed.stdout)
             try:
-                expected = normalized((WAVEFORM / golden).read_text(encoding="utf-8"))
+                expected = normalized((WAVEFORM / golden).read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeError) as error:
                 failures += 1
                 print(f"FAIL: {name}: cannot read golden table {golden}: {error}", file=sys.stderr)

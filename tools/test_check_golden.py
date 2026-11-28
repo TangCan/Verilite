@@ -199,6 +199,18 @@ class GoldenCheckerTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("empty golden table", stderr)
 
+    def test_utf8_bom_golden_is_accepted(self):
+        cases, _ = self.make_case("1 a=1\n")
+        (self.tmp / "synthetic.golden.txt").write_bytes(b"\xef\xbb\xbf1 a=1\n")
+
+        def fake(command, **kwargs):
+            return completed(command, stdout="1 a=1\n" if "-o" not in command else "")
+
+        code, stdout, stderr = self.run_case(cases, fake)
+        self.assertEqual(code, 0)
+        self.assertIn("PASS: synthetic (1 samples)", stdout)
+        self.assertEqual(stderr, "")
+
     def test_invalid_utf8_golden_is_reported_without_a_traceback(self):
         cases, _ = self.make_case("1 a=1\n")
         (self.tmp / "synthetic.golden.txt").write_bytes(b"\xff\xfe")
