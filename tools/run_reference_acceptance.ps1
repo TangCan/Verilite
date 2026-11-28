@@ -153,7 +153,7 @@ try {
         $relative = $file.FullName.Substring($output.Length + 1).Replace("\", "/")
         "$($hash.Hash.ToLower())  $relative"
     }
-    $lines | Set-Content -LiteralPath $manifest -Encoding ascii
+    [System.IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", [System.Text.Encoding]::ASCII)
 
     Write-Host "Reference acceptance evidence written to $output"
     Write-Host "Reference machine: $($summary.reference_machine); physical sign-off remains required"
