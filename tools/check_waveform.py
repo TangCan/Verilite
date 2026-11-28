@@ -252,7 +252,11 @@ def parse_vcd(text):
             if re.match(r"^(?:b[01xzXZ]*(?:\s+\S+)*|s\S*\s+\S+|r\S+\s+\S+|[01xzXZ]\S*)$", line):
                 raise ValueError("VCD value change appears before $enddefinitions")
             continue
-        if not line or line in ("$dumpvars", "$dumpall", "$dumpoff", "$dumpon", "$end"):
+        if (
+            not line
+            or line in ("$dumpvars", "$dumpall", "$dumpoff", "$dumpon", "$end")
+            or re.fullmatch(r"\$(?:dumpvars|dumpall|dumpoff|dumpon)\s+\$end", line)
+        ):
             continue
         if line.startswith("#"):
             tick = parse_tick(line[1:], "VCD")

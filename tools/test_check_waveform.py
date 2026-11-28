@@ -406,6 +406,39 @@ class WaveformCheckerTests(unittest.TestCase):
         )
         self.assertNotIn("Traceback", stderr.getvalue())
 
+    def test_vcd_accepts_inline_end_markers_after_dump_directives(self):
+        committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
+        expected = checker.parse_vcd(committed)
+        directives = ("$dumpvars", "$dumpall", "$dumpoff", "$dumpon")
+        for directive in directives:
+            for whitespace in (" ", "\t"):
+                vcd = committed.replace(
+                    "$dumpvars\n", f"{directive}{whitespace}$end\n$dumpvars\n", 1
+                )
+                self.assertEqual(checker.parse_vcd(vcd), expected)
+
+        vcd_for_main = committed.replace(
+            "$dumpvars\n",
+            "".join(f"{directive} $end\n" for directive in directives) + "$dumpvars\n",
+            1,
+        )
+        path = Path(self.temporary.name) / "dump-directives-end.vcd"
+        path.write_text(vcd_for_main, encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stdout(io.StringIO()) as stdout:
+                    with redirect_stderr(io.StringIO()) as stderr:
+                        self.assertEqual(checker.main(), 0)
+        self.assertIn("PASS: Verilite VCD/CSV match", stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+
+        unknown = committed.replace("$dumpvars\n", "$dumpunknown $end\n$dumpvars\n", 1)
+        with self.assertRaisesRegex(
+            ValueError,
+            "VCD value change references undeclared identifier 'dumpunknown \\$end'",
+        ):
+            checker.parse_vcd(unknown)
+
     def test_short_vector_values_use_vcd_extension_rules(self):
         self.assertEqual(checker.normalize_value("10", 4), "0010")
         self.assertEqual(checker.normalize_value("1", 4), "0001")
