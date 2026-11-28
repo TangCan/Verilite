@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 多轮五作业全绿；最新已归档代码 / 采集器验证为 Run `46137727799` / `e4f13ef` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 多轮五作业全绿；代码 / 采集器功能验证为 Run `46137727799` / `e4f13ef`，后续文档提交亦已取得五作业全绿记录 |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -66,7 +66,7 @@
 ### 5.1 已取得证据
 
 - Run `46137727799` / `e4f13ef`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**。
-- 此前 Run `46135524390`、`46136169923`、`46137091060` 与 `46137512634` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
+- 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46138774188` 与 `46139117792` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
 - 各轮运行元数据、日志与 SHA-256 清单归档于 `target/ci-evidence/`，正式归档时复制到 `evidence/ci/`。
 
 ### 5.2 复跑步骤
