@@ -1,0 +1,11 @@
+# V5 golden: tick dout; edge N maps to Verilite tick 2N.
+0 dout=10
+2 dout=10
+4 dout=00
+6 dout=01
+8 dout=00
+10 dout=10
+12 dout=10
+14 dout=01
+16 dout=10
+18 dout=00

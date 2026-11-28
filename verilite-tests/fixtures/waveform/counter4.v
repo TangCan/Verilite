@@ -9,27 +9,28 @@
 // 重新生成：`iverilog -o counter4 counter4.v && vvp counter4 > counter4.golden.txt`，
 // 再把本注释块以 `#` 前缀写回 golden 文件头。
 //
-// **现状**：`counter4.golden.txt` 按上述语义人工推导（开发机无 iverilog，且 WSL/podman
-// 虚拟机均不可用）。`verilite-tests/tests/phase1a_counter.rs` 与该表比对；工具到位后须重跑
-// 本命令核对，不一致即触发需求 §12 风险 R-03（四态/位宽与 Icarus 不一致）。
+// **现状**：`counter4.golden.txt` 已由 Icarus Verilog 14.0 在本机实际重跑核对一致。
+// CI 的 golden 作业仍须独立留证；两者不能相互替代。
 `timescale 1ns/1ns
 
 module counter4_tb;
    reg clk = 1'b0;
    reg [3:0] q = 4'b0000;
-   integer edge = 0;
+   integer edge_count = 0;
+   integer sample_tick = 0;
 
    always #1 clk = ~clk;
 
    always @(posedge clk) begin
       q <= q + 4'b0001;
+      sample_tick = edge_count;
       // $strobe 在非阻塞赋值之后取值，打印的即沿后的新状态。
-      $strobe("%0d 4'b%04b", edge, q);
-      edge = edge + 1;
+      $strobe("%0d 4'b%04b", sample_tick, q);
+      edge_count = edge_count + 1;
    end
 
    initial begin
       repeat (16) @(posedge clk);
-      #1 $finish;
+      #1 $finish(0);
    end
 endmodule

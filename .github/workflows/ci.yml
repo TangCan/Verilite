@@ -45,6 +45,26 @@ jobs:
           path: target/fuzz-current.txt
           if-no-files-found: ignore
 
+  golden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test golden, waveform and doc checkers
+        run: python -m unittest discover -s tools -p "test_*.py"
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Check Icarus output against golden tables
+        run: python tools/check_golden.py
+      - name: Check Icarus VCD against Verilite VCD and CSV
+        run: python tools/check_waveform.py
+      - name: Check Verilite against golden tables
+        run: cargo test -p verilite-tests --test t4_05_golden --test t4_05_behavior --test phase1a_counter
+
   doc-check:
     runs-on: ubuntu-latest
     steps:

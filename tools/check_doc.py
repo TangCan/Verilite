@@ -23,6 +23,7 @@ FRID = re.compile(r'FR-[A-Z]+-\d{2}')
 TASKID = re.compile(r'^T(?:0|1a|1b|2|3|4|X)-\d{2}$')
 VER = re.compile(r'\*\*版本\*\*：\s*(v[0-9]+(?:\.[0-9]+)*)')
 VER_ALIAS = {'v0.5': 'v0.5.0'}
+GIT_TIMEOUT_SECONDS = 20
 
 A_NAMES = ['A1', 'A1 附', 'A2', 'A3', 'A4a', 'A4b', 'A4c', 'A5a', 'A6', 'A6 前置',
            'A7 正向', 'A7 反向', 'A8', 'A9a', 'A10', '验收列只增不减']
@@ -114,7 +115,22 @@ def expand_task(text):
 
 
 def git(*args):
-    r = subprocess.run(['git'] + list(args), cwd=str(ROOT), capture_output=True, encoding='utf-8')
+    try:
+        r = subprocess.run(
+            ['git'] + list(args),
+            cwd=str(ROOT),
+            capture_output=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except FileNotFoundError as exc:
+        return 127, '', 'git is unavailable: %s' % exc
+    except subprocess.TimeoutExpired:
+        return 127, '', 'git timed out after %ds' % GIT_TIMEOUT_SECONDS
+    except OSError as exc:
+        return 127, '', 'git failed to start: %s (%s)' % (
+            exc.strerror or exc, getattr(exc, 'filename', None) or 'git')
     return r.returncode, r.stdout, r.stderr
 
 
@@ -244,6 +260,41 @@ class Doc:
     def structs(self):
         return re.findall(r'pub (?:struct|enum) (\w+)', self.text)
 
+
+DOC_NAMES = (N1, N2, N3, NC)
+
+
+def input_errors():
+    """点名缺失、不可读或非 UTF-8 的检查对象：这类输入下 23 条断言一条也算不出来。"""
+    errors = []
+    for name in DOC_NAMES:
+        path = DOCS / name
+        if not path.is_file():
+            errors.append('missing document %s' % path)
+            continue
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            errors.append('document %s cannot be read: %s' % (path, exc.strerror or exc))
+            continue
+        try:
+            raw.decode('utf-8')
+        except UnicodeDecodeError as exc:
+            errors.append('document %s is not valid UTF-8 at byte %d (%s)'
+                          % (path, exc.start, exc.reason))
+    return errors
+
+
+def require_inputs():
+    errors = input_errors()
+    if not errors:
+        return 0
+    for message in errors:
+        print('FAIL: %s' % message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+require_inputs()
 
 D1, D2, D3, DC = Doc(N1), Doc(N2), Doc(N3), Doc(NC)
 DOCS3 = [D1, D2, D3]
@@ -1449,21 +1500,59 @@ def k7(c):
 
 @check('A5b')
 def a5b(c):
-    src = ROOT / 'verilite-core' / 'src'
-    if not src.exists():
+    crate = ROOT / 'verilite-core'
+    src = crate / 'src'
+    if not crate.exists():
         c.note('SKIP：verilite-core crate 不存在')
         return 'SKIP'
+    rel_src = src.relative_to(ROOT)
+    if not src.is_dir():
+        c.ck(False, 'source directory %s is missing or not a directory' % rel_src)
+        c.note('扫描 0 个 .rs 文件，读取失败 0，GUI 引用 0')
+        return
     gui = re.compile(r'\b(egui|eframe|egui_snarl|egui_plot|wgpu|winit)\b')
+    try:
+        files = sorted(src.rglob('*.rs'))
+    except OSError as e:
+        c.ck(False, 'source directory %s cannot be scanned: %s'
+             % (rel_src, e.strerror or e))
+        c.note('扫描 0 个 .rs 文件，读取失败 0，GUI 引用 0')
+        return
     hits = []
-    for p in sorted(src.rglob('*.rs')):
-        for i, ln in enumerate(p.read_text(encoding='utf-8').split('\n'), 1):
+    read_failures = 0
+    for p in files:
+        rel = p.relative_to(ROOT)
+        try:
+            lines = p.read_text(encoding='utf-8').split('\n')
+        except UnicodeDecodeError as e:
+            read_failures += 1
+            c.ck(False, 'source %s is not valid UTF-8 at byte %d (%s)'
+                 % (rel, e.start, e.reason))
+            continue
+        except OSError as e:
+            read_failures += 1
+            c.ck(False, 'source %s cannot be read: %s' % (rel, e.strerror or e))
+            continue
+        for i, ln in enumerate(lines, 1):
             if gui.search(ln):
-                hits.append('%s:%d' % (p.relative_to(ROOT), i))
+                hits.append('%s:%d' % (rel, i))
     c.ck(not hits, 'verilite-core 含 GUI 类型引用：%s' % hits)
-    c.note('扫描 %d 个 .rs 文件，GUI 引用 0' % len(list(src.rglob('*.rs'))))
+    c.note('扫描 %d 个 .rs 文件，读取失败 %d，GUI 引用 %d'
+           % (len(files), read_failures, len(hits)))
+
+
+def lossy_output():
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if reconfigure is not None:
+            try:
+                reconfigure(errors='replace')
+            except (OSError, ValueError):
+                pass
 
 
 def main():
+    lossy_output()
     verbose = '-v' in sys.argv or '--verbose' in sys.argv
     only = None
     for a in sys.argv[1:]:
@@ -1503,9 +1592,13 @@ def main():
     extra = [n for n in results if n not in COUNTED]
     if extra:
         print('额外项：%s' % ' '.join('%s=%s' % (n, results[n][0]) for n in extra))
+    # 额外项不进 23 条计数，但其 FAIL 仍须阻塞：口径是「任一 FAIL ⇒ 退出码 1」，SKIP 不阻塞。
+    blocking = [n for n in extra if results[n][0] == 'FAIL']
+    if blocking:
+        print('额外项 FAIL 阻塞退出码：%s' % ' '.join(blocking))
     print('检查对象：%s / %s / %s（依据：%s）' % (N1, N2, N3, NC))
     print('版本：001 %s / 002 %s / 003 %s' % (ver_of(D1.text), ver_of(D2.text), ver_of(D3.text)))
-    return 1 if (nfail or missing) else 0
+    return 1 if (nfail or missing or blocking) else 0
 
 
 if __name__ == '__main__':

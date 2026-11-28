@@ -1,8 +1,8 @@
 # Verilite 设计文档
 
-**版本**：v0.43（与需求文档 v0.5.13 配套）
+**版本**：v0.93（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
-**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力与 TX-03 自动性能基准。
+**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；CI 实跑、物理窗口测量与人工签收仍未取得，T4-05 / M4 保持开放。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
 
 ---
@@ -700,7 +700,7 @@ sequenceDiagram
 | `verilite-frontend` | —（自 T2-07 收口：`ast`、`lex`、`parse`、`span`、`elaborate`、`import` 六个模块全部降为 crate 内可见，口径见 §6.4「收口时点」条；端口推断与 Resize 插入落在 `elaborate` 内，不另设 `infer`） | `import`、`ImportError`、`LoadedProject`（`pub use verilite_core::LoadedProject;` 再导出） |
 | `verilite-emit` | `emit`、`naming` | `emit`、`EmitError` |
 | `verilite-app` | `app`、`ui`、`bridge`、`error`、`diag` | `VeriliteApp`、`SimHandle`、`EditorHandle`、`ApplyError`、`DiagnosticSink` |
-| `tools/check_doc.py` | — | CLI（**检查对象 001/002/003 三份**；**A 系列 16 条机械项 + K 系列 7 条 = 23 条**，口径见 CHANGELOG 附录 A 与 `003_tasks.md` §18；A5b 待源码、A9b 人工、A11/A12/A13 待需求定义，均不计入） |
+| `tools/check_doc.py` | — | CLI（**检查对象 001/002/003 三份**；**A 系列 16 条机械项 + K 系列 7 条 = 23 条**，口径见 CHANGELOG 附录 A 与 `003_tasks.md` §18；A5b 待源码、A9b 人工、A11/A12/A13 待需求定义，均不计入；额外项 FAIL 仍阻塞退出码，SKIP 不阻塞） |
 
 ### 6.2 `verilite-core`
 
@@ -1325,9 +1325,11 @@ fn step_event(&mut self) -> Result<StepOutcome, StepError> {
         return Ok(StepOutcome::empty());
     };
     match ev {
-        BucketEvent::SignalChange { delta, signal, new } => {
-            self.apply_signal_change(signal, new);
-            self.propagate_downstream(signal, delta);
+        BucketEvent::SignalChange { delta, signal, .. } => {
+            let new = self.resolve_net(signal);
+            if let Some(old) = self.apply_signal_change(signal, new, EventKind::SignalChange) {
+                self.propagate_downstream(signal, &old, delta);
+            }
         }
         BucketEvent::StimulusApply { path, value, sequence_id, .. } => {
             if sequence_id.is_some() {
@@ -1347,6 +1349,8 @@ fn step_event(&mut self) -> Result<StepOutcome, StepError> {
 ```
 
 **delta cycle**：同 tick 内按 `(delta, priority, 插入序)` 升序；组合传播产生 `delta + 1`；`delta >= delta_limit` 返回 `DeltaLimitExceeded`。向量写入（`sequence_id: Some`、`before_anchors: true`）priority 为 0，ClockEdge / ResetAssert / ResetRelease 与普通 `StimulusApply` 为 1，因此同一 tick 内向量先于所有锚点，同优先级仍按插入序。
+
+**信号事件落地时重解析（T4-05 已交付）**：`SignalChange` 的 `new` 只是入队时的快照，不构成落地权威值；同 tick 的后续 Input 写入可能已改变该 net 的驱动，过期中间值还可能沿不同 delta 的组合链再次到达。因此每个信号事件弹出时都按当前驱动重新 `resolve_net(signal)`，只有与当前生效值不同才记变化并向下游传播。调度器仍按 `(delta, priority, 插入序)` 确定性排序，不按 `(signal, delta)` 淘汰事件，也不为重排时钟或激励锚点。
 
 **主时钟推进**：`step_cycle` 起始消费 `next_clock_edge` 并重新排入 `buckets`；推进 2 tick；无主时钟 `Err(NoPrimaryClock)`。**同沿 Input 收敛（T2-12 已交付）**：上升沿先按节点 ID 升序提交当前 tick 的排队 Input，再用只弹 `SignalChange` 的调度口把**当前 tick** 的组合变化收敛到静止，最后才驱动时钟 net；因此 DFF 采样的是同沿输入经组合逻辑后的值，而不是提交前的 X。未来 tick 与 `ClockEdge` / `ResetAssert` / `ResetRelease` / `StimulusApply` 锚点保持原顺序；收敛超 `delta_limit` 时错误向上返回，不得吞掉。**这不定义非 primary Clock 的排产或多时钟相位对齐**，D-09 仍开放（需求 §4.6.1）。
 
@@ -1603,7 +1607,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 **BRAM `clk` 的实际限制**：为符合需求 §7.5.1 的 Bram / Dsp Data → Data 矩阵，当前 `clk` 也是 `PortKind::Data`，而兼容矩阵不允许 Clock → Data。因此 root `Clock` 源节点**不能直接连接** `Bram.clk`；当前验收用 Data `Input` 提供时钟波形。把它改成 Clock 端口或增加 Clock → Data 豁免会改变既有兼容规则，本版不做，也不声称 root Clock 可直接驱动 BRAM。
 
-**导出**：BRAM 输出 `verilite_bram_stub` 的 `DEPTH` / `WIDTH` / `ADDR_WIDTH` 参数化模块，包含 `always @(posedge clk)` 同步写与 `assign q` 组合读；DSP 输出 `verilite_dsp_stub` 的 `WIDTH` 参数化模块与 `assign result = a * b + c`。内部 `Kind.role` 端口名映射为命名连接 `.role(...)`。这些是可读、可综合形状的行为模块，但本机无 iverilog，T4-01 只验证导出文本与内核行为，未冒充已完成 Icarus 实跑对照。
+**导出**：BRAM 输出 `verilite_bram_stub` 的 `DEPTH` / `WIDTH` / `ADDR_WIDTH` 参数化模块，包含 `always @(posedge clk)` 同步写与 `assign q` 组合读；DSP 输出 `verilite_dsp_stub` 的 `WIDTH` 参数化模块与 `assign result = a * b + c`。内部 `Kind.role` 端口名映射为命名连接 `.role(...)`。这些是可读、可综合形状的行为模块。T4-01 交付时只验证导出文本与内核行为；T4-05 已补同一 emit 文本的 BRAM / DSP 联合 Icarus 夹具、16 tick 激励与 Rust golden 对照；本机 Icarus Verilog 14.0 实跑已通过，CI 独立证据仍待取得。
 
 
 ### 7.11 小地图（T4-02 已交付）
@@ -1803,7 +1807,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 - 行按 tick 升序、同 tick 按信号顺序；值为小写 MSB-first `0/1/x/z`；信号名按 CSV 规则转义逗号、引号与 CR / LF。
 - 有 primary 时钟时，完整周期为 `2 * period_cycles` tick，`cycle = tick / (2 * period_cycles)`；无 primary 时钟或周期溢出时 cycle 为空。tick 始终原样写出，cycle 只是辅助列。
 
-**判据与边界**：4 条渲染 / 准入单测、4 条真实 `SimHandle` 历史的解析级对照与 2 条真实 GUI 入口判据通过，覆盖 golden、X/Z、多 bit 位序、超过 94 个 id、CSV 引号、超过绘制上限、pending / 无句柄 / 非 root / IO 拒绝及无副作用。本机无 iverilog / vvp / gtkwave，**未声称已与 Icarus 实跑对照**；该外部对照归 T4-05。未新增第三方依赖。
+**判据与边界**：4 条渲染 / 准入单测、4 条真实 `SimHandle` 历史的解析级对照与 2 条真实 GUI 入口判据通过，覆盖 golden、X/Z、多 bit 位序、超过 94 个 id、CSV 引号、超过绘制上限、pending / 无句柄 / 非 root / IO 拒绝及无副作用。本机已用 Icarus Verilog 14.0 完成 T4-05 行为 VCD 与 golden、Verilite VCD / CSV 的三源对照；该证据不替代 CI 与人工验收。未新增第三方依赖。
 
 ---
 
@@ -1880,9 +1884,97 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 ### 12.2 golden 回归
 
-V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对比 Verilite 仿真波形与 golden。
+V1—V5 各有一份 Icarus testbench、golden 表与 Rust 对照；组合夹具另以 `.vvec` 驱动同一组输入。golden 采样取每个 tick 的最后变化，校验信号集合、精确位宽、MSB-first 四态与 tick 严格递增；时钟夹具按 `2N` 对齐上升沿后的 `$strobe` 输出。
 
-**阶段 1a 先落一份计数器 golden**：`verilite-tests/fixtures/waveform/counter4.v` 是定义这张表的 Icarus testbench（`always #1 clk = ~clk`，每个上升沿 `$strobe` 一行），`counter4.golden.txt` 是表本身——16 行 = 16 个上升沿，第 N 行对应 Verilite 的 tick `2N`（`period_cycles = 1` 时一周期两 tick，首个上升沿落在 tick 0），DFF 上电 bootstrap 那一行不入沿序。比对在 `verilite-tests/tests/phase1a_counter.rs`，除取值外还判沿间隔，故 tick 口径错也过不去。**表目前是手推的**：开发机无 iverilog（PATH / MSYS2 / scoop 皆无），WSL 建不起实例（虚拟机平台不支持）、podman machine 未启动，故「跑一遍 testbench 交叉核对」列为外部待办，属本文 §14 风险表 R-03 那条缓解措施的未做完的一半。**口径固定为表是基准**：Verilite 与 Icarus 不一致时先改内核对齐 IEEE 1364，不得改表迁就仿真结果；重新生成即 testbench 头部注释里的那条 `iverilog` + `vvp` 命令。
+**阶段 1a 计数器 golden 已由真实工具核对**：`verilite-tests/fixtures/waveform/counter4.v` 定义这张 Icarus testbench（`always #1 clk = ~clk`，每个上升沿 `$strobe` 一行），`counter4.golden.txt` 是 16 行沿序表，第 N 行对应 Verilite 的 tick `2N`。`verilite-tests/tests/phase1a_counter.rs` 除取例外还判沿间隔。2026-11-27 本机 Icarus Verilog 14.0 实跑与入库表逐行一致；后续仍以 testbench / golden 为基准，不得改表迁就仿真结果，CI 须独立留证。
+
+**T4-05 基础设施已交付**：`verilite-tests/fixtures/waveform/` 现存 counter4、V1—V5 与 T4_05_behavior 共 **7** 个 Icarus testbench、**7** 份 golden 表；V1 / V2 / V4 / V5 与 T4_05_behavior 另有 **5** 份 `.vvec`。`verilite-tests/tests/t4_05_golden.rs` 的 **5** 条跨 crate 判据复用阶段 2 的 Verilog 源文件，经 `import → lower_to_flat → load_stimulus_vector → step_event/step_delta/step_cycle → query_waveform` 对比入库表；原 `phase1a_counter.rs` **4** 条 counter4 判据保留。该批对照暴露并修复了同 tick 多次 Input 写入后的过期组合快照回写，修复契约见 §7.2，调度器文件零改动。
+
+**BRAM / DSP 联合对照已落地**：`T4_05_behavior.v` 的设备前缀由真实 `emit()` 生成，包含 `verilite_bram_stub`、`verilite_dsp_stub` 与顶层联合模块；`t4_05_behavior.rs` 的首条跨 crate 判据逐字节比较该前缀，防止夹具漂移，并以同一份 16 tick `.vvec` 驱动 `lower_to_flat` 后的 Simulator，按 golden 校验 `q` / `result` 的精确位宽和四态波形。覆盖未写读 X、同步写、组合读、Z 写入 / 读出、X 地址、模宽乘加、X 传播与同地址 write-first；Icarus testbench 复用同一组输入和 golden，本机实跑已通过，CI 仍须独立留证。
+
+**VCD / CSV 工具级对照已实跑通过**：行为 testbench 以 `+dump_vcd +vcd=<path>` 让 Icarus 生成波形，`$dumpvars` 只取测试台顶层。`tools/check_waveform.py` 用 Python 标准库解析 VCD 声明、时间戳、标量 / 向量变化与 CSV 行，按同一组 golden tick 同时比较 Icarus VCD、Verilite VCD 和 Verilite CSV，并要求 Verilite 两格式变化点逐项一致；`t4_05_behavior.rs` 的第二条判据逐字节核对入库波形。真实 Icarus 头部采用多行 `$timescale` 并含 `$comment` / `$dumpall`，缩短向量按 VCD 规则扩展（前导 0/1 补 0，x/z 自扩展）；解析器已据此修正。`tools/test_check_waveform.py` 现有 **40** 条标准库回归，golden / 波形双检查器合计 **53** 条；本机三源对照 PASS，CI 仍须独立执行。
+
+**独立 Icarus 校验已在本机实跑**：`tools/check_golden.py` 以 `iverilog -g2012` 编译 counter4、V1—V5、T4_05_behavior 共 **7** 个 testbench，运行 `vvp` 后规范化空白与注释并逐行 diff golden；`tools/check_waveform.py` 校验输入后执行 VCD 导出与三源语义对照。2026-11-27 本机 Icarus Verilog 14.0 结果为 **7/7 文本 golden PASS**、T4-05 **Icarus VCD PASS**；Python 标准库回归 **78/78**。缺输入、空表、解析异常、编译 / 运行失败与任何差异均非零退出；缺工具仍是退出码 2，工具调用保留 **120** 秒超时。**本机实跑不替代 Ubuntu CI 实跑，也不关闭 T4-05 / M4。**
+
+**Icarus 工具启动失败已收口**：`tools/check_golden.py` 与 `tools/check_waveform.py` 的 `run()` 原先只捕获 `TimeoutExpired`，`shutil.which` 已找到工具但 `subprocess.run` 抛 `PermissionError` 等 `OSError` 时仍会逃逸 traceback；现在启动错误折成退出码 127 的 `CompletedProcess`，golden 按七例逐一点名 `iverilog exited 127` / `vvp exited 127` 并汇总失败，波形检查器也为编译 / 运行非零退出补上 `FAIL:` 前缀。两套测试各补 **1** 条启动错误回归。
+
+**Icarus 子进程输出解码已收口**：`tools/check_golden.py` 与 `tools/check_waveform.py` 原先以 `text=True` 的严格 UTF-8 解码捕获 `iverilog` / `vvp` 的 stdout / stderr；工具输出含非 UTF-8 字节时，`UnicodeDecodeError` 会绕过启动错误处理并让整份报告只剩 traceback。现两套 `run()` 统一传入 `errors="replace"`，无效字节转成 replacement character 后继续按退出码、编译 / 运行输出和 golden diff 判定。两套测试各补 **1** 条回归；检查器输出流后续再补 **1** 条真实 ASCII 回归，当前 golden 扩为 **13** 条、波形扩为 **23** 条，双检查器合计 **36** 条；三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**检查器输出流编码已收口**：子进程替换解码只保证工具字节能读成字符串；若检查器自身的 stdout / stderr 是 ASCII 等严格编码，后续 `print` 仍会因 U+FFFD 抛 `UnicodeEncodeError`。现两套检查器在 `main()` / `run_icarus()` 入口把当前输出流重配置为 `errors="replace"`，诊断正文以 `?` 落盘，不再以打印异常吞掉 FAIL。`tools/test_check_golden.py` 与 `tools/test_check_waveform.py` 各补 **1** 条真实 ASCII 流回归，golden 扩为 **13** 条、波形扩为 **23** 条，双检查器合计 **36** 条；三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**golden 表读取失败已收口**：`tools/check_golden.py` 原先只在发现 Icarus 前检查 golden 文件是否存在，真正执行 `read_text(encoding="utf-8")` 时若表损坏会逃逸 `UnicodeDecodeError`，使整份七例报告以 traceback 中断；现在读取阶段捕获 `OSError` / `UnicodeError`，按用例输出 `FAIL: <name>: cannot read golden table ...` 并继续汇总，最终以退出码 1 阻塞。`tools/test_check_golden.py` 补 **1** 条非 UTF-8 golden 回归，现扩为 **13** 条（另有工具启动失败、子进程输出替换解码与检查器输出流编码各 **1** 条回归）；三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**文档检查器的 git 层已收口**：`tools/check_doc.py` 依赖 `git` 读取上一提交以做 A6 / A6 前置 / A7 反向的版本比对，此前缺少 `git` 可执行文件时 `subprocess.run` 抛 `FileNotFoundError`，整份 **23** 条断言报告随之消失，只剩 Python traceback 而没有任何 FAIL 文本；现由 `git()` 捕获 `FileNotFoundError`、`TimeoutExpired` 和其余 `OSError`，并统一返回退出码 127，让这三条按既有「无法解析 prev_commit」判定给出点名 FAIL，git 调用同时带上 **20** 秒超时上界。`tools/test_check_doc.py` 以 Python 标准库固化该退化的 **6** 条回归：缺 git、git 挂起与 git 启动被拒的非零码退化、无 git 时 `prev_commit()` / `old_fr4()` 的返回值、真实 git 调用成功，以及在完整历史上复跑 **23/23** 断言（浅克隆与缺 git 环境跳过，避免在只取单提交的 job 里自毁）。
+
+**文档检查器的输入预检已补齐**：`tools/check_doc.py` 原先在模块导入时直接构造四份检查对象，`docs/` 下任一文档缺失会抛 `FileNotFoundError`、存在但不可读会抛 `PermissionError` 等 `OSError`、非 UTF-8 会抛 `UnicodeDecodeError`（本机透明加密层确实会产出这类损坏文件），三者都发生在任何断言计算之前，CI 只剩 traceback 而没有一行 FAIL 文本；现在导入前先逐份确认检查对象是普通文件、能够读取且可按 UTF-8 解码，缺失、不可读或损坏分别点名并以退出码 1 阻塞，不可读给出系统错误原因，损坏给出字节偏移，并把 `tools/test_check_doc.py` 扩为 **14** 条（新增该预检 **3** 条、额外项退出码 **2** 条、ASCII 输出流 **1** 条、读取失败 **1** 条、git 启动异常 **1** 条与 A5b 源文件读取失败 **1** 条）。三套检查器安装前 CI 自测合计 **50** 条；A5b 这类不计入 23 条的额外项 FAIL 也阻塞退出码，SKIP 不阻塞。
+
+**文档检查器输出流编码已收口**：上一轮只覆盖 `check_golden.py` 与 `check_waveform.py`；`tools/check_doc.py` 仍直接把中文断言报告写入当前 stdout / stderr，严格 ASCII 流会先抛 `UnicodeEncodeError`，使 **23** 条判定与 FAIL 汇总一起消失。现 `main()` 入口把两个输出流重配置为 `errors="replace"`，诊断正文以 `?` 落盘并继续按既有计数与退出码收口。`tools/test_check_doc.py` 补 **1** 条真实 ASCII 流回归，文档检查器扩为 **14** 条；三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**文档检查器的读取失败已收口**：`tools/check_doc.py` 原先用 `path.is_file()` 判定检查对象存在，随后只对 `read_bytes()` 的 UTF-8 解码捕获 `UnicodeDecodeError`；文档存在但被权限拒绝、被同名目录替换或底层 I/O 故障挡住时，`PermissionError` / `OSError` 仍会逃逸，四份输入连一条 `FAIL:` 都来不及输出。现在把字节读取与 UTF-8 解码分开收口，按文档点名 `FAIL: document ... cannot be read: ...` 并继续检查其余输入，最终以退出码 1 阻塞。`tools/test_check_doc.py` 补 **1** 条真实读取失败回归，文档检查器扩为 **14** 条；三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**文档检查器的 git 启动异常已收口**：`git()` 此前只把缺 `git` 与调用超时折成退出码 127；`git` 路径可解析但 `subprocess.run` 被拒绝启动时，`PermissionError` 仍会逃逸，A6 / A6 前置 / A7 反向来不及输出历史退化 FAIL。现在额外捕获进程启动阶段的其余 `OSError`，以 `git failed to start: ...` 作为 stderr 返回并给出退出码 127，让既有 prev_commit 失败路径继续汇总。`tools/test_check_doc.py` 补 **1** 条真实启动拒绝回归，文档检查器扩为 **14** 条；三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**波形检查器的 CSV 解析异常已收口**：`tools/check_waveform.py` 的 `main()` 原先只把 VCD / CSV 读取与语义校验的 `OSError` / `ValueError` 折成 `FAIL:`；CSV 字段超过 Python `csv` 默认字段上限时，`csv.DictReader` 抛出的 `csv.Error` 不属于二者，整份 VCD / CSV 对照只剩 traceback。现在单独捕获 `csv.Error`，输出 `FAIL: cannot parse Verilite CSV: ...` 并返回退出码 1；其他读取与语义诊断口径不变。`tools/test_check_waveform.py` 补 **1** 条超长字段回归，波形检查器扩为 **23** 条；双检查器合计 **36** 条，三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**A5b 源文件读取失败已收口**：`tools/check_doc.py` 的 A5b 原先直接对 `verilite-core/src` 下每个 `.rs` 文件调用 `read_text(encoding='utf-8')`；任一源文件非 UTF-8 或不可读时，`UnicodeDecodeError` / `OSError` 会逃逸出 A5b，`main()` 只记成 `EXCEPTION ...`，既没有文件名也没有字节偏移，后续源文件也不再扫描。现在按文件分别捕获 `UnicodeDecodeError` 与 `OSError`，逐项输出 `FAIL: source <相对路径> is not valid UTF-8 at byte <偏移> (...)` 或 `FAIL: source <相对路径> cannot be read: <原因>`，并继续扫描其余 `.rs` 文件；INFO 汇报扫描文件数、读取失败数与 GUI 引用数。A5b 仍不计入 **23** 条，但任一 FAIL 照旧阻塞退出码 1。`tools/test_check_doc.py` 补 **1** 条同时覆盖非 UTF-8 与权限拒绝的回归，文档检查器扩为 **14** 条；三套检查器安装前 CI 自测合计 **50** 条，本机 **50/50** 通过。
+
+**A5b 源目录预检已收口**：`tools/check_doc.py` 的 A5b 原先把 `verilite-core` 是否存在当成唯一前置；crate 在而 `src` 缺失或不是目录时，`rglob` 返回空集并让 A5b 以「扫描 0 个 .rs 文件」无声通过；`src` 存在但遍历被权限拒绝时，`PermissionError` 会直接逃逸出 A5b，报告只剩 `EXCEPTION`。现在 crate 存在后再确认 `src` 必须是目录，缺失或非目录点名 `FAIL: source directory verilite-core/src is missing or not a directory`；`rglob('*.rs')` 的 `OSError` 单独捕获并点名 `FAIL: source directory verilite-core/src cannot be scanned: <原因>`；两者都汇报扫描 0 个 .rs 文件、读取失败 0、GUI 引用 0，并照旧以退出码 1 阻塞。crate 本身不存在仍记 SKIP。`tools/test_check_doc.py` 补 **1** 条覆盖缺失源目录、同名普通文件与遍历拒绝的回归，文档检查器扩为 **15** 条；三套检查器安装前 CI 自测合计 **51** 条，本机 **51/51** 通过。
+
+**波形检查器的输入解码失败已点名**：`tools/check_waveform.py` 原先在 `golden_samples()` / `main()` / `run_icarus()` 中直接调用 `read_text(encoding='utf-8')`；golden 表、Verilite VCD / CSV 或 Icarus VCD 非 UTF-8 时，`UnicodeDecodeError` 虽由既有 `ValueError` 捕获并退出 1，但 FAIL 只有 codec 文本，没有输入路径，VCD 与 CSV 的诊断完全相同。现新增 `read_utf8(path, label)`，逐项输出 `FAIL: <标签> <路径> is not valid UTF-8 at byte <偏移> (<原因>)`，读取类 `OSError` 也带上标签与路径；golden 表、Verilite VCD / CSV、Icarus VCD 四个入口统一使用。`tools/test_check_waveform.py` 补 **1** 条同时覆盖四类输入的点名回归，波形检查器扩为 **24** 条；golden / 波形双检查器由 **36** 条改为 **37** 条，三套检查器安装前 CI 自测合计 **52** 条，本机 **52/52** 通过。
+
+**波形变化点的时序回退已拒绝**：`tools/check_waveform.py` 原先按文件顺序记录 VCD / CSV 变化点，同一信号的 tick 回退时仍被接受；探针构造末尾 `17 → 16` 的 result 变化，修复前 `--verilite-only` 返回 0，因为采样器在较晚 tick 处提前停止，回退变化被静默忽略。现新增 `record_change()`，VCD 标量与向量、CSV 三条写入路径统一校验同信号时间戳单调不减，回退时输出 `FAIL: VCD/CSV signal <名称> tick <当前> precedes tick <前值>` 并以退出码 1 阻塞；相同 tick 仍允许多个变化。`tools/test_check_waveform.py` 补 **1** 条同时覆盖 VCD 与 CSV 的回归，波形检查器扩为 **25** 条；golden / 波形双检查器由 **37** 条改为 **38** 条，三套检查器安装前 CI 自测合计 **53** 条，本机 **53/53** 通过。
+
+**CSV 多余字段已拒绝**：`tools/check_waveform.py` 的 `parse_csv()` 原先只检查四个必需字段是否缺失；表头仍为 `tick,cycle,signal,value`、数据行却多出列时，`csv.DictReader` 把多余值放入 `None` 键，既有检查静默忽略它，探针给每条数据追加 `,unexpected` 后 `--verilite-only` 修复前返回 0。现先检查 `None` 键并输出 `FAIL: CSV row has unexpected extra fields: ['unexpected']`，以退出码 1 阻塞；缺字段、信号语义与合法四列表格口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖解析器与 `main()` 的回归，波形检查器扩为 **26** 条；golden / 波形双检查器由 **38** 条改为 **39** 条，三套检查器安装前 CI 自测合计 **54** 条，本机 **54/54** 通过。
+
+**golden 重复信号字段已拒绝**：`tools/check_waveform.py` 的 `golden_samples()` 原先用 `dict()` 汇总每行 `名称=值`，同一 tick 重复出现 `q` 时后值覆盖前值；探针把首行改成 `1 q=1111 q=xxxx result=0100`，矛盾的 `1111` 被静默忽略，`--verilite-only` 修复前仍返回 0。现逐字段构建映射，重复信号输出 `FAIL: golden tick 1 repeats signal q` 并以退出码 1 阻塞，缺 `=` 也给出点名失败；合法 golden 表与四态位宽口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖解析器与 `main()` 的回归，波形检查器扩为 **27** 条；golden / 波形双检查器由 **39** 条改为 **40** 条，三套检查器安装前 CI 自测合计 **55** 条，本机 **55/55** 通过。
+
+**非十进制 tick 写法已拒绝**：`tools/check_waveform.py` 原先在 golden、VCD 与 CSV 三处直接调用 `int()`；Python 会接受 `1_6`、`+16`、Unicode 数字等非标准写法，探针把 CSV 的 `16` 改成 `1_6` 后，`--verilite-only` 修复前仍按 tick 16 比较并返回 0。现新增 `parse_tick()`，只接受 ASCII 十进制数字，分别输出 `FAIL: invalid golden/VCD/CSV tick '<原文>'` 并以退出码 1 阻塞；合法 tick、前导零与时间顺序口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖三种格式与 `main()` 的回归，波形检查器扩为 **28** 条；golden / 波形双检查器由 **40** 条改为 **41** 条，三套检查器安装前 CI 自测合计 **56** 条，本机 **56/56** 通过。
+
+**VCD 全局时间轴回退已拒绝**：`parse_vcd()` 原先只用 `record_change()` 检查每个输出信号的变化点，未检查 `#<tick>` 指令本身的全局单调性；探针在末尾加入 `#17`、一个无关信号变化与 `#16`，两个输出历史完全不变，`--verilite-only` 修复前仍返回 0。现记录 `previous_tick`，每个 VCD 时间戳都不得小于前值，输出 `FAIL: VCD tick <当前> precedes tick <前值>` 并以退出码 1 阻塞；相同 tick 仍允许，CSV 的同信号单调检查保持不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖无关信号回退、相同 tick 边界与 `main()` 的回归，波形检查器扩为 **29** 条；golden / 波形双检查器由 **41** 条改为 **42** 条，三套检查器安装前 CI 自测合计 **57** 条，本机 **57/57** 通过。
+
+**VCD 重复标识符已拒绝**：`parse_vcd()` 原先只拒绝重复信号名，未拒绝重复 `$var` 标识符；探针在 `q` 前给无关信号声明同一个 `!`，后声明的 `q` 覆盖 `ids` 映射，后续变化被误归到 `q`，而输出历史仍与夹具一致，`--verilite-only` 修复前返回 0。现在写入 `ids` 前检查标识符是否已存在，输出 `FAIL: duplicate VCD identifier '<原文>'` 并以退出码 1 阻塞；合法唯一标识符、无关信号忽略与四态位宽口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖解析器与 `main()` 的回归，波形检查器扩为 **30** 条；golden / 波形双检查器由 **42** 条改为 **43** 条，三套检查器安装前 CI 自测合计 **58** 条，本机 **58/58** 通过。
+
+**VCD 声明阶段越界已拒绝**：`parse_vcd()` 原先只在 `$var` 命中时登记声明，未检查其是否出现在 `$enddefinitions` 之后；探针在定义结束标记后插入一个唯一标识符的无关 `alias` 声明，输出历史完全不变，`--verilite-only` 修复前仍返回 0。现在进入 `dump` 阶段后再遇到 `$var` 即输出 `FAIL: VCD variable declaration appears after $enddefinitions` 并以退出码 1 阻塞；合法声明顺序、无关信号忽略与四态位宽口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖解析器与 `main()` 的回归，波形检查器扩为 **31** 条；golden / 波形双检查器由 **43** 条改为 **44** 条，三套检查器安装前 CI 自测合计 **59** 条，本机 **59/59** 通过。
+
+**VCD timescale 声明阶段越界已拒绝**：`parse_vcd()` 原先先匹配 `$timescale`，未检查其是否出现在 `$enddefinitions` 之后；探针在定义结束标记后插入相同 `1ns` 的 `$timescale`，输出历史完全不变，`--verilite-only` 修复前仍返回 0。现在进入 `dump` 阶段后再遇到 `$timescale` 即输出 `FAIL: VCD timescale declaration appears after $enddefinitions` 并以退出码 1 阻塞；合法声明顺序、1ns 口径、无关信号忽略与四态位宽口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖解析器与 `main()` 的回归，波形检查器由 **31** 条扩为 **32** 条；golden / 波形双检查器由 **44** 条改为 **45** 条，三套检查器安装前 CI 自测合计由 **59** 条改为 **60** 条，本机 **60/60** 通过。
+
+**CSV 无关行结构校验已补齐**：`parse_csv()` 原先先按信号名过滤，再解析 tick、cycle 与值；探针在表尾追加 `not_a_tick,,unrelated,0000` 时，该行在任何校验前被跳过，`--verilite-only` 修复前仍返回 0。现先对每行执行 ASCII 十进制 tick、空 cycle 与四态词法校验，再忽略合法无关信号；输出位宽仍只约束 `q` / `result`，合法无关行不参与历史比较。`tools/test_check_waveform.py` 补 **1** 条同时覆盖合法无关行、三类非法无关行与 `main()` 的回归，波形检查器由 **32** 条扩为 **33** 条；golden / 波形双检查器由 **45** 条改为 **46** 条，三套检查器安装前 CI 自测合计由 **60** 条改为 **61** 条，本机 **61/61** 通过。
+
+**VCD 无关信号值词法校验已补齐**：`parse_vcd()` 原先对无关信号只检查标识符是否已声明，随后跳过值规范化；探针加入无关 `clock` 信号并在 `#0` 写入非法标量 `2$` 时，两个输出历史完全不变，`--verilite-only` 修复前仍返回 0。现在无关标量与向量变化在忽略前同样执行四态词法校验，输出 `FAIL: invalid VCD value '<原文>'` 并以退出码 1 阻塞；合法无关信号仍不进入历史比较，输出信号的位宽与 VCD 扩展规则不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖合法无关标量 / 向量、两类非法值与 `main()` 的回归，波形检查器由 **33** 条扩为 **34** 条；golden / 波形双检查器由 **46** 条改为 **47** 条，三套检查器安装前 CI 自测合计由 **61** 条改为 **62** 条，本机 **62/62** 通过。
+
+**VCD 字符串变化结构校验已补齐**：`parse_vcd()` 原先对所有以 `s` 开头的 dump 行无条件 `continue`；探针在 `#0` 插入 `shello $` 时，即使 `$` 从未声明，两个输出历史也完全不变，`--verilite-only` 修复前仍返回 0。现在从行尾拆分字符串值与标识符，缺值 / 缺标识符输出 `FAIL: invalid VCD string value change '<原文>'`，未声明标识符沿用 `FAIL: VCD value change references undeclared identifier '<原文>'`，两者均以退出码 1 阻塞；合法字符串值可含空格，且仍不进入 `q` / `result` 历史比较。`tools/test_check_waveform.py` 补 **1** 条同时覆盖缺字段、未声明标识符与 `main()` 的回归，波形检查器由 **34** 条扩为 **35** 条；golden / 波形双检查器由 **47** 条改为 **48** 条，三套检查器安装前 CI 自测合计由 **62** 条改为 **63** 条，本机 **63/63** 通过。
+
+**VCD 值变化声明阶段校验已补齐**：`parse_vcd()` 原先在 `$enddefinitions` 之前对除声明 / timescale 外的行直接忽略；探针在结束标记前插入 `b0000 !` 时，两个输出历史完全不变，`--verilite-only` 修复前仍返回 0。现在对符合标量 / 向量值变化形状的提前行输出 `FAIL: VCD value change appears before $enddefinitions` 并以退出码 1 阻塞；`$date` / `$version` 等正常头部内容仍按原口径忽略，dump 阶段的值变化解析不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖提前标量、提前向量与 `main()` 的回归，波形检查器由 **35** 条扩为 **36** 条；golden / 波形双检查器由 **48** 条改为 **49** 条，三套检查器安装前 CI 自测合计由 **63** 条改为 **64** 条，本机 **64/64** 通过。
+
+**VCD 提前字符串值变化已拒绝**：`parse_vcd()` 上一轮只把标量 / 向量值变化纳入 `$enddefinitions` 前的阶段校验；探针在结束标记前插入 `shello $` 时，即使 `$` 从未声明，两个输出历史也完全不变，`--verilite-only` 修复前仍返回 0。现在提前的字符串值变化同样输出 `FAIL: VCD value change appears before $enddefinitions` 并以退出码 1 阻塞，空字符串值也按同一阶段错误拒绝；`$date` / `$version` 等正常头部内容仍按原口径忽略，dump 阶段的字符串结构校验不变。`tools/test_check_waveform.py` 将既有提前值变化回归扩为 **4** 个形状，波形检查器仍为 **36** 条；golden / 波形双检查器仍为 **49** 条，三套检查器安装前 CI 自测合计仍为 **64** 条，本机 **64/64** 通过。**计数订正**：本轮只扩展现有回归，没有新增用例；下一轮已将误加的 50 / 65 读数订正为实际值。
+
+**VCD 重复结束标记已拒绝**：`parse_vcd()` 原先每遇到 `$enddefinitions $end` 都只把 `dump` 置真；探针在首个结束标记后紧接着插入第二个相同标记时，输出历史完全不变，`--verilite-only` 修复前仍返回 0。现在第二个标记输出 `FAIL: duplicate VCD $enddefinitions marker` 并以退出码 1 阻塞；正常单标记、声明阶段与 dump 值变化解析口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖相邻重复、dump 中途重复与 `main()` 的回归，波形检查器由 **36** 条扩为 **37** 条；golden / 波形双检查器为 **50** 条，三套检查器安装前 CI 自测合计为 **65** 条，本机 **65/65** 通过。**计数订正**：上一轮只是扩展既有回归，没有新增用例，双检查器 **50** 与合计 **65** 才是实际值。
+
+**真实 Icarus 暴露的夹具与语义缺口已修复（2026-11-27）**：七例 testbench 统一避开 SystemVerilog-2012 保留字 `edge`，以 `$finish(0)` 抑制默认诊断；需要 postponed 取值的 counter4 先保存 `sample_tick` 快照，V1 / V2 / T4-05 改用驱动后 `#1` 的 `$display`，避免 `$strobe` 看到同 tick 后续 blocking 更新。T4-05 首次驱动前加 `#1`，使 VCD 变化点与 golden tick 1..16 对齐。波形检查器新增多行 `$timescale` 状态，接受 Icarus 的 `$comment` / `$dumpall`，并把缩短二进制向量从错误的符号扩展改为补零，x/z 仍自扩展。Rust `t4_05_behavior.rs` 的夹具断言同步钉住 `$display` 与显式 `sample + 1` 编号。
+
+**VCD 输出类型校验已收口**：`parse_vcd()` 原先丢弃 `$var` 的类型字段，把 `q` / `result` 一律按位向量处理；探针分别将 `q` 声明为 `string` 或 `real` 后，非法向量变化仍进入历史，`--verilite-only` 修复前返回 0 并打印 PASS。现在解析 `$var` 时保留类型，对输出信号拒绝 `string` / `real`，输出 `FAIL: VCD output signal <名称> has unsupported type '<类型>'` 并以退出码 1 阻塞；无关 string 信号与合法向量输出口径不变。`tools/test_check_waveform.py` 补 **1** 条同时覆盖两类声明、解析器与 `main()` 的回归，波形检查器由 **38** 扩为 **39**，golden / 波形双检查器 **52** 条，三套检查器 **67/67**。
+
+**VCD 多行注释兼容性已收口**：`parse_vcd()` 原先只跳过以 `$comment` 开头的当前行；探针在 committed VCD 的 `$dumpvars` 后插入跨行注释，其中含 `b0000 !` 与 `#99`，注释内容被误当作值变化和时间戳，随后真实 `#0` 触发 `FAIL: VCD tick 0 precedes tick 99`，`--verilite-only` 修复前返回 1。现在以 `comment_pending` 状态忽略注释起始行至 `$end` 之间的全部内容，单行注释口径不变；文件结束时仍未闭合则输出 `FAIL: VCD comment is missing $end` 并以退出码 1 阻塞。`tools/test_check_waveform.py` 补 **1** 条覆盖多行注释、解析器、`main()` 与未闭合注释的回归，波形检查器 **41 → 42**，golden / 波形双检查器 **55** 条，三套检查器 **70/70**。
+
+**VCD 分行 `$timescale` 空白已兼容**：hostile probe 把单行 `$timescale 1ns $end` 拆成 `$timescale`、空行、`1ns`、`$end`；旧解析把空行当作取值，随后将合法 `1ns` 误判为声明阶段值变化，解析器与 `--verilite-only` 均返回失败。现在 timescale pending 状态跳过空白行，仍要求非空取值且保留缺值诊断 `FAIL: VCD timescale is missing a value`。`tools/test_check_waveform.py` 补 **1** 条覆盖合法空白、解析结果等价与 `main()` 成功的回归，波形检查器 **49 → 50**，golden / 波形双检查器 **63** 条，三套检查器 **78/78**。
+
+**VCD 畸形向量值变化已统一拒绝**：探针分别写入缺标识符的 `b0000`、`b` 后有空白的 `b 0000 !`、多余字段的 `b0000 ! extra`，以及声明阶段的 `b0000`。旧解析对前两者分别暴露 Python 解包异常或接受错误形状，声明阶段样本则被忽略并返回 PASS。现在 dump 阶段要求 `b` 后紧跟值且恰有值与标识符两个字段，错配输出 `FAIL: invalid VCD vector value change '<原文>'` 并以退出码 1 阻塞；声明阶段覆盖缺字段向量形状，仍输出 `FAIL: VCD value change appears before $enddefinitions`。`tools/test_check_waveform.py` 补 **1** 条覆盖三类 dump 错配、声明阶段错配、解析器与 `main()` 的回归，波形检查器 **48 → 49**，golden / 波形双检查器 **62** 条，三套检查器 **77/77**。
+
+**VCD 分行 `$enddefinitions` 标记已兼容**：探针把 committed VCD 的单行 `$enddefinitions $end` 拆成 `$enddefinitions`、空行与 `$end` 三行；这是合法 VCD 头部形状，但旧解析只识别单行标记，随后把 `$dumpvars` 后的值变化误判为声明阶段内容，`--verilite-only` 修复前返回 1。现在以 `enddefinitions_pending` 状态接受分行标记与标记间空白；缺少 `$end` 时输出 `FAIL: VCD $enddefinitions is missing $end` 并以退出码 1 阻塞，单行标记与重复标记口径不变。`tools/test_check_waveform.py` 补 **1** 条覆盖合法分行、空行、未闭合标记、解析器与 `main()` 的回归，波形检查器 **47 → 48**，golden / 波形双检查器 **61** 条，三套检查器 **76/76**。
+
+**VCD string 值变化与声明类型配对已校验**：上一轮只校验 real 类型配对时，探针分别让已声明 string 信号接收标量 `1%` / 向量 `b1 %` 变化，让 string 变化 `shello &` / `shello #` 指向向量 / real 声明；四个输出历史完全不变，`parse_vcd()` 与 `--verilite-only` 修复前均返回成功。现在记录 `$var` 的 string 标识符：string 声明只接受 `s` 变化，非 string 声明不得接受 `s` 变化，分别输出 `FAIL: VCD string signal '<标识符>' has non-string value change '<原文>'` 与 `FAIL: VCD string value change references non-string identifier '<标识符>'`，均以退出码 1 阻塞；未声明标识符仍沿用既有诊断，合法无关 string 值不进入输出历史。`tools/test_check_waveform.py` 补 **1** 条覆盖五类错配、解析器与 `main()` 的回归，波形检查器 **46 → 47**，golden / 波形双检查器 **60** 条，三套检查器 **75/75**。
+
+**VCD real 值变化与声明类型配对已校验**：上一轮补齐 real 词法后，探针分别让已声明的 real 信号接收标量 `1%` / 向量 `b1 %` 变化，以及让 real 变化 `r1.5 &` 指向已声明的向量信号；三个输出历史完全不变，`parse_vcd()` 与 `--verilite-only` 修复前均返回成功。现在记录 `$var` 的 real 标识符：real 声明只接受 `r` 变化，非 real 声明只接受标量 / 向量变化，分别输出 `FAIL: VCD real signal '<标识符>' has non-real value change '<原文>'` 与 `FAIL: VCD real value change references non-real identifier '<标识符>'`，均以退出码 1 阻塞；未声明标识符仍沿用既有诊断，合法无关 real 值不进入输出历史。`tools/test_check_waveform.py` 补 **1** 条覆盖三类错配、解析器与 `main()` 的回归，波形检查器 **45 → 46**，golden / 波形双检查器 **59** 条，三套检查器 **74/74**。
+
+**VCD 无关 real 值词法校验已补齐**：上一轮补齐 `r` 分支后，探针在 committed VCD 中加入已声明的无关 real 信号，并分别写入 `rnot_real %` 与 `r1.2.3 %`；两个输出历史完全不变，`parse_vcd()` 与 `--verilite-only` 修复前均返回成功。现在 real 值必须是 ASCII 十进制数，允许可选正负号、小数点与十进制指数；非 ASCII 数字、下划线、字母和多个小数点输出 `FAIL: invalid VCD real value '<原文>'` 并以退出码 1 阻塞。已声明的合法 real 值仍不进入输出历史，结构与未声明标识符检查不变。`tools/test_check_waveform.py` 补 **1** 条覆盖合法词法、五类非法词法、解析器与 `main()` 的回归，波形检查器 **44 → 45**，golden / 波形双检查器 **58** 条，三套检查器 **73/73**。
+
+**VCD 提前 real 值变化已拒绝**：上一轮补齐 dump 阶段的 `r` 分支后，探针在 `$enddefinitions $end` 前放入 `$var real 1 % real_sample $end` 与 `r1.5 %`；阶段校验正则未覆盖 real 形状，`parse_vcd()` 与 `--verilite-only` 修复前均返回成功。现在提前的合法 real 值变化同样输出 `FAIL: VCD value change appears before $enddefinitions` 并以退出码 1 阻塞；正常头部内容与 dump 阶段 real 解析口径不变。`tools/test_check_waveform.py` 补 **1** 条覆盖提前 real 值、解析器与 `main()` 的回归，波形检查器 **43 → 44**，golden / 波形双检查器 **57** 条，三套检查器 **72/72**。
+
+**VCD real 值变化兼容性已收口**：`parse_vcd()` 原先没有 `r` 值变化分支，合法的 `r1.5 %` 落入标量分支，把 `1.5 %` 当成未声明标识符，`--verilite-only` 修复前返回 1。现从行尾拆分 real 值与标识符，确认标识符已声明后忽略值，不进入 `q` / `result` 历史；缺值 / 缺标识符输出 `FAIL: invalid VCD real value change '<原文>'`，未声明标识符沿用 `FAIL: VCD value change references undeclared identifier '<原文>'`，均以退出码 1 阻塞。`tools/test_check_waveform.py` 补 **1** 条覆盖合法 real 值、结构错误、未声明标识符、解析器与 `main()` 的回归，波形检查器 **42 → 43**，golden / 波形双检查器 **56** 条，三套检查器 **71/71**。
+
+**VCD dump 控制指令兼容性已收口**：`parse_vcd()` 原先只跳过 `$dumpvars` / `$dumpall`；探针在 committed VCD 的 `$dumpvars` 后插入 `$dumpoff` / `$dumpon` 后，`dumpoff` 被误当作未声明标识符，`--verilite-only` 修复前返回 1。现在 dump 阶段仅精确放行 `$dumpoff` 与 `$dumpon`，输出历史与 golden / CSV 对照不变；未知 `$dumpunknown` 仍走原标量分支，输出 `FAIL: VCD value change references undeclared identifier 'dumpunknown'` 并以退出码 1 阻塞。`tools/test_check_waveform.py` 补 **1** 条覆盖有效控制指令、解析器、`main()` 与未知指令拒绝的回归，波形检查器 **40 → 41**，golden / 波形双检查器 **54** 条，三套检查器 **69/69**。
+
+**golden 样本顺序校验已收口**：`golden_samples()` 原先只逐行解析 tick，不记录全局顺序；探针把 committed golden 的 16 行整表倒序后，三源比较只按 tick 查询，`--verilite-only` 修复前仍返回 0 并打印 PASS。现在每行解析 tick 后检查不得小于前一行，倒序表给出 `FAIL: golden tick 15 precedes tick 16` 并以退出码 1 阻塞；相同 tick 的重复样本仍允许，注释 / 空行、四态值与位宽口径不变。`tools/test_check_waveform.py` 补 **1** 条覆盖倒序表、解析器、`main()` 与相同 tick 边界的回归，波形检查器 **39 → 40**，golden / 波形双检查器 **53** 条，三套检查器 **68/68**。
 
 ### 12.3 fixture
 
@@ -1892,7 +1984,7 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 - **项目文件用 §10.1.1 确定性序列化；等价判定按需求 §9.2.1 结构比较，不比字节**。
 - **T3-17~T3-20 已交付**：31 份结构 distinct + 3 份 Lut distinct，磁盘 35 份；25 kind 结构等价由 `t3_18_structural.rs` **6** 条判据覆盖，Lut 功能等价由 `t3_19_lut.rs` **3** 条判据覆盖并穷举 **84** 个真值表向量（2 / 4 / 6 输入），同时逐点比较原始与回读输出波形；清单、成功 / 拒收分支与缺口对账由 `t3_20_roundtrip_suite.rs` **7** 条判据覆盖。
 - `verilite-tests/benches/data/b1.json` / `b2.json`：由 `src/benchmark.rs` 确定性生成并字节校验的 B1—B5 夹具；B2/B3 共用 B2 JSON，口径见 §11.5。
-- `verilite-tests/fixtures/waveform/`：阶段 1a 计数器 golden 表与定义它的 Icarus testbench（`counter4.golden.txt` / `counter4.v`，口径见 §12.2）。
+- `verilite-tests/fixtures/waveform/`：counter4、V1—V5 与 T4_05_behavior 的 Icarus testbench / golden 表，V1 / V2 / V4 / V5 / T4_05_behavior 的 `.vvec` 激励，以及由真实 Simulator 历史生成的 T4_05_behavior Verilite VCD / CSV；入口与校验口径见 §12.2。
 - **T4-01 已交付**：`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据覆盖端口 / 参数校验、BRAM 读写与 rebuild、实例内存隔离、DSP 模宽乘加和导出行为模块；不新增 fixture，也不把 BRAM / DSP 塞进 FR-CG-06 的结构 / Lut 功能互逆集合。
 - `verilite-tests/fixtures/verilog/`：阶段 2 的 V1—V5 五份 Verilog 样例（需求 §9.1.2 的 V1 半加器、V2 4 位行波进位加法器、V3 4 位计数器、V4 8 位移位寄存器、V5 两层嵌套），是解析、展开、渲染仿真与导出往返共用的同一批输入，`verilite-frontend` 与 `verilite-tests` 的测试按路径读取、不各留副本。
 
@@ -1908,9 +2000,10 @@ V1—V5 各一份 Icarus testbench，生成 golden 波形；`verilite-tests` 对
 ### 12.5 CI
 
 - `cargo test`：全部单元测试 + golden 回归 + 互逆测试。
+- golden：Ubuntu 先以 `python -m unittest discover -s tools -p "test_*.py"` 执行三套检查器合计 **78** 条回归测试（golden **13** / 波形 **50** / 文档 **15**），再安装 Icarus Verilog；随后以 `python tools/check_golden.py` 独立生成并对比 counter4 / V1—V5 / T4_05_behavior 七例，以 `python tools/check_waveform.py` 做 VCD / CSV 三源对照，最后用 Rust 跑 `t4_05_golden` / `t4_05_behavior` / `phase1a_counter`；任一步失败即阻塞该 job。
 - `cargo deny`：许可证（NFR-11）。
 - fuzz：每 PR **60 s**、nightly **1 h**，解析器与图编辑 API 的黑盒变异 campaign；口径与实测见 §12.4。
-- `python tools/check_doc.py`：文档机械校验（FR-TEST-01；**检查对象 001/002/003 三份**；**23 条 = A 系列 16 条机械项 + K 系列 7 条**，口径见 CHANGELOG 附录 A 与 `003_tasks.md` §18；A5b 待源码、A9b 人工、A11/A12/A13 待需求定义后启用）。
+- `python tools/check_doc.py`：文档机械校验（FR-TEST-01；**检查对象 001/002/003 三份**；**23 条 = A 系列 16 条机械项 + K 系列 7 条**，口径见 CHANGELOG 附录 A 与 `003_tasks.md` §18；A5b 待源码、A9b 人工、A11/A12/A13 待需求定义后启用）；其 `git()` 带 **20** 秒超时，缺 `git`、调用超时或 `subprocess.run` 启动被拒统一返回退出码 127，让 A6 / A6 前置 / A7 反向给出点名 FAIL 而不是以 traceback 中断整份报告，`tools/test_check_doc.py` 的 **15** 条标准库自测覆盖该退化、检查对象缺失、存在但不可读或非 UTF-8 的点名 FAIL 预检、A5b 源目录缺失 / 非目录 / 遍历拒绝、源文件非 UTF-8 / 不可读点名、额外项 FAIL 阻塞 / SKIP 不阻塞、ASCII 输出流替换，以及完整历史下的 **23/23** 复跑；额外项仍不计入 23 条，但 FAIL 纳入退出码。
 - `criterion`：**B2/B3** 基准。
 - 性能：Windows nightly / 手动工作流运行 **B1—B5** 并上传基线；criterion 负责 B2/B3，app 内建计时 / RSS 负责 B1/B4/B5（**CI 门禁非阻塞**，趋势观测）。**达标判定属阶段 4 人工验收，见 §13.6 与需求 §8.2**——「CI 门禁非阻塞」与「验收须达标」是两个口径，并不矛盾（需求 §10 OQ-97）。
 
@@ -1999,15 +2092,17 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。
 
-**T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。TX-03 已交付自动基准，阶段 4 与 M4 尚未验收；本机无 iverilog，行为模块的 Icarus 实跑对照留待 T4-05 明确执行方式。
+**T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。TX-03 已交付自动基准，阶段 4 与 M4 尚未验收；本机 Icarus 证据归 T4-05，不能替代其余外部门。
 
-**T4-04 已交付**：VCD / CSV 导出合同、root net 全量收集、tick / cycle 映射、格式解析与真实 GUI 入口见 §10.3；app **4** 条导出单测、**4** 条解析级对照与 **2** 条 GUI 判据通过。全仓 **43 套件 / 738 passed / 0 failed / 0 ignored**，严格 Clippy 通过。Icarus 实跑对照仍归 T4-05，本机未执行；阶段 4 与 M4 尚未验收。
+**T4-04 已交付**：VCD / CSV 导出合同、root net 全量收集、tick / cycle 映射、格式解析与真实 GUI 入口见 §10.3；app **4** 条导出单测、**4** 条解析级对照与 **2** 条 GUI 判据通过。T4-05 已在本机完成 Icarus VCD 与 Verilite VCD / CSV 三源对照，CI 实跑仍待取得；阶段 4 与 M4 尚未验收。
 
 **TX-02 已交付**：解析器与图编辑 API 的确定性黑盒变异 fuzz、PR 60 s 与 nightly 1 h 工作流、失败元数据上传及边界约束见 §12.4。binary **4** 条单测通过，60 s campaign **43,338** 案例无 panic，release **10 s** campaign **9,395** 案例无 panic；全仓 **44 套件 / 742 passed / 0 failed / 0 ignored**，严格 Clippy 通过。该结果不证明无 bug，也不替代覆盖率引导 fuzz。
 
 **TX-03 已交付自动基准**：B1/B2 固定夹具与生成器、B2/B3 criterion、B1/B4/B5 app 侧测量、启动与 RSS 打点、Windows nightly 趋势工作流均已落地；夹具形状、JSON 字节一致与 B2 推进共 **4** 条单测通过。为把 B2 从约 2.40s 降到 **0.846s**，仿真内核改为同 tick 双堆、共享实例路径、预计算输出 / 输入 / 控制 net 索引、`SmallVec` 位运算、复用求值缓冲与稠密 / 稀疏混合 ID 存储；波形历史改为查询时才 `make_contiguous`，公开查询因此需要 `&mut self`。本机自动测量五项均在阈值内，详见 §11.5；全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**。**边界**：B1 无头 UI 与 B4 首帧 CPU 代理不替代物理窗口，B5 是采样 RSS 而非峰值分配审计；TX-03 只交付测量与优化，不关闭 T4-05 或 M4。
 
-**验收**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
+**T4-05 进展（2026-11-27，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **78/78**（golden **13** / 波形 **50** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白、分行 `$enddefinitions` / `$end` 与多行 `$comment` 均已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、倒序 golden 样本与未知 VCD dump 指令均被拒绝，标准 `$dumpoff` / `$dumpon` 则按 VCD 语义放行。全仓 **53 个测试二进制 / 45 个非空套件 / 754 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：Ubuntu CI 的七例文本 golden、VCD 三源对照与相关 Rust 套件实跑证据；B1 / B4 物理窗口测量和 B1—B5 人工签收。
+
+**验收（当前未全部满足）**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
 ---
 
@@ -2193,7 +2288,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v0.43 |
+| 本文档版本 | v0.93 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2236,4 +2331,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v0.43 是 **TX-03 B1—B5 性能基准与仿真优化交付版**，与需求 v0.5.13 配套，**001 零改动**。§11.5 / §12.5 / §13.6 收口固定夹具、criterion 与 app 测量入口、nightly 趋势作业、事件消费与波形压实时机；同 tick 双堆、共享路径、预索引、`SmallVec`、复用缓冲和稠密 / 稀疏 ID 存储把 B2 中位数降至 **845.54ms**，B1 / B3 / B4 / B5 自动代理也均在阈值内。新增 **4** 条基准单测，全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**；T4-01—T4-04、阶段 3 的 **99** 条判据与 M3 结论保留，§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05、Icarus 实跑对照与 M4 尚未完成**；B1/B4 物理窗口与人工签收不能由自动代理替代，FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v0.93 是 **VCD 头部兼容、分行 timescale 空白、畸形向量拒绝与 string / real 类型配对校验收口与证据登记版**，与需求 v0.5.13 配套，**001 零改动**。本机 Icarus Verilog 14.0 实跑七例文本 golden **7/7 PASS**、T4-05 VCD 三源对照 **PASS**；三套 Python 检查器 **78/78**（golden **13** / 波形 **50** / 文档 **15**），golden / 波形双检查器 **63** 条。无关 `real` 值变化须为 ASCII 十进制词法并校验结构与标识符，real 声明与非 real 声明、string 声明与非 string 声明不得错配值变化类型，错配以点名 FAIL 和退出码 1 阻塞，畸形向量值变化统一拒绝；分行 `$timescale` 取值间空白与分行 `$enddefinitions` / `$end` 与多行 `$comment` 均已兼容，未闭合注释给出 `FAIL: VCD comment is missing $end` 并以退出码 1 阻塞；标准 `$dumpoff` / `$dumpon`、未知 `$dumpunknown`、倒序 golden 与相同 tick 重复样本口径不变。全仓 **53 个测试二进制 / 45 个非空套件 / 754 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。§7.2 的信号事件落地重解析契约、§7.10 / §12.2 / §12.3 / §12.5 / §13.6 的 V1—V5、BRAM / DSP、VCD / CSV 对照与失败路径继续有效；§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05 / M4 仍未验收**：Ubuntu CI 实跑、B1/B4 物理窗口与 B1—B5 人工签收未完成。FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

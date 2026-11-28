@@ -1,0 +1,16 @@
+1 q=xxxx result=0100
+2 q=1001 result=0100
+3 q=1001 result=1100
+4 q=xxxx result=1100
+5 q=xxxx result=1011
+6 q=0110 result=1011
+7 q=1001 result=0000
+8 q=1001 result=0000
+9 q=1001 result=xxxx
+10 q=1001 result=xxxx
+11 q=zzzz result=0100
+12 q=zzzz result=0100
+13 q=xxxx result=0111
+14 q=xxxx result=0000
+15 q=0110 result=1000
+16 q=1010 result=1000

@@ -1014,7 +1014,9 @@ impl Simulator {
         self.time.tick = tick;
         self.time.delta = delta;
         match event {
-            BucketEvent::SignalChange { signal, new, .. } => {
+            BucketEvent::SignalChange { signal, .. } => {
+                // 同 tick 后续输入可能已重算该驱动，排队的快照必须按当前驱动重新解析。
+                let new = self.resolve_net(signal);
                 if let Some(old) = self.apply_signal_change(signal, new, EventKind::SignalChange) {
                     self.propagate_downstream(signal, &old, delta);
                 }
@@ -2332,6 +2334,7 @@ mod tests {
     #[test]
     fn step_delta_stays_inside_the_current_tick() {
         let mut sim = sim(one_net());
+        sim.src.insert(0, zero(1));
         sim.push(
             0,
             BucketEvent::SignalChange {
@@ -2352,6 +2355,7 @@ mod tests {
         assert_eq!(outcome.events.len(), 1, "只消费当前 tick");
         assert_eq!(outcome.events[0].time, 0);
         assert_eq!(sim.time().tick, 0);
+        sim.src.insert(0, one(1));
         sim.step_event().unwrap();
         assert_eq!(sim.time().tick, 5, "更晚的事件留在桶里");
     }
@@ -2602,6 +2606,7 @@ mod tests {
             },
         );
         for (tick, value) in [(6, zero(1)), (7, one(1)), (8, zero(1))] {
+            sim.src.insert(0, value.clone());
             sim.push(
                 tick,
                 BucketEvent::SignalChange {

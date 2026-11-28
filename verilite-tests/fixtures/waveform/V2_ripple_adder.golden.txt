@@ -1,0 +1,5 @@
+# V2 golden: tick wide. Regenerate with tools/check_golden.py.
+1 wide=00000111
+2 wide=00001011
+3 wide=00001111
+4 wide=00000000
