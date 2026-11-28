@@ -24,7 +24,11 @@
 
 ### 2.1 获取源码
 
-在最终提交和 Tag 生成后，从项目仓库检出对应发布提交。当前阶段仓库尚无 remote 和发布 Tag，不应把本地工作树直接作为正式源码包。
+在最终提交和 Tag 生成后，从公共仓库 <https://github.com/TangCan/Verilite> 检出对应发布提交。当前阶段尚无发布 Tag，不应把本地工作树直接作为正式源码包。
+
+```text
+git clone https://github.com/TangCan/Verilite.git
+```
 
 ### 2.2 构建 release
 

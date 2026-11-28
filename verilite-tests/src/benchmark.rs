@@ -386,11 +386,11 @@ mod tests {
     #[test]
     fn committed_json_matches_the_generators() {
         assert_eq!(
-            include_str!("../benches/data/b1.json"),
+            include_str!("../benches/data/b1.json").replace("\r\n", "\n"),
             b1_project().to_json().unwrap()
         );
         assert_eq!(
-            include_str!("../benches/data/b2.json"),
+            include_str!("../benches/data/b2.json").replace("\r\n", "\n"),
             b2_project().to_json().unwrap()
         );
     }

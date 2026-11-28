@@ -64,7 +64,7 @@
 ## 5. Ubuntu CI 验收步骤
 
 1. 将当前已验证改动形成正式提交，确认 001 零改动。
-2. 创建项目远端并推送 `master`，触发 `.github/workflows/ci.yml`。
+2. 确认公共远端 `TangCan/Verilite` 已建立并推送目标提交，触发 `.github/workflows/ci.yml`。
 3. 等待 `golden` 作业完成，检查以下步骤均为绿色：
    - Python golden / waveform / doc checker 自测；
    - 安装 Icarus Verilog；
@@ -76,14 +76,66 @@
 
 ## 6. 物理窗口与 B1—B5 验收步骤
 
-1. 准备 i5-12400 / 16GB / 1920×1080 Windows 参考机型。
-2. 记录 CPU、内存、GPU、系统版本、DPI、分辨率、电源模式和后台负载。
-3. 使用同一 release 构建执行 B1—B5，保存原始 JSON、日志和录屏。
-4. B1 按 100%↔50% 各 5 秒、垂直滚动 5 秒操作，记录实际呈现帧时间。
-5. B4 以“双击 exe → 主窗口可见”为起止，记录多次冷启动，不裁剪不利样本。
-6. 由测试人逐项填写实测值、阈值、结论、日期和签字。
-7. 未达标时登记缺陷，修复后回归；不得通过修改阈值规避。
+### 6.1 环境与构建固定
+
+1. 准备 i5-12400 / 16GB / 1920×1080 Windows 参考机型，关闭无关后台负载并记录电源模式。
+2. 记录 CPU、内存、GPU、系统版本、DPI、分辨率、Rust 版本和 Git 提交 SHA。
+3. 在同一提交上执行以下命令，所有原始结果写入独立目录 `target/reference-acceptance/`：
+
+```powershell
+New-Item -ItemType Directory -Force target/reference-acceptance | Out-Null
+git rev-parse HEAD | Out-File target/reference-acceptance/commit.txt
+rustc --version | Out-File target/reference-acceptance/environment.txt
+cargo --version | Out-File target/reference-acceptance/environment.txt -Append
+Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List | Out-File target/reference-acceptance/environment.txt -Append
+Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory | Format-List | Out-File target/reference-acceptance/environment.txt -Append
+Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | Format-List | Out-File target/reference-acceptance/environment.txt -Append
+cargo build --release --workspace
+cargo build --release -p verilite-tests --example runtime_bench
+```
+
+### 6.2 自动代理采集
+
+以下命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
+
+```powershell
+target/release/examples/runtime_bench.exe b1 target/reference-acceptance/b1-proxy.json
+cargo bench -p verilite-tests --bench b2_b3 -- --measurement-time 5 --warm-up-time 1 --sample-size 10
+Copy-Item -Recurse target/criterion target/reference-acceptance/criterion
+target/release/examples/runtime_bench.exe b5 target/reference-acceptance/b5.json
+$env:VERILITE_STARTUP_OUTPUT = "$PWD/target/reference-acceptance/b4-proxy.json"
+& target/release/verilite.exe
+```
+
+B4 代理命令会打开应用；看到 `b4-proxy.json` 后关闭应用。Criterion 的 B2 / B3 估计值位于 `target/reference-acceptance/criterion/`。
+
+### 6.3 B1 真实呈现补测
+
+1. 打开固定 B1 夹具，确认 1000 节点 / 2000 连线和 root / 子图导航正常。
+2. 使用帧采集或高帧率录屏，执行 100% 缩放 5 秒、50% 缩放 5 秒、垂直滚动 5 秒。
+3. 从录屏逐帧计算实际呈现帧时间，保存录屏、采帧脚本和原始 CSV。
+4. 记录 mean、peak 与掉帧情况；判定仍为帧时间 ≤16ms，不删减不利样本。
+
+### 6.4 B4 真实启动补测
+
+1. 完全退出应用，记录系统后台负载与缓存状态。
+2. 从双击 release exe 开始计时，到主窗口首次可见停止；重复至少 5 次。
+3. 保存逐次计时表、录屏和最不利样本；判定仍为 ≤2s。
+4. `b4-proxy.json` 只作为入口到首帧 UI 的补充证据，不替代上述真实窗口计时。
+
+### 6.5 B1—B5 记录与签收
+
+| 项目 | 阈值 | 原始证据 | 实测值 | 结论 | 测试人 / 日期 |
+|---|---:|---|---:|---|---|
+| B1 真实呈现 | ≤16ms | 录屏、采帧 CSV、`b1-proxy.json` | 待填 | 待签 | 待填 |
+| B2 仿真 10000 周期 | ≤1s | Criterion 原始估计 | 待填 | 待签 | 待填 |
+| B3 项目加载至可交互 | ≤1s | Criterion 原始估计、人工加载记录 | 待填 | 待签 | 待填 |
+| B4 双击到主窗口可见 | ≤2s | 5 次计时表、录屏、`b4-proxy.json` | 待填 | 待签 | 待填 |
+| B5 10000 周期后 RSS | ≤500MB | `b5.json`、任务管理器采样 | 待填 | 待签 | 待填 |
+
 8. 在桌面顶栏填写导出路径并点击「导出 Verilog」，确认当前 root / 子图目标正确；空路径、不可写路径与 emit 拒收均有诊断且不改工程与仿真状态。
+9. 由测试人逐项填写实测值、阈值、结论、日期和签字。
+10. 未达标时登记缺陷，修复后回归；不得通过修改阈值规避。
 
 ## 7. 缺陷与结论规则
 

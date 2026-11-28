@@ -1,5 +1,7 @@
 # Verilite
 
+仓库地址：<https://github.com/TangCan/Verilite>
+
 Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化编辑、四态仿真和波形观察；结构化 Verilog 导出由 `verilite-emit` 库提供，桌面顶栏可将当前图导出为 Verilog。
 
 ## 当前状态

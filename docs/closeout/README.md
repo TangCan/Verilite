@@ -61,7 +61,7 @@
 
 | 清单项 | 对应材料 | 覆盖程度 |
 |---|---|---|
-| 源代码、分支、Tag、打包脚本 | Git 仓库、Cargo workspace、CI workflow | 源码已在库；无 remote、无发布 Tag、无正式程序包 |
+| 源代码、分支、Tag、打包脚本 | Git 仓库、Cargo workspace、CI workflow | 源码已推送公共远端；无发布 Tag、无正式程序包 |
 | 代码规范 | Rustfmt、严格 Clippy、CI 门禁 | 部分覆盖，缺独立规范文档 |
 | 代码评审记录 | Git 提交历史、回归测试 | 部分覆盖，无正式 CR 记录 |
 | 第三方组件与许可证清单 | `Cargo.lock`、`deny.toml`、`licenses` CI 作业 | 部分覆盖，缺 cargo-deny 实跑报告与许可证原文 |
