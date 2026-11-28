@@ -24,6 +24,7 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **属性面板的一次「应用」必须是名称与参数的原子编辑**（002 §6.2.1、§7.1、§13.6；003 §10）。**不改 001**：hostile probe 将 DSP 合法改名与 width=0 组合，或改为重名并同时修改参数；旧面板先改名再设参数且忽略错误，模型与 revision 均留下部分提交。现新增 `GraphEditor::update_node` 和 `UpdateNode` 命令，共用改名 / 参数准备与快照；校验失败整条回滚名称、参数、端口、连线、`next_port_id` 与激励键迁移，revision / pending / 历史不变，成功时一次 undo / redo 同时处理名称和参数。Rust **758 → 763**，Python **88/88**、本机 Icarus **7/7 + VCD PASS**；T4-05 / M4 外部门不变。
 - **BRAM / DSP 必须完成 GUI 创建与参数编辑生命周期**（002 §13.6；003 §10）。**不改 001**：hostile probe 仅改名行为节点即触发伪 `ParamInvalid`，根因是属性面板把参数化节点当作无参数；调色板也未提供这两类节点。现补根图 / 子图拖出、BRAM depth / width 与 DSP width 编辑、草稿往返和端口重建，零参数仍由 core 原子拒绝。Rust **754 → 758**，Python **88/88**、本机 Icarus **7/7 + VCD PASS**；T4-05 / M4 外部门不变。
 - **golden 临时目录创建失败必须点名并非零退出**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 让 `TemporaryDirectory` 抛出 `PermissionError`，旧检查器直接逃逸 traceback。现捕获创建阶段 `OSError`，输出 `FAIL: cannot create golden temporary directory: <原因>` 并以退出码 1 返回，不启动 Icarus；缺输入与缺工具优先级不变。golden 回归 **14 → 15**，golden / 波形双检查器 **73** 条，三套检查器 **88/88**；外部验收门不变，T4-05 / M4 保持开放。
 - **golden 起始 UTF-8 BOM 必须接受**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 在合成 golden 表首写入 `EF BB BF`，旧检查器按普通 UTF-8 解码后把 BOM 并入首 tick，输出 `FAIL: synthetic: Icarus output differs from synthetic.golden.txt` 并以退出码 1 误拒。现以 `utf-8-sig` 读取，普通 UTF-8 与一个起始 BOM 均接受，规范化、diff、空表、非 UTF-8 与退出码口径不变。golden 回归 **13 → 14**，golden / 波形双检查器 **72** 条，三套检查器 **87/87**；外部验收门不变，T4-05 / M4 保持开放。
@@ -129,6 +130,9 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 - **为让「剩余跨帧保留」可判定而补的接口**：`advance_run()`（跨帧续跑入口，无进行中的运行时返回 `Ok(StepOutcome::empty())` 且不报错）、`pending_cycles()`（剩余步数只读读数）。002 v0.17 只写了「剩余跨帧保留」，既无续跑入口也无读数，属真实接口缺口。
 
 ### Changed
+- **002 v1.04 → v1.05**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：属性草稿原子提交版。§6.2.1 增 `update_node` 语义，§7.1 增 `UpdateNode` 命令与正反快照，§12.5 / §13.6 与文末同步 **763 passed**。外部验收门不变。**001 零改动，未新增第三方依赖。**
+- **003 v0.93 → v0.94**（002 v1.04 → **v1.05**）：T4-01 增原子草稿判据，T4-05 当前行与新 v0.94 进展记录同步 **763 passed**。任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改。
+- **实现代码**：`verilite-core/src/editor.rs` 新增 `UpdateNode`、`prepare_rename` / `prepare_params` 与共享 apply / undo 操作；`verilite-app/src/ui/properties.rs` 将一次「应用」改为单次 `update_node`；core、`node_editing.rs` 与 `graphs_panel.rs` 共补 **5** 条原子回滚、单步撤销 / 重做与真实 GUI 回归。
 - **002 v1.03 → v1.04**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：BRAM / DSP GUI 生命周期收口版。§13.3 调色板读数改为根图 **31** / 子图 **28**，§13.6 补齐创建、参数编辑、端口重建、零参数原子拒绝与改名保参数口径，当前 Rust 计数 **754 → 758**。外部验收门不变。**001 零改动，未新增第三方依赖。**
 - **003 v0.92 → v0.93**（002 v1.03 → **v1.04**）：T4-01 增 GUI 生命周期验收，T4-05 当前行与新 v0.93 进展记录同步 **758 passed**。任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改。
 - **实现代码**：`verilite-app/src/ui/palette.rs` 增加 `BEHAVIOR_KINDS`；`properties.rs` 增加 BRAM / DSP 字段、`usize` depth 解析与草稿往返；`node_editing.rs` / `palette_drop.rs` 新增参数保留、端口重建、零参数原子拒绝和真实拖出回归。

@@ -281,6 +281,81 @@ fn zero_behavior_parameters_are_rejected_atomically() {
 }
 
 #[test]
+fn invalid_params_roll_back_the_whole_draft() {
+    let mut e = handle();
+    let mut sink = DiagnosticSink::new();
+    let id = add(
+        &mut e,
+        NodeKind::Dsp,
+        "mac",
+        palette::default_params(NodeKind::Dsp),
+    );
+    let before = e.project().clone();
+    let revision = e.revision();
+    let pending = e.is_pending();
+    let mut d = draft_of(&e, id);
+    d.name = "renamed".into();
+    d.fields = Fields::Dsp { width: "0".into() };
+    apply_draft(&mut e, &mut sink, id, &d);
+
+    assert_eq!(e.project(), &before, "非法参数不得留下部分改名");
+    assert_eq!(e.revision(), revision);
+    assert_eq!(e.is_pending(), pending);
+    assert_eq!(codes(&sink), vec![DiagCode::ParamInvalid]);
+}
+
+#[test]
+fn duplicate_name_rolls_back_parameter_changes() {
+    let mut e = handle();
+    let mut sink = DiagnosticSink::new();
+    let id = add(
+        &mut e,
+        NodeKind::Dsp,
+        "mac",
+        palette::default_params(NodeKind::Dsp),
+    );
+    add(&mut e, NodeKind::Not, "taken", PrimitiveParams::None);
+    let before = e.project().clone();
+    let revision = e.revision();
+    let pending = e.is_pending();
+    let mut d = draft_of(&e, id);
+    d.name = "taken".into();
+    d.fields = Fields::Dsp { width: "12".into() };
+    apply_draft(&mut e, &mut sink, id, &d);
+
+    assert_eq!(e.project(), &before, "冲突改名不得留下部分参数修改");
+    assert_eq!(e.revision(), revision);
+    assert_eq!(e.is_pending(), pending);
+    assert_eq!(codes(&sink), vec![DiagCode::Other]);
+}
+
+#[test]
+fn accepted_draft_is_one_undoable_command() {
+    let mut e = handle();
+    let mut sink = DiagnosticSink::new();
+    let id = add(
+        &mut e,
+        NodeKind::Dsp,
+        "mac",
+        palette::default_params(NodeKind::Dsp),
+    );
+    let before = e.project().clone();
+    let revision = e.revision();
+    let mut d = draft_of(&e, id);
+    d.name = "multiplier".into();
+    d.fields = Fields::Dsp { width: "12".into() };
+    apply_draft(&mut e, &mut sink, id, &d);
+    let after = e.project().clone();
+
+    assert_eq!(codes(&sink), vec![]);
+    assert_eq!(e.revision(), revision + 1, "一次草稿只能提交一个命令");
+    e.editor().undo().unwrap();
+    assert_eq!(e.project(), &before, "一次撤销须同时回退改名和参数");
+    e.editor().redo().unwrap();
+    assert_eq!(e.project(), &after, "一次重做须同时恢复改名和参数");
+}
+
+#[test]
 fn fresh_names_never_collide() {
     let mut e = handle();
     let a = palette::fresh_name(e.project(), 0, NodeKind::Not);

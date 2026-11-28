@@ -415,6 +415,36 @@ fn renaming_an_instance_migrates_the_whole_subtree_of_stimulus_keys() {
 }
 
 #[test]
+fn applying_an_invalid_dsp_draft_keeps_the_original_node() {
+    let mut g = Gui::new(project());
+    let out = g.settle();
+    let button = palette_button(&out, NodeKind::Dsp);
+    g.drag(button, Pos2::new(460.0, 420.0));
+    g.canvas.selected().unwrap();
+    let before = g.editor.project().clone();
+    let revision = g.editor.revision();
+    let out = g.settle();
+    let name = find_all(&out, "dsp_0")
+        .into_iter()
+        .find(|p| p.x > 1000.0)
+        .unwrap();
+    type_into(&mut g, name, "renamed");
+    let out = g.settle();
+    let width = find_text(&out, "width") + egui::vec2(50.0, 6.0);
+    type_into(&mut g, width, "0");
+    let out = g.settle();
+    tap(&mut g, &out, "应用");
+
+    assert_eq!(g.editor.project(), &before, "点击应用不得留下部分草稿");
+    assert_eq!(g.editor.revision(), revision);
+    assert!(
+        g.sink.iter().any(|d| d.code == DiagCode::ParamInvalid),
+        "非法 DSP 位宽应给出 ParamInvalid：{:?}",
+        g.sink.iter().map(|d| d.code).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn renaming_an_instance_onto_an_existing_name_is_refused_and_keeps_the_keys() {
     let (mut g, _) = gui_with_sub("adder");
     g.editor

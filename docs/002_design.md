@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v1.04（与需求文档 v0.5.13 配套）
+**版本**：v1.05（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
 **状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；CI 实跑、物理窗口测量与人工签收仍未取得，T4-05 / M4 保持开放。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
@@ -719,6 +719,7 @@ impl<'a> GraphEditor<'a> {
     pub fn remove_node(&mut self, graph: GraphId, id: NodeId) -> Result<(), EditError>;
     pub fn rename_node(&mut self, graph: GraphId, id: NodeId, new_name: &str) -> Result<(), EditError>;
     pub fn set_params(&mut self, graph: GraphId, id: NodeId, params: PrimitiveParams) -> Result<(), EditError>;
+    pub fn update_node(&mut self, graph: GraphId, id: NodeId, new_name: &str, params: PrimitiveParams) -> Result<(), EditError>;
     pub fn move_node(&mut self, graph: GraphId, id: NodeId, pos: [f32; 2]) -> Result<(), EditError>;
 
     pub fn connect(&mut self, graph: GraphId, from: (NodeId, PortId), to: (NodeId, PortId)) -> Result<WireId, EditError>;
@@ -751,6 +752,7 @@ impl<'a> GraphEditor<'a> {
 - `rename_node` 触发 `StimulusConfig` 键迁移（FR-CG-16）；Submodule 改名是前缀递归迁移。
 - `remove_node` 触发级联删除；对 Submodule 实例不删子图（OQ-15）；同时将该实例的 `InstancePath` 加入 `removed_instance_keys`（见 §7.1 `RemoveNode.added_removed_key`）。
 - `set_params` 对 `Dff` 执行归一化与位宽校验；不合法报 `DffParamsInvalid`。对 `Lut` 检查真值表是否含 X；含 X 报 `LutXTableUnsupported`。对 `Bram` 要求 depth / width 均非零，对 `Dsp` 要求 width 非零；参数类别必须与节点类别匹配，并按 §7.10 的完整端口契约重建与校验，非法参数或端口报 `ParamInvalid`。
+- **`update_node` 是名称与参数的原子编辑入口**：先完成重名 / 激励迁移冲突检查与参数准备，再以单个 `UpdateNode` 命令提交；增量校验出现 Error 时整条回滚，包括名称、参数、端口、被移除连线、`next_port_id` 与 `StimulusConfig` 键迁移，且不推进 revision、不进入历史。名字未变时退化为 `set_params`，单独 `rename_node` / `set_params` 的公开语义不变。属性面板的一次「应用」只调用此入口。
 - `add_node` 对 `Clock/Reset/Enable` 在子图报 `SourceNodeNotRoot`；root 第二个 primary 报 `PrimaryClockConflict`；root 边界非 Data 或保留名报 `ParamInvalid`。
 - `recover_removed_key` 与 `clear_removed_key` 是 FR-GUI-24「恢复」/「清理」的唯一内核入口：两者都**只丢弃 `removed_instance_keys` 条目，不回填激励值**（值在删除时已随快照移除，§7.1 `RemoveNode.removed_stimulus_keys`）。「恢复」的准入 = 路径当前解析到的节点是 `NodeKind::Submodule` 且其 `SubmoduleRef.graph == key.graph`（§7.8 匹配口径），不满足报 `ParamInvalid` 并返回 `EditError::Diagnostic`；「清理」不做该前置。**不新增 `Change` 变体**：两者复用 `Change::StimulusSet { path }`，其 `incremental_scope` 是工程级、回落到全量 `check_project`，故条目移除后该路径不再出 `StimulusKeyOrphaned`（§9.2）。二者都是 `Command::DropRemovedKey { index, key }`：记 `Vec` 下标，undo 原位插回。
 - `encapsulate` 将选中节点封装为子图（FR-GUI-18，阶段 2 的 T2-10 已交付）：选中的节点整体迁入新建子图 `child`，父图原位生成一个 `Submodule` 实例 `inst`（图名 / 实例名由调用方给，空名回落口径见 §7.7 多选与封装条）。**完全落在组内的连线随节点迁入且 `WireId` 不变**；穿越边界的连线保留在父图（同样 `WireId` 不变），只把组内那一端重写到 `inst` 的新端口，子图内自边界节点到原节点补一条连线。子图按需合成边界 `Input`/`Output`：命名取远端对应节点名（需求 §7.7 规则三 `boundary_port_name(node) = node.name`，撞名加 `_2`/`_3` 后缀），`PortKind` 继承被它接管的组内端口而不是重新推断（`Clock` 边界封装后仍是 `Clock`）。拒收三类：`ids` 为空、含未知 `NodeId`、含 `Input`/`Output`/`Clock`/`Reset`/`Enable`——封走边界或 root 源节点会留下悬空端口与漂移的 `StimulusConfig` 键。命令与快照见 §7.1 `Encapsulate`，GUI 侧的成组与入口见 §7.7，交付判据见 §13.4。
@@ -1266,7 +1268,7 @@ impl DiagnosticSink {
 
 ### 7.1 图编辑与撤销/重做
 
-**Command 变体**：`AddNode`、`RemoveNode`、`RenameNode`、`SetParams`、`MoveNode`、`Connect`、`Disconnect`、`CreateSubgraph`、`DeleteSubgraph`、`InstantiateSubmodule`、`Encapsulate`、`SetStimulus`、`DropRemovedKey`。
+**Command 变体**：`AddNode`、`RemoveNode`、`RenameNode`、`SetParams`、`UpdateNode`、`MoveNode`、`Connect`、`Disconnect`、`CreateSubgraph`、`DeleteSubgraph`、`InstantiateSubmodule`、`Encapsulate`、`SetStimulus`、`DropRemovedKey`。
 
 三个载重变体的字段形态（散文，不是可直接编译的 Rust）：
 
@@ -1285,6 +1287,7 @@ Encapsulate { parent, child, prev_parent, next_parent, next_child, prev_next_gra
 - undo 时按原 ID 插回。
 - 被删除对象（节点、连线、端口、LayoutData、StimulusConfig 键、`removed_instance_keys` 条目）保存完整快照。
 - `RenameNode` 的 undo 反向迁移名称。
+- **`UpdateNode` 的 undo 先恢复参数 / 端口 / 连线与 `next_port_id`，再恢复名称并反向迁移激励键**；redo 按同一快照恢复两侧。成功提交只占一个历史条目，失败提交不得留下任何部分状态。
 - `DeleteSubgraph` 的 undo 恢复被级联清理的 `removed_instance_keys`（FR-CG-13）。
 - **`RemoveNode` 删除 Submodule 实例时新增的 `removed_instance_keys` 条目必须记录在 `added_removed_key`，undo 时移除（§7.8）；删除非 Submodule 节点时为 `None`。**
 - **`DropRemovedKey { index, key }`（§6.2.1 的「恢复」/「清理」）记 `Vec` 下标而非仅记 key**：undo 时 `insert(index, key)` 原位放回，否则同一路径多条不同 graph 的条目会因 push 到末尾而改变顺序，破坏严格等价。
@@ -2017,7 +2020,7 @@ V1—V5 各有一份 Icarus testbench、golden 表与 Rust 对照；组合夹具
 
 ### 12.5 CI
 
-- `cargo test`：全部单元测试 + golden 回归 + 互逆测试。
+- `cargo test`：全部单元测试 + golden 回归 + 互逆测试。2026-11-28 本机全量 **53 个测试二进制 / 45 个非空套件 / 763 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 workspace build 通过。
 - golden：Ubuntu 先以 `python -m unittest discover -s tools -p "test_*.py"` 执行三套检查器合计 **88** 条回归测试（golden **15** / 波形 **58** / 文档 **15**），再安装 Icarus Verilog；随后以 `python tools/check_golden.py` 独立生成并对比 counter4 / V1—V5 / T4_05_behavior 七例，以 `python tools/check_waveform.py` 做 VCD / CSV 三源对照，最后用 Rust 跑 `t4_05_golden` / `t4_05_behavior` / `phase1a_counter`；任一步失败即阻塞该 job。
 - `cargo deny`：许可证（NFR-11）。
 - fuzz：每 PR **60 s**、nightly **1 h**，解析器与图编辑 API 的黑盒变异 campaign；口径与实测见 §12.4。
@@ -2106,7 +2109,7 @@ emit：逐 NodeKind 映射（T3-11~T3-16）、端口名规则、导出顺序；�
 
 BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
-**T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。GUI 生命周期已补齐：BRAM / DSP 可从根图与子图调色板拖出，属性面板可编辑 BRAM `depth` / `width` 与 DSP `width`，合法变更经既有 `set_params` 语义重建端口，零 depth / width 由 core 增量校验原子拒绝并报 `ParamInvalid`；仅改名时保留原行为参数且不再产生伪诊断。回归落 `verilite-app/tests/palette_drop.rs` 与 `node_editing.rs`。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。
+**T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。GUI 生命周期已补齐：BRAM / DSP 可从根图与子图调色板拖出，属性面板可编辑 BRAM `depth` / `width` 与 DSP `width`，合法变更经属性面板单次 `update_node` 原子提交并按 `set_params` 语义重建端口，零 depth / width 由 core 增量校验整条拒绝并报 `ParamInvalid`；仅改名时保留原行为参数且不再产生伪诊断。一次「应用」同时携带名称与参数，非法参数或重名冲突均回滚整份草稿与激励键迁移，成功时只生成一个可撤销 / 重做命令。回归落 `verilite-app/tests/palette_drop.rs`、`node_editing.rs` 与 `graphs_panel.rs`，core 另有校验失败全量回滚回归。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。
 
 **T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。
 
@@ -2118,7 +2121,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **TX-03 已交付自动基准**：B1/B2 固定夹具与生成器、B2/B3 criterion、B1/B4/B5 app 侧测量、启动与 RSS 打点、Windows nightly 趋势工作流均已落地；夹具形状、JSON 字节一致与 B2 推进共 **4** 条单测通过。为把 B2 从约 2.40s 降到 **0.846s**，仿真内核改为同 tick 双堆、共享实例路径、预计算输出 / 输入 / 控制 net 索引、`SmallVec` 位运算、复用求值缓冲与稠密 / 稀疏混合 ID 存储；波形历史改为查询时才 `make_contiguous`，公开查询因此需要 `&mut self`。本机自动测量五项均在阈值内，详见 §11.5；全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**。**边界**：B1 无头 UI 与 B4 首帧 CPU 代理不替代物理窗口，B5 是采样 RSS 而非峰值分配审计；TX-03 只交付测量与优化，不关闭 T4-05 或 M4。
 
-**T4-05 进展（2026-11-28，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **88/88**（golden **15** / 波形 **58** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、声明阶段多余字段向量、倒序 golden 样本与未知 VCD dump 指令均被拒绝，`$dumpvars` / `$dumpall` / `$dumpoff` / `$dumpon` 及同行 `$end` 形式均按 VCD 语义放行，golden 起始 UTF-8 BOM 已兼容，golden 临时目录创建失败已收口。全仓 **53 个测试二进制 / 45 个非空套件 / 758 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：Ubuntu CI 的七例文本 golden、VCD 三源对照与相关 Rust 套件实跑证据；B1 / B4 物理窗口测量和 B1—B5 人工签收。
+**T4-05 进展（2026-11-28，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **88/88**（golden **15** / 波形 **58** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、声明阶段多余字段向量、倒序 golden 样本与未知 VCD dump 指令均被拒绝，`$dumpvars` / `$dumpall` / `$dumpoff` / `$dumpon` 及同行 `$end` 形式均按 VCD 语义放行，golden 起始 UTF-8 BOM 已兼容，golden 临时目录创建失败已收口。全仓 **53 个测试二进制 / 45 个非空套件 / 763 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：Ubuntu CI 的七例文本 golden、VCD 三源对照与相关 Rust 套件实跑证据；B1 / B4 物理窗口测量和 B1—B5 人工签收。
 
 **验收（当前未全部满足）**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
@@ -2306,7 +2309,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v1.04 |
+| 本文档版本 | v1.05 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2349,4 +2352,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v1.04 是 **BRAM / DSP GUI 生命周期收口、VCD 头部兼容、分行 timescale 空白、畸形向量拒绝与 string / real 类型配对校验收口、golden UTF-8 BOM 兼容、golden UTF-8 BOM 兼容、golden 临时目录创建失败收口与证据登记版**，与需求 v0.5.13 配套，**001 零改动**。本机 Icarus Verilog 14.0 实跑七例文本 golden **7/7 PASS**、T4-05 VCD 三源对照 **PASS**；三套 Python 检查器 **88/88**（golden **15** / 波形 **58** / 文档 **15**），golden / 波形双检查器 **73** 条。无关 `real` 值变化须为 ASCII 十进制词法并校验结构与标识符，real 声明与非 real 声明、string 声明与非 string 声明不得错配值变化类型，错配以点名 FAIL 和退出码 1 阻塞，畸形向量值变化统一拒绝，声明阶段多余字段向量亦拒绝；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释给出 `FAIL: VCD comment is missing $end` 并以退出码 1 阻塞；标准 dump 控制指令及同行 `$end` 形式、未知 `$dumpunknown`、倒序 golden 与相同 tick 重复样本口径不变。全仓 **53 个测试二进制 / 45 个非空套件 / 758 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。§7.2 的信号事件落地重解析契约、§7.10 / §12.2 / §12.3 / §12.5 / §13.6 的 V1—V5、BRAM / DSP、VCD / CSV 对照与失败路径继续有效；§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05 / M4 仍未验收**：Ubuntu CI 实跑、B1/B4 物理窗口与 B1—B5 人工签收未完成。FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v1.05 是 **属性草稿原子提交、BRAM / DSP GUI 生命周期与 VCD / golden 校验收口版**，与需求 v0.5.13 配套，**001 零改动**。属性面板一次「应用」经 `GraphEditor::update_node` 生成单个 `UpdateNode` 命令；非法参数或重名冲突时，名称、参数、端口、连线、`next_port_id` 与激励键迁移整条回滚，revision 与历史不变，成功时一次 undo / redo 同时恢复名称和参数。core、`node_editing` 与真实 egui `graphs_panel` 共补 **5** 条回归，Rust 全仓 **53 个测试二进制 / 45 个非空套件 / 763 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。本机 Icarus Verilog 14.0 七例文本 golden **7/7 PASS**、T4-05 VCD 三源对照 **PASS**；三套 Python 检查器 **88/88**（golden **15** / 波形 **58** / 文档 **15**），golden / 波形双检查器 **73** 条。此前 VCD 类型配对、畸形向量、分行声明 / 结束标记、重复 timescale、dump 控制指令与 golden BOM / 临时目录失败口径继续有效。§7.2 的信号事件落地重解析契约与 §7.10 / §12.2 / §12.3 / §12.5 / §13.6 的对照及失败路径继续有效；§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05 / M4 仍未验收**：Ubuntu CI 实跑、B1/B4 物理窗口与 B1—B5 人工签收未完成。FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

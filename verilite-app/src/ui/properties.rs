@@ -359,8 +359,7 @@ pub fn apply(
             return;
         }
     };
-    let _ = editor.editor().rename_node(graph, id, &draft.name);
-    let _ = editor.editor().set_params(graph, id, params);
+    let _ = editor.editor().update_node(graph, id, &draft.name, params);
     sink.push_many(editor.take_diagnostics());
 }
 

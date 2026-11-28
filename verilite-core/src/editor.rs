@@ -644,6 +644,20 @@ pub enum EditCommand {
         prev_next_port: u64,
         new_next_port: u64,
     },
+    UpdateNode {
+        graph: GraphId,
+        id: NodeId,
+        old_name: String,
+        new_name: String,
+        migrated: Vec<(Slot, InstancePath, InstancePath)>,
+        old_params: PrimitiveParams,
+        new_params: PrimitiveParams,
+        old_ports: Vec<(PortId, Port)>,
+        new_ports: Vec<(PortId, Port)>,
+        removed_wires: Vec<(WireId, Wire)>,
+        prev_next_port: u64,
+        new_next_port: u64,
+    },
     MoveNode {
         graph: GraphId,
         id: NodeId,
@@ -718,6 +732,67 @@ fn erase_node(g: &mut CircuitGraph, id: NodeId, ports: &[(PortId, Port)]) {
     g.rebuild_name_index();
 }
 
+fn apply_rename(
+    project: &mut Project,
+    graph: GraphId,
+    id: NodeId,
+    new_name: &str,
+    migrated: &[(Slot, InstancePath, InstancePath)],
+) {
+    let g = project.graphs.get_mut(&graph).expect("graph exists");
+    g.nodes.get_mut(&id).expect("node exists").name = new_name.to_owned();
+    g.rebuild_name_index();
+    migrate(project, migrated, false);
+}
+
+fn apply_params(
+    g: &mut CircuitGraph,
+    id: NodeId,
+    new_params: &PrimitiveParams,
+    old_ports: &[(PortId, Port)],
+    new_ports: &[(PortId, Port)],
+    removed_wires: &[(WireId, Wire)],
+    new_next_port: u64,
+) {
+    for (pid, _) in old_ports {
+        g.ports.remove(pid);
+    }
+    for (pid, p) in new_ports {
+        g.ports.insert(*pid, p.clone());
+    }
+    for (wid, _) in removed_wires {
+        g.wires.remove(wid);
+    }
+    let n = g.nodes.get_mut(&id).expect("node exists");
+    n.params = new_params.clone();
+    n.ports = new_ports.iter().map(|(pid, _)| *pid).collect();
+    g.next_port_id = new_next_port;
+}
+
+fn undo_params(
+    g: &mut CircuitGraph,
+    id: NodeId,
+    old_params: &PrimitiveParams,
+    old_ports: &[(PortId, Port)],
+    new_ports: &[(PortId, Port)],
+    removed_wires: &[(WireId, Wire)],
+    prev_next_port: u64,
+) {
+    for (pid, _) in new_ports {
+        g.ports.remove(pid);
+    }
+    for (pid, p) in old_ports {
+        g.ports.insert(*pid, p.clone());
+    }
+    for (wid, w) in removed_wires {
+        g.wires.insert(*wid, w.clone());
+    }
+    let n = g.nodes.get_mut(&id).expect("node exists");
+    n.params = old_params.clone();
+    n.ports = old_ports.iter().map(|(pid, _)| *pid).collect();
+    g.next_port_id = prev_next_port;
+}
+
 impl Command for EditCommand {
     fn apply(&self, project: &mut Project) {
         match self {
@@ -761,10 +836,7 @@ impl Command for EditCommand {
                 migrated,
                 ..
             } => {
-                let g = project.graphs.get_mut(graph).expect("graph exists");
-                g.nodes.get_mut(id).expect("node exists").name = new_name.clone();
-                g.rebuild_name_index();
-                migrate(project, migrated, false);
+                apply_rename(project, *graph, *id, new_name, migrated);
             }
             Self::SetParams {
                 graph,
@@ -777,19 +849,39 @@ impl Command for EditCommand {
                 ..
             } => {
                 let g = project.graphs.get_mut(graph).expect("graph exists");
-                for (pid, _) in old_ports {
-                    g.ports.remove(pid);
-                }
-                for (pid, p) in new_ports {
-                    g.ports.insert(*pid, p.clone());
-                }
-                for (wid, _) in removed_wires {
-                    g.wires.remove(wid);
-                }
-                let n = g.nodes.get_mut(id).expect("node exists");
-                n.params = new_params.clone();
-                n.ports = new_ports.iter().map(|(pid, _)| *pid).collect();
-                g.next_port_id = *new_next_port;
+                apply_params(
+                    g,
+                    *id,
+                    new_params,
+                    old_ports,
+                    new_ports,
+                    removed_wires,
+                    *new_next_port,
+                );
+            }
+            Self::UpdateNode {
+                graph,
+                id,
+                new_name,
+                migrated,
+                new_params,
+                old_ports,
+                new_ports,
+                removed_wires,
+                new_next_port,
+                ..
+            } => {
+                apply_rename(project, *graph, *id, new_name, migrated);
+                let g = project.graphs.get_mut(graph).expect("graph exists");
+                apply_params(
+                    g,
+                    *id,
+                    new_params,
+                    old_ports,
+                    new_ports,
+                    removed_wires,
+                    *new_next_port,
+                );
             }
             Self::MoveNode { graph, id, new, .. } => {
                 let g = project.graphs.get_mut(graph).expect("graph exists");
@@ -926,19 +1018,42 @@ impl Command for EditCommand {
                 ..
             } => {
                 let g = project.graphs.get_mut(graph).expect("graph exists");
-                for (pid, _) in new_ports {
-                    g.ports.remove(pid);
-                }
-                for (pid, p) in old_ports {
-                    g.ports.insert(*pid, p.clone());
-                }
-                for (wid, w) in removed_wires {
-                    g.wires.insert(*wid, w.clone());
-                }
-                let n = g.nodes.get_mut(id).expect("node exists");
-                n.params = old_params.clone();
-                n.ports = old_ports.iter().map(|(pid, _)| *pid).collect();
-                g.next_port_id = *prev_next_port;
+                undo_params(
+                    g,
+                    *id,
+                    old_params,
+                    old_ports,
+                    new_ports,
+                    removed_wires,
+                    *prev_next_port,
+                );
+            }
+            Self::UpdateNode {
+                graph,
+                id,
+                old_name,
+                migrated,
+                old_params,
+                old_ports,
+                new_ports,
+                removed_wires,
+                prev_next_port,
+                ..
+            } => {
+                let g = project.graphs.get_mut(graph).expect("graph exists");
+                undo_params(
+                    g,
+                    *id,
+                    old_params,
+                    old_ports,
+                    new_ports,
+                    removed_wires,
+                    *prev_next_port,
+                );
+                let g = project.graphs.get_mut(graph).expect("graph exists");
+                g.nodes.get_mut(id).expect("node exists").name = old_name.clone();
+                g.rebuild_name_index();
+                migrate(project, migrated, true);
             }
             Self::MoveNode { graph, id, old, .. } => {
                 let g = project.graphs.get_mut(graph).expect("graph exists");
@@ -1056,6 +1171,7 @@ impl Command for EditCommand {
             }
             Self::RenameNode { graph, id, .. }
             | Self::SetParams { graph, id, .. }
+            | Self::UpdateNode { graph, id, .. }
             | Self::MoveNode { graph, id, .. } => {
                 vec![EntityRef::Graph(*graph), EntityRef::Node(*id)]
             }
@@ -1334,6 +1450,22 @@ fn unique_name(taken: &mut HashSet<String>, base: &str) -> String {
     cand
 }
 
+struct RenameParts {
+    old_name: String,
+    new_name: String,
+    migrated: Vec<(Slot, InstancePath, InstancePath)>,
+}
+
+struct ParamsParts {
+    old_params: PrimitiveParams,
+    new_params: PrimitiveParams,
+    old_ports: Vec<(PortId, Port)>,
+    new_ports: Vec<(PortId, Port)>,
+    removed_wires: Vec<(WireId, Wire)>,
+    prev_next_port: u64,
+    new_next_port: u64,
+}
+
 pub struct GraphEditor<'a> {
     project: &'a mut Project,
     history: &'a mut CommandHistory,
@@ -1448,6 +1580,104 @@ impl<'a> GraphEditor<'a> {
         id: NodeId,
         new_name: &str,
     ) -> Result<(), EditError> {
+        let Some(parts) = self.prepare_rename(graph, id, new_name)? else {
+            return Ok(());
+        };
+        let cmd = EditCommand::RenameNode {
+            graph,
+            id,
+            old_name: parts.old_name,
+            new_name: parts.new_name.clone(),
+            migrated: parts.migrated,
+        };
+        self.commit(
+            cmd,
+            Change::NodeRenamed {
+                graph,
+                id,
+                new_name: parts.new_name,
+            },
+        )
+    }
+
+    pub fn update_node(
+        &mut self,
+        graph: GraphId,
+        id: NodeId,
+        new_name: &str,
+        params: PrimitiveParams,
+    ) -> Result<(), EditError> {
+        let Some(rename) = self.prepare_rename(graph, id, new_name)? else {
+            return self.set_params(graph, id, params);
+        };
+        let ParamsParts {
+            old_params,
+            new_params,
+            old_ports,
+            new_ports,
+            removed_wires,
+            prev_next_port,
+            new_next_port,
+        } = self.prepare_params(graph, id, params)?;
+        let cmd = EditCommand::UpdateNode {
+            graph,
+            id,
+            old_name: rename.old_name,
+            new_name: rename.new_name.clone(),
+            migrated: rename.migrated,
+            old_params,
+            new_params,
+            old_ports,
+            new_ports,
+            removed_wires,
+            prev_next_port,
+            new_next_port,
+        };
+        self.commit(
+            cmd,
+            Change::NodeRenamed {
+                graph,
+                id,
+                new_name: rename.new_name,
+            },
+        )
+    }
+
+    pub fn set_params(
+        &mut self,
+        graph: GraphId,
+        id: NodeId,
+        params: PrimitiveParams,
+    ) -> Result<(), EditError> {
+        let ParamsParts {
+            old_params,
+            new_params,
+            old_ports,
+            new_ports,
+            removed_wires,
+            prev_next_port,
+            new_next_port,
+        } = self.prepare_params(graph, id, params)?;
+        let cmd = EditCommand::SetParams {
+            graph,
+            id,
+            old_params,
+            new_params,
+            old_ports,
+            new_ports,
+            removed_wires,
+            prev_next_port,
+            new_next_port,
+        };
+        self.commit(cmd, Change::ParamsSet { graph, id })
+    }
+
+    fn prepare_rename(
+        &mut self,
+        graph: GraphId,
+        id: NodeId,
+        new_name: &str,
+    ) -> Result<Option<RenameParts>, EditError> {
         let old_name = {
             let g = self
                 .project
@@ -1461,7 +1691,7 @@ impl<'a> GraphEditor<'a> {
                 .clone()
         };
         if old_name == new_name {
-            return Ok(());
+            return Ok(None);
         }
         let paths = instance_paths(self.project, graph, &old_name);
         let mut migrated: Vec<(Slot, InstancePath, InstancePath)> = Vec::new();
@@ -1476,29 +1706,19 @@ impl<'a> GraphEditor<'a> {
         if let Some(d) = migration_conflict(self.project, &migrated) {
             return Err(self.reject(d));
         }
-        let cmd = EditCommand::RenameNode {
-            graph,
-            id,
+        Ok(Some(RenameParts {
             old_name,
             new_name: new_name.into(),
             migrated,
-        };
-        self.commit(
-            cmd,
-            Change::NodeRenamed {
-                graph,
-                id,
-                new_name: new_name.into(),
-            },
-        )
+        }))
     }
 
-    pub fn set_params(
-        &mut self,
+    fn prepare_params(
+        &self,
         graph: GraphId,
         id: NodeId,
         params: PrimitiveParams,
-    ) -> Result<(), EditError> {
+    ) -> Result<ParamsParts, EditError> {
         let params = normalize_params(params);
         let (kind, old_params, old_ports, prev_next_port) = {
             let g = self
@@ -1548,9 +1768,7 @@ impl<'a> GraphEditor<'a> {
                 dropped.contains(&w.from.1) || dropped.contains(&w.to.1)
             })
         };
-        let cmd = EditCommand::SetParams {
-            graph,
-            id,
+        Ok(ParamsParts {
             old_params,
             new_params: params,
             old_ports,
@@ -1558,8 +1776,7 @@ impl<'a> GraphEditor<'a> {
             removed_wires,
             prev_next_port,
             new_next_port: next,
-        };
-        self.commit(cmd, Change::ParamsSet { graph, id })
+        })
     }
 
     pub fn move_node(
@@ -2405,6 +2622,39 @@ mod tests {
             e.undo().unwrap();
         }
         assert_eq!(p, before);
+    }
+
+    #[test]
+    fn rejected_update_restores_name_params_and_stimulus() {
+        let (mut p, mut h, mut r, mut d) = fixture();
+        let id = {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let id = e
+                .add_node(0, NodeKind::Input, "d", boundary(PortKind::Data))
+                .unwrap();
+            e.set_input(
+                InstancePath::root("d"),
+                LogicVec::from_slice(&[Logic4::One]),
+            )
+            .unwrap();
+            id
+        };
+        let before = p.clone();
+        let revision = r;
+        let history_len = h.len();
+        {
+            let mut e = editor(&mut p, &mut h, &mut r, &mut d);
+            let err = e
+                .update_node(0, id, "renamed", boundary(PortKind::Clock))
+                .unwrap_err();
+            assert!(matches!(
+                err,
+                EditError::Diagnostic(ref diag) if diag.code == DiagCode::ParamInvalid
+            ));
+        }
+        assert_eq!(p, before, "校验失败须回滚改名、参数和激励键迁移");
+        assert_eq!(r, revision);
+        assert_eq!(h.len(), history_len);
     }
 
     #[test]
