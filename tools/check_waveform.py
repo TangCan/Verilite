@@ -170,12 +170,16 @@ def parse_vcd(text):
         if line == "$timescale":
             if dump:
                 raise ValueError("VCD timescale declaration appears after $enddefinitions")
+            if timescale is not None:
+                raise ValueError("duplicate VCD timescale declaration")
             timescale_pending = True
             continue
         match = TIMESCALE.match(line)
         if match:
             if dump:
                 raise ValueError("VCD timescale declaration appears after $enddefinitions")
+            if timescale is not None:
+                raise ValueError("duplicate VCD timescale declaration")
             timescale = match.group(1)
             continue
         match = VAR.match(line)

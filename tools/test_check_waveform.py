@@ -141,6 +141,34 @@ class WaveformCheckerTests(unittest.TestCase):
         self.assertIn("FAIL: VCD timescale is missing $end", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
 
+    def test_vcd_rejects_duplicate_timescale_declarations(self):
+        committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
+        for first in ("1ns", "1ps"):
+            duplicate = committed.replace(
+                "$timescale 1ns $end",
+                f"$timescale {first} $end\n$timescale 1ns $end",
+                1,
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate VCD timescale declaration"):
+                checker.parse_vcd(duplicate)
+
+        split_duplicate = committed.replace(
+            "$timescale 1ns $end",
+            "$timescale\n1ps\n$end\n$timescale 1ns $end",
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate VCD timescale declaration"):
+            checker.parse_vcd(split_duplicate)
+
+        path = Path(self.temporary.name) / "duplicate-timescale.vcd"
+        path.write_text(split_duplicate, encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stderr(io.StringIO()) as stderr:
+                    self.assertEqual(checker.main(), 1)
+        self.assertIn("FAIL: duplicate VCD timescale declaration", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_vcd_accepts_split_enddefinitions_marker(self):
         committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
         split = committed.replace(
