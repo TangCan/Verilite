@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use egui::Event;
-use verilite_app::ui::palette::{self, P0_KINDS, P1_KINDS};
+use verilite_app::ui::palette::{self, BEHAVIOR_KINDS, P0_KINDS, P1_KINDS};
 use verilite_core::{Direction, NodeKind, PrimitiveParams, SubmoduleRef};
 
 // ---------- 拖出 ----------
@@ -108,6 +108,31 @@ fn all_nine_p1_kinds_can_be_dragged_out() {
         t.iter().any(|s| s == "该类型无可编辑参数"),
         "P1 运算无参数，属性面板该给这条提示：{t:?}"
     );
+}
+
+#[test]
+fn both_behavior_nodes_can_be_dragged_out() {
+    let mut g = Gui::new(project());
+    g.settle();
+    for (index, kind) in BEHAVIOR_KINDS.into_iter().enumerate() {
+        let out = g.settle();
+        let button = palette_button(&out, kind);
+        g.drag(button, Pos2::new(460.0 + index as f32 * 120.0, 420.0));
+        assert_eq!(
+            g.editor.project().graphs[&0].nodes.len(),
+            index + 1,
+            "{kind:?} 拖出失败，诊断 {:?}",
+            g.sink
+                .iter()
+                .map(|d| (d.code, d.message.clone()))
+                .collect::<Vec<_>>()
+        );
+    }
+    let nodes: Vec<_> = g.editor.project().graphs[&0].nodes.values().collect();
+    for kind in BEHAVIOR_KINDS {
+        let node = nodes.iter().find(|node| node.kind == kind).unwrap();
+        assert_eq!(node.params, palette::default_params(kind));
+    }
 }
 
 #[test]

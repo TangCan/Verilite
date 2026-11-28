@@ -53,6 +53,12 @@ fn parse_u32(s: &str, field: &str) -> Result<u32, String> {
         .map_err(|_| format!("{field} 必须是非负整数"))
 }
 
+fn parse_usize(s: &str, field: &str) -> Result<usize, String> {
+    s.trim()
+        .parse::<usize>()
+        .map_err(|_| format!("{field} 必须是非负整数"))
+}
+
 fn parse_widths(s: &str) -> Result<Vec<u32>, String> {
     let mut out = Vec::new();
     for part in s.split(',') {
@@ -98,6 +104,13 @@ pub enum Fields {
     Resize {
         target_width: String,
         mode: ResizeMode,
+    },
+    Bram {
+        depth: String,
+        width: String,
+    },
+    Dsp {
+        width: String,
     },
 }
 
@@ -149,7 +162,13 @@ impl Draft {
                 target_width: target_width.to_string(),
                 mode: *mode,
             },
-            PrimitiveParams::Bram { .. } | PrimitiveParams::Dsp { .. } => Fields::None,
+            PrimitiveParams::Bram { depth, width } => Fields::Bram {
+                depth: depth.to_string(),
+                width: width.to_string(),
+            },
+            PrimitiveParams::Dsp { width } => Fields::Dsp {
+                width: width.to_string(),
+            },
         };
         Self {
             name: node.name.clone(),
@@ -215,6 +234,13 @@ impl Draft {
             Fields::Resize { target_width, mode } => Ok(PrimitiveParams::Resize {
                 target_width: parse_u32(target_width, "Resize 目标位宽")?,
                 mode: *mode,
+            }),
+            Fields::Bram { depth, width } => Ok(PrimitiveParams::Bram {
+                depth: parse_usize(depth, "BRAM depth")?,
+                width: parse_u32(width, "BRAM width")?,
+            }),
+            Fields::Dsp { width } => Ok(PrimitiveParams::Dsp {
+                width: parse_u32(width, "DSP width")?,
             }),
         }
     }
@@ -427,6 +453,22 @@ fn edit_fields(ui: &mut Ui, fields: &mut Fields) {
                     ui.selectable_value(mode, ResizeMode::SignExtend, "SignExtend");
                     ui.selectable_value(mode, ResizeMode::Truncate, "Truncate");
                 });
+        }
+        Fields::Bram { depth, width } => {
+            ui.horizontal(|ui| {
+                ui.label("depth");
+                ui.text_edit_singleline(depth);
+            });
+            ui.horizontal(|ui| {
+                ui.label("width");
+                ui.text_edit_singleline(width);
+            });
+        }
+        Fields::Dsp { width } => {
+            ui.horizontal(|ui| {
+                ui.label("width");
+                ui.text_edit_singleline(width);
+            });
         }
     }
 }

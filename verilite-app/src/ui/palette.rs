@@ -46,10 +46,11 @@ pub const P1_KINDS: [NodeKind; 9] = [
     NodeKind::Ge,
 ];
 
+pub const BEHAVIOR_KINDS: [NodeKind; 2] = [NodeKind::Bram, NodeKind::Dsp];
+
 /// FR-CG-15：Clock/Reset/Enable 只允许存在于 root，子图调色板不提供这三类。
 ///
-/// 清单 = P0 的 20 种（过滤后）+ P1 的 9 种：root 29 项、子图 26 项。P1 运算不是源节点，
-/// 子图照常提供。
+/// 清单 = P0 的 20 种（过滤后）+ P1 的 9 种 + 阶段 4 行为节点 2 种：root 31 项、子图 28 项。
 pub fn kinds_for(project: &Project, graph: GraphId) -> Vec<NodeKind> {
     let is_root = project.root == graph;
     P0_KINDS
@@ -57,6 +58,7 @@ pub fn kinds_for(project: &Project, graph: GraphId) -> Vec<NodeKind> {
         .copied()
         .filter(|k| is_root || !matches!(k, NodeKind::Clock | NodeKind::Reset | NodeKind::Enable))
         .chain(P1_KINDS)
+        .chain(BEHAVIOR_KINDS)
         .collect()
 }
 

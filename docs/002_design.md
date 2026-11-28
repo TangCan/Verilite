@@ -1,6 +1,6 @@
 # Verilite 设计文档
 
-**版本**：v1.03（与需求文档 v0.5.13 配套）
+**版本**：v1.04（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
 **状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；CI 实跑、物理窗口测量与人工签收仍未取得，T4-05 / M4 保持开放。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
@@ -2067,7 +2067,7 @@ P1 运算节点：Mul/Shl/Shr/Eq/Neq/Lt/Le/Gt/Ge 仿真与渲染。
 | 交付 | 内容 |
 |---|---|
 | P1 原语求值 | `verilite-sim` 的 `prim` 模块承担 9 种 P1 运算的求值：操作数按较宽者对齐、缺口补 X，`Mul` 取低 N 位，移位量是任意位宽的数据端口，比较类输出恒 1 bit；位宽规则出自需求 §4.6.4，落地口径记在本文 §7.2「P1 运算落地补充」 |
-| 调色板 | `ui::palette::P1_KINDS` 把 9 种 P1 运算节点追加进根图与子图调色板（根图 29 项 / 子图 26 项），拖出即建对应 `NodeKind` 的节点；P1 运算不进需求 §7.9 的 20 种清单 |
+| 调色板 | `ui::palette::P0_KINDS` / `P1_KINDS` / `BEHAVIOR_KINDS` 依次提供 20 种 P0、9 种 P1 与 BRAM / DSP 两种行为节点；根图 **31 项**，子图因过滤 Clock / Reset / Enable 为 **28 项**。拖出即建对应 `NodeKind` 的节点，行为节点参数可由属性面板编辑；P1 运算不进需求 §7.9 的 20 种清单 |
 | 渲染与编辑 | 画布按 §7.7 出节点标题与引脚文字；属性面板出「类型」行，改名经 `apply_draft` 落盘；参数编辑口径见下 |
 
 **验收**：9 种 P1 运算节点可拖出、渲染、参数编辑，仿真单测通过。拖出与渲染分别由 `palette_drop`、`canvas_render` 集成测试判据；仿真单测的判据是走「应用修改」的降级→内核路径取值（`sim_panel` 的 `every_p1_operator_simulates_through_the_apply_path`），而非直接构造网表喂内核。
@@ -2106,7 +2106,7 @@ emit：逐 NodeKind 映射（T3-11~T3-16）、端口名规则、导出顺序；�
 
 BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
-**T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。
+**T4-01 已交付**：BRAM 为固定上升沿同步写、组合读的稀疏内存，DSP 为无符号模宽乘加；两者均可由 `port_specs` 实例化、经 `lower_to_flat` 降级并由 `Simulator` 求值，导出为带命名连接的行为 Verilog 模块。端口、初值、未知值、越界、同沿 write-first、rebuild 与溢出语义见 §7.10；`verilite-tests/tests/t4_01_behavior.rs` **5** 条跨 crate 判据全绿。GUI 生命周期已补齐：BRAM / DSP 可从根图与子图调色板拖出，属性面板可编辑 BRAM `depth` / `width` 与 DSP `width`，合法变更经既有 `set_params` 语义重建端口，零 depth / width 由 core 增量校验原子拒绝并报 `ParamInvalid`；仅改名时保留原行为参数且不再产生伪诊断。回归落 `verilite-app/tests/palette_drop.rs` 与 `node_editing.rs`。当前 BRAM `clk` 是 Data 端口，root Clock 源不能直接连接，这一实际限制同样记在 §7.10。
 
 **T4-02 已交付**：`ui::minimap` 提供全图节点 / 连线缩略图、精确当前视口与点击居中；跳转保持 scale、布局、选择与导航不变，空图、换图和小画布均有显式状态。契约与判据见 §7.11、§14.1 C-15，GUI **5** 条 + 几何 **3** 条通过。
 
@@ -2118,7 +2118,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **TX-03 已交付自动基准**：B1/B2 固定夹具与生成器、B2/B3 criterion、B1/B4/B5 app 侧测量、启动与 RSS 打点、Windows nightly 趋势工作流均已落地；夹具形状、JSON 字节一致与 B2 推进共 **4** 条单测通过。为把 B2 从约 2.40s 降到 **0.846s**，仿真内核改为同 tick 双堆、共享实例路径、预计算输出 / 输入 / 控制 net 索引、`SmallVec` 位运算、复用求值缓冲与稠密 / 稀疏混合 ID 存储；波形历史改为查询时才 `make_contiguous`，公开查询因此需要 `&mut self`。本机自动测量五项均在阈值内，详见 §11.5；全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**。**边界**：B1 无头 UI 与 B4 首帧 CPU 代理不替代物理窗口，B5 是采样 RSS 而非峰值分配审计；TX-03 只交付测量与优化，不关闭 T4-05 或 M4。
 
-**T4-05 进展（2026-11-27，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **88/88**（golden **15** / 波形 **58** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、声明阶段多余字段向量、倒序 golden 样本与未知 VCD dump 指令均被拒绝，`$dumpvars` / `$dumpall` / `$dumpoff` / `$dumpon` 及同行 `$end` 形式均按 VCD 语义放行，golden 起始 UTF-8 BOM 已兼容，golden 临时目录创建失败已收口。全仓 **53 个测试二进制 / 45 个非空套件 / 754 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：Ubuntu CI 的七例文本 golden、VCD 三源对照与相关 Rust 套件实跑证据；B1 / B4 物理窗口测量和 B1—B5 人工签收。
+**T4-05 进展（2026-11-28，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **88/88**（golden **15** / 波形 **58** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、声明阶段多余字段向量、倒序 golden 样本与未知 VCD dump 指令均被拒绝，`$dumpvars` / `$dumpall` / `$dumpoff` / `$dumpon` 及同行 `$end` 形式均按 VCD 语义放行，golden 起始 UTF-8 BOM 已兼容，golden 临时目录创建失败已收口。全仓 **53 个测试二进制 / 45 个非空套件 / 758 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：Ubuntu CI 的七例文本 golden、VCD 三源对照与相关 Rust 套件实跑证据；B1 / B4 物理窗口测量和 B1—B5 人工签收。
 
 **验收（当前未全部满足）**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
@@ -2306,7 +2306,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v1.03 |
+| 本文档版本 | v1.04 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2349,4 +2349,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v1.03 是 **VCD 头部兼容、分行 timescale 空白、畸形向量拒绝与 string / real 类型配对校验收口、golden UTF-8 BOM 兼容、golden UTF-8 BOM 兼容、golden 临时目录创建失败收口与证据登记版**，与需求 v0.5.13 配套，**001 零改动**。本机 Icarus Verilog 14.0 实跑七例文本 golden **7/7 PASS**、T4-05 VCD 三源对照 **PASS**；三套 Python 检查器 **88/88**（golden **15** / 波形 **58** / 文档 **15**），golden / 波形双检查器 **73** 条。无关 `real` 值变化须为 ASCII 十进制词法并校验结构与标识符，real 声明与非 real 声明、string 声明与非 string 声明不得错配值变化类型，错配以点名 FAIL 和退出码 1 阻塞，畸形向量值变化统一拒绝，声明阶段多余字段向量亦拒绝；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释给出 `FAIL: VCD comment is missing $end` 并以退出码 1 阻塞；标准 dump 控制指令及同行 `$end` 形式、未知 `$dumpunknown`、倒序 golden 与相同 tick 重复样本口径不变。全仓 **53 个测试二进制 / 45 个非空套件 / 754 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。§7.2 的信号事件落地重解析契约、§7.10 / §12.2 / §12.3 / §12.5 / §13.6 的 V1—V5、BRAM / DSP、VCD / CSV 对照与失败路径继续有效；§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05 / M4 仍未验收**：Ubuntu CI 实跑、B1/B4 物理窗口与 B1—B5 人工签收未完成。FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v1.04 是 **BRAM / DSP GUI 生命周期收口、VCD 头部兼容、分行 timescale 空白、畸形向量拒绝与 string / real 类型配对校验收口、golden UTF-8 BOM 兼容、golden UTF-8 BOM 兼容、golden 临时目录创建失败收口与证据登记版**，与需求 v0.5.13 配套，**001 零改动**。本机 Icarus Verilog 14.0 实跑七例文本 golden **7/7 PASS**、T4-05 VCD 三源对照 **PASS**；三套 Python 检查器 **88/88**（golden **15** / 波形 **58** / 文档 **15**），golden / 波形双检查器 **73** 条。无关 `real` 值变化须为 ASCII 十进制词法并校验结构与标识符，real 声明与非 real 声明、string 声明与非 string 声明不得错配值变化类型，错配以点名 FAIL 和退出码 1 阻塞，畸形向量值变化统一拒绝，声明阶段多余字段向量亦拒绝；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释给出 `FAIL: VCD comment is missing $end` 并以退出码 1 阻塞；标准 dump 控制指令及同行 `$end` 形式、未知 `$dumpunknown`、倒序 golden 与相同 tick 重复样本口径不变。全仓 **53 个测试二进制 / 45 个非空套件 / 758 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。§7.2 的信号事件落地重解析契约、§7.10 / §12.2 / §12.3 / §12.5 / §13.6 的 V1—V5、BRAM / DSP、VCD / CSV 对照与失败路径继续有效；§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05 / M4 仍未验收**：Ubuntu CI 实跑、B1/B4 物理窗口与 B1—B5 人工签收未完成。FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12 与 OQ ③ 保持开放。文末总结段存在；末尾换行符 True。

@@ -24,6 +24,7 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **BRAM / DSP 必须完成 GUI 创建与参数编辑生命周期**（002 §13.6；003 §10）。**不改 001**：hostile probe 仅改名行为节点即触发伪 `ParamInvalid`，根因是属性面板把参数化节点当作无参数；调色板也未提供这两类节点。现补根图 / 子图拖出、BRAM depth / width 与 DSP width 编辑、草稿往返和端口重建，零参数仍由 core 原子拒绝。Rust **754 → 758**，Python **88/88**、本机 Icarus **7/7 + VCD PASS**；T4-05 / M4 外部门不变。
 - **golden 临时目录创建失败必须点名并非零退出**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 让 `TemporaryDirectory` 抛出 `PermissionError`，旧检查器直接逃逸 traceback。现捕获创建阶段 `OSError`，输出 `FAIL: cannot create golden temporary directory: <原因>` 并以退出码 1 返回，不启动 Icarus；缺输入与缺工具优先级不变。golden 回归 **14 → 15**，golden / 波形双检查器 **73** 条，三套检查器 **88/88**；外部验收门不变，T4-05 / M4 保持开放。
 - **golden 起始 UTF-8 BOM 必须接受**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 在合成 golden 表首写入 `EF BB BF`，旧检查器按普通 UTF-8 解码后把 BOM 并入首 tick，输出 `FAIL: synthetic: Icarus output differs from synthetic.golden.txt` 并以退出码 1 误拒。现以 `utf-8-sig` 读取，普通 UTF-8 与一个起始 BOM 均接受，规范化、diff、空表、非 UTF-8 与退出码口径不变。golden 回归 **13 → 14**，golden / 波形双检查器 **72** 条，三套检查器 **87/87**；外部验收门不变，T4-05 / M4 保持开放。
 - **VCD dump 控制指令后同一行 `$end` 必须接受**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 在 committed VCD 的 `$dumpvars` 前分别插入 `$dumpvars $end`、`$dumpall $end`、`$dumpoff $end` 与 `$dumpon $end`；旧解析只跳过单独指令行，四种合法形式均落入标量分支并输出未声明标识符 FAIL。现按空白拆分放行四种已知指令后同一行 `$end` 的形式，单独指令行与 `$end` 行口径不变，输出历史与 committed VCD 等价；未知 `$dumpunknown $end` 仍以点名 FAIL 和退出码 1 阻塞。波形回归 **57 → 58**，golden / 波形双检查器 **71** 条，三套检查器 **86/86**；外部验收门不变，T4-05 / M4 保持开放。
@@ -128,6 +129,9 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 - **为让「剩余跨帧保留」可判定而补的接口**：`advance_run()`（跨帧续跑入口，无进行中的运行时返回 `Ok(StepOutcome::empty())` 且不报错）、`pending_cycles()`（剩余步数只读读数）。002 v0.17 只写了「剩余跨帧保留」，既无续跑入口也无读数，属真实接口缺口。
 
 ### Changed
+- **002 v1.03 → v1.04**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：BRAM / DSP GUI 生命周期收口版。§13.3 调色板读数改为根图 **31** / 子图 **28**，§13.6 补齐创建、参数编辑、端口重建、零参数原子拒绝与改名保参数口径，当前 Rust 计数 **754 → 758**。外部验收门不变。**001 零改动，未新增第三方依赖。**
+- **003 v0.92 → v0.93**（002 v1.03 → **v1.04**）：T4-01 增 GUI 生命周期验收，T4-05 当前行与新 v0.93 进展记录同步 **758 passed**。任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改。
+- **实现代码**：`verilite-app/src/ui/palette.rs` 增加 `BEHAVIOR_KINDS`；`properties.rs` 增加 BRAM / DSP 字段、`usize` depth 解析与草稿往返；`node_editing.rs` / `palette_drop.rs` 新增参数保留、端口重建、零参数原子拒绝和真实拖出回归。
 - **002 v0.97 → v0.98**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：VCD 重复 timescale 声明拒绝版。§12.2 增记 hostile probe 与最小重复检查，§12.5 / §13.6 与文末同步波形回归 **54 → 55**、Python 合计 **82 → 83**、golden / 波形双检查器 **67 → 68**。合法单一声明与外部验收门口径不变。**001 零改动，未新增第三方依赖。**
 - **003 v0.86 → v0.87**（002 v0.97 → **v0.98**）：T4-04 / T4-05 当前行更新重复 timescale 拒绝与当前计数，新增 v0.87 进展记录。波形 **55**、双检查器 **68**、三套合计 **83**，golden **13** 与文档 **15** 不变。**任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改（K1—K6 不变）**。
 - **实现代码**：`tools/check_waveform.py` 在单行与分行 `$timescale` 入口检查已有 timescale，重复时以点名 FAIL 和退出码 1 阻塞；`tools/test_check_waveform.py` 新增 **1** 条覆盖相同 / 冲突单行重复、分行重复、解析器与 `main()` 的回归，波形检查器 **54 → 55**。

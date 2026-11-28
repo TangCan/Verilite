@@ -2,7 +2,7 @@
 //! T1b-02 补 P1 运算 9 种进清单（FR-GUI-21）。
 
 use verilite_app::diag::DiagnosticSink;
-use verilite_app::ui::palette::{self, P0_KINDS, P1_KINDS};
+use verilite_app::ui::palette::{self, BEHAVIOR_KINDS, P0_KINDS, P1_KINDS};
 use verilite_app::ui::properties::{self, Draft, Fields};
 use verilite_app::EditorHandle;
 use verilite_core::{
@@ -92,9 +92,9 @@ fn subgraph_palette_drops_the_three_source_kinds() {
 
     let root = palette::kinds_for(&p, 0);
     let sub = palette::kinds_for(&p, 1);
-    // 20 种 P0 + 9 种 P1（FR-GUI-21）；子图少 Clock/Reset/Enable 三个源。
-    assert_eq!(root.len(), 29);
-    assert_eq!(sub.len(), 26);
+    // 20 种 P0 + 9 种 P1（FR-GUI-21）+ 2 种阶段 4 行为节点；子图少 Clock/Reset/Enable 三个源。
+    assert_eq!(root.len(), 31);
+    assert_eq!(sub.len(), 28);
     for k in [NodeKind::Clock, NodeKind::Reset, NodeKind::Enable] {
         assert!(root.contains(&k));
         assert!(!sub.contains(&k), "子图不得提供 {k:?}");
@@ -105,6 +105,10 @@ fn subgraph_palette_drops_the_three_source_kinds() {
             sub.contains(&k),
             "FR-GUI-21：{k:?} 不是源节点，子图也须提供"
         );
+    }
+    for k in BEHAVIOR_KINDS {
+        assert!(root.contains(&k), "root 清单要含阶段 4 节点 {k:?}");
+        assert!(sub.contains(&k), "子图清单要含阶段 4 节点 {k:?}");
     }
 }
 
@@ -166,6 +170,114 @@ fn every_p1_kind_has_self_consistent_default_params() {
     }
     assert_eq!(e.project().graphs[&0].nodes.len(), 9);
     assert_eq!(codes(&sink), vec![], "9 种 P1 运算的编辑不该产生诊断");
+}
+
+#[test]
+fn behavior_node_rename_preserves_params_without_diagnostics() {
+    let mut e = handle();
+    let mut sink = DiagnosticSink::new();
+    for kind in BEHAVIOR_KINDS {
+        let name = palette::fresh_name(e.project(), 0, kind);
+        let params = palette::default_params(kind);
+        let id = add(&mut e, kind, &name, params.clone());
+        let mut draft = draft_of(&e, id);
+        draft.name = format!("{name}_renamed");
+        apply_draft(&mut e, &mut sink, id, &draft);
+
+        let node = &e.project().graphs[&0].nodes[&id];
+        assert_eq!(node.name, draft.name);
+        assert_eq!(node.params, params, "{kind:?} 改名不得丢掉行为参数");
+    }
+    assert_eq!(codes(&sink), vec![], "合法改名不得产生伪 ParamInvalid");
+}
+
+#[test]
+fn behavior_node_parameters_rebuild_ports() {
+    let mut e = handle();
+    let mut sink = DiagnosticSink::new();
+    let bram = add(
+        &mut e,
+        NodeKind::Bram,
+        "mem",
+        palette::default_params(NodeKind::Bram),
+    );
+    let mut draft = draft_of(&e, bram);
+    draft.fields = Fields::Bram {
+        depth: "256".into(),
+        width: "16".into(),
+    };
+    apply_draft(&mut e, &mut sink, bram, &draft);
+    assert_eq!(
+        e.project().graphs[&0].nodes[&bram].params,
+        PrimitiveParams::Bram {
+            depth: 256,
+            width: 16
+        }
+    );
+    {
+        let graph = &e.project().graphs[&0];
+        let widths: Vec<u32> = graph.nodes[&bram]
+            .ports
+            .iter()
+            .map(|pid| graph.ports[pid].width)
+            .collect();
+        assert_eq!(widths, vec![1, 1, 8, 16, 8, 16]);
+    }
+
+    let dsp = add(
+        &mut e,
+        NodeKind::Dsp,
+        "mac",
+        palette::default_params(NodeKind::Dsp),
+    );
+    let mut draft = draft_of(&e, dsp);
+    draft.fields = Fields::Dsp { width: "12".into() };
+    apply_draft(&mut e, &mut sink, dsp, &draft);
+    assert_eq!(
+        e.project().graphs[&0].nodes[&dsp].params,
+        PrimitiveParams::Dsp { width: 12 }
+    );
+    {
+        let graph = &e.project().graphs[&0];
+        let widths: Vec<u32> = graph.nodes[&dsp]
+            .ports
+            .iter()
+            .map(|pid| graph.ports[pid].width)
+            .collect();
+        assert_eq!(widths, vec![12, 12, 12, 12]);
+    }
+    assert_eq!(codes(&sink), vec![]);
+}
+
+#[test]
+fn zero_behavior_parameters_are_rejected_atomically() {
+    let mut e = handle();
+    let mut sink = DiagnosticSink::new();
+    for (kind, fields) in [
+        (
+            NodeKind::Bram,
+            Fields::Bram {
+                depth: "0".into(),
+                width: "8".into(),
+            },
+        ),
+        (NodeKind::Dsp, Fields::Dsp { width: "0".into() }),
+    ] {
+        let name = palette::fresh_name(e.project(), 0, kind);
+        let params = palette::default_params(kind);
+        let id = add(&mut e, kind, &name, params.clone());
+        let ports = e.project().graphs[&0].nodes[&id].ports.clone();
+        let revision = e.revision();
+        sink.clear();
+        let mut draft = draft_of(&e, id);
+        draft.fields = fields;
+        apply_draft(&mut e, &mut sink, id, &draft);
+
+        assert_eq!(e.revision(), revision, "{kind:?} 非法参数不得推进 revision");
+        assert_eq!(e.project().graphs[&0].nodes[&id].params, params);
+        assert_eq!(e.project().graphs[&0].nodes[&id].ports, ports);
+        assert_eq!(codes(&sink), vec![DiagCode::ParamInvalid]);
+    }
 }
 
 #[test]
@@ -607,6 +719,8 @@ fn draft_round_trips_every_param_variant() {
         NodeKind::Slice,
         NodeKind::Concat,
         NodeKind::Resize,
+        NodeKind::Bram,
+        NodeKind::Dsp,
         NodeKind::Not,
     ];
     for (i, k) in kinds.into_iter().enumerate() {
