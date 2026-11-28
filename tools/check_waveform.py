@@ -118,6 +118,7 @@ def parse_vcd(text):
     string_ids = set()
     timescale = None
     timescale_pending = False
+    timescale_end_pending = False
     comment_pending = False
     enddefinitions_pending = False
     dump = False
@@ -139,6 +140,13 @@ def parse_vcd(text):
             enddefinitions_pending = False
             dump = True
             continue
+        if timescale_end_pending:
+            if not line:
+                continue
+            if line != "$end":
+                raise ValueError("VCD timescale is missing $end")
+            timescale_end_pending = False
+            continue
         if comment_pending:
             if COMMENT_END.search(line):
                 comment_pending = False
@@ -151,7 +159,12 @@ def parse_vcd(text):
                 continue
             if line == "$end":
                 raise ValueError("VCD timescale is missing a value")
-            timescale = line
+            fields = line.split()
+            if len(fields) == 2 and fields[1] == "$end":
+                timescale = fields[0]
+            else:
+                timescale = line
+                timescale_end_pending = True
             timescale_pending = False
             continue
         if line == "$timescale":
@@ -278,6 +291,8 @@ def parse_vcd(text):
         raise ValueError("VCD comment is missing $end")
     if enddefinitions_pending:
         raise ValueError("VCD $enddefinitions is missing $end")
+    if timescale_end_pending:
+        raise ValueError("VCD timescale is missing $end")
     if timescale != "1ns":
         raise ValueError(f"expected 1ns timescale, got {timescale!r}")
     for name in OUTPUTS:

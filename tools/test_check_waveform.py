@@ -103,6 +103,44 @@ class WaveformCheckerTests(unittest.TestCase):
         self.assertIn("PASS: Verilite VCD/CSV", stdout.getvalue())
         self.assertEqual(stderr.getvalue(), "")
 
+    def test_vcd_requires_end_for_split_timescale(self):
+        committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
+        same_line_end = committed.replace(
+            "$timescale 1ns $end", "$timescale\n1ns $end", 1
+        )
+        expected = checker.parse_vcd(committed)
+        self.assertEqual(checker.parse_vcd(same_line_end), expected)
+
+        path = Path(self.temporary.name) / "split-timescale-end.vcd"
+        path.write_text(same_line_end, encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stdout(io.StringIO()) as stdout:
+                    with redirect_stderr(io.StringIO()) as stderr:
+                        self.assertEqual(checker.main(), 0)
+        self.assertIn("PASS: Verilite VCD/CSV match", stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+
+        unterminated = committed.replace(
+            "$timescale 1ns $end", "$timescale\n1ns\n", 1
+        )
+        with self.assertRaisesRegex(ValueError, "VCD timescale is missing \\$end"):
+            checker.parse_vcd(unterminated)
+
+        interrupted = committed.replace(
+            "$timescale 1ns $end", "$timescale\n1ns\n$scope", 1
+        )
+        with self.assertRaisesRegex(ValueError, "VCD timescale is missing \\$end"):
+            checker.parse_vcd(interrupted)
+
+        path.write_text(unterminated, encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stderr(io.StringIO()) as stderr:
+                    self.assertEqual(checker.main(), 1)
+        self.assertIn("FAIL: VCD timescale is missing $end", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_vcd_accepts_split_enddefinitions_marker(self):
         committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
         split = committed.replace(
