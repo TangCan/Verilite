@@ -7,8 +7,8 @@ Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化�
 ## 当前状态
 
 - 需求基线：`docs/001_requirement.md` v0.5.13（冻结）
-- 设计基线：`docs/002_design.md` v1.10
-- 任务基线：`docs/003_tasks.md` v0.99
+- 设计基线：`docs/002_design.md` v1.11
+- 任务基线：`docs/003_tasks.md` v1.00
 - 约定功能范围：69/69 已交付
 - 里程碑：M0—M3 已验收，M4 / T4-05 未验收
 - 结项状态：**结项准备中，尚不能正式结项**

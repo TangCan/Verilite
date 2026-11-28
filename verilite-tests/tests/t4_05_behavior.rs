@@ -27,7 +27,9 @@ fn fixture_text(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/waveform")
         .join(name);
-    fs::read_to_string(path).unwrap_or_else(|error| panic!("读取 {name} 失败：{error}"))
+    fs::read_to_string(path)
+        .unwrap_or_else(|error| panic!("读取 {name} 失败：{error}"))
+        .replace("\r\n", "\n")
 }
 
 fn behavior_project() -> Project {

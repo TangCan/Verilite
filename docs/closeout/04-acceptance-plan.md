@@ -9,8 +9,8 @@
 ## 1. 验收依据
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
-2. `../002_design.md` v1.10，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v0.99，特别是 T4-05、TX-03 与 M4。
+2. `../002_design.md` v1.11，特别是 §11.5、§12.5、§13.6。
+3. `../003_tasks.md` v1.00，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
@@ -53,7 +53,7 @@
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机通过 |
 | AC-06 | B1 渲染 | 参考机型真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
 | AC-07 | B2 仿真 | 参考机型运行 10000 周期固定夹具 | 总时长 ≤1s | 本机代理通过，参考机待测 |
-| AC-08 | B3 加载 | 参考机型加载 B2 项目至可交互 | ≤1s | 本机代理通过，参考机待测 |
+| AC-08 | B3 加载 | 参考机型运行 `runtime_bench b3`，并人工加载 B2 项目至可交互 | ≤1s | 核心解析与 GUI 首帧代理通过，参考机待测 |
 | AC-09 | B4 启动 | 参考机型双击 release exe 至主窗口可见 | ≤2s | 仅有入口代理，未通过物理验收 |
 | AC-10 | B5 内存 | 参考机型运行 10000 周期后采样 RSS | ≤500MB | 本机代理通过，参考机待测 |
 | AC-11 | 阶段 4 功能 | BRAM/DSP、小地图、激励序列、波形导出逐项人工操作 | 功能正确、无阻断缺陷 | 自动回归通过，人工待签 |
@@ -101,6 +101,7 @@ cargo build --release -p verilite-tests --example runtime_bench
 
 ```powershell
 target/release/examples/runtime_bench.exe b1 target/reference-acceptance/b1-proxy.json
+target/release/examples/runtime_bench.exe b3 target/reference-acceptance/b3-proxy.json
 cargo bench -p verilite-tests --bench b2_b3 -- --measurement-time 5 --warm-up-time 1 --sample-size 10
 Copy-Item -Recurse target/criterion target/reference-acceptance/criterion
 target/release/examples/runtime_bench.exe b5 target/reference-acceptance/b5.json
@@ -108,7 +109,7 @@ $env:VERILITE_STARTUP_OUTPUT = "$PWD/target/reference-acceptance/b4-proxy.json"
 & target/release/verilite.exe
 ```
 
-B4 代理会在首帧 UI 完成后写入 `b4-proxy.json` 并退出；若进程未退出则手动关闭并记录异常。Criterion 的 B2 / B3 估计值位于 `target/reference-acceptance/criterion/`。
+B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间，不包含进程启动、GPU 呈现或物理窗口可见性；仍须人工确认加载至可交互。B4 代理会在首帧 UI 完成后写入 `b4-proxy.json` 并退出；若进程未退出则手动关闭并记录异常。Criterion 的 B2 / B3 估计值位于 `target/reference-acceptance/criterion/`。
 
 ### 6.3 B1 真实呈现补测
 
@@ -130,7 +131,7 @@ B4 代理会在首帧 UI 完成后写入 `b4-proxy.json` 并退出；若进程�
 |---|---:|---|---:|---|---|
 | B1 真实呈现 | ≤16ms | 录屏、采帧 CSV、`b1-proxy.json` | 待填 | 待签 | 待填 |
 | B2 仿真 10000 周期 | ≤1s | Criterion 原始估计 | 待填 | 待签 | 待填 |
-| B3 项目加载至可交互 | ≤1s | Criterion 原始估计、人工加载记录 | 待填 | 待签 | 待填 |
+| B3 项目加载至可交互 | ≤1s | `b3-proxy.json`、Criterion 原始估计、人工加载记录 | 待填 | 待签 | 待填 |
 | B4 双击到主窗口可见 | ≤2s | 5 次计时表、录屏、`b4-proxy.json` | 待填 | 待签 | 待填 |
 | B5 10000 周期后 RSS | ≤500MB | `b5.json`、任务管理器采样 | 待填 | 待签 | 待填 |
 

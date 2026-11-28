@@ -122,6 +122,41 @@ fn run_b1(output: &PathBuf) {
     eprintln!("B1 proxy within 16ms mean/peak: {within_budget}");
 }
 
+fn run_b3(output: &PathBuf) {
+    let started = Instant::now();
+    let project = Project::from_json(B2_JSON).unwrap().project;
+    let parsed = started.elapsed();
+    let mut gui = Gui::new(project);
+    let constructed = started.elapsed();
+    let first = gui.settle();
+    black_box(&first.shapes);
+    let first_frame_ready = started.elapsed();
+    let second = gui.settle();
+    black_box(&second.shapes);
+    let second_frame_ready = started.elapsed();
+    let within_budget = first_frame_ready <= Duration::from_millis(1000);
+    let report = json!({
+        "benchmark": "B3",
+        "mode": "headless_egui_first_frame_proxy",
+        "excludes": ["process launch", "GPU presentation", "physical window visibility"],
+        "project_json_parse_ms": parsed.as_secs_f64() * 1000.0,
+        "gui_construct_ms": constructed.saturating_sub(parsed).as_secs_f64() * 1000.0,
+        "first_frame_ms": first_frame_ready.saturating_sub(constructed).as_secs_f64() * 1000.0,
+        "time_to_first_frame_ms": first_frame_ready.as_secs_f64() * 1000.0,
+        "time_to_second_frame_ms": second_frame_ready.as_secs_f64() * 1000.0,
+        "nodes": gui.node_count(),
+        "wires": gui.wire_count(),
+        "budget_ms": 1000,
+        "proxy_within_budget": within_budget,
+        "acceptance": "proxy only; B3 requires physical-window human sign-off",
+    });
+    std::fs::write(output, serde_json::to_string_pretty(&report).unwrap()).unwrap();
+    eprintln!(
+        "B3 time to first frame {:.2}ms, within 1000ms: {within_budget}",
+        first_frame_ready.as_secs_f64() * 1000.0
+    );
+}
+
 fn history_stats(editor: &EditorHandle, sim: &mut SimHandle) -> (usize, usize, usize, u64) {
     let project = editor.project();
     let graph = &project.graphs[&project.root];
@@ -212,7 +247,8 @@ fn main() {
     );
     match benchmark.as_str() {
         "b1" => run_b1(&output),
+        "b3" => run_b3(&output),
         "b5" => run_b5(&output),
-        other => panic!("unknown benchmark {other}; expected b1 or b5"),
+        other => panic!("unknown benchmark {other}; expected b1, b3 or b5"),
     }
 }

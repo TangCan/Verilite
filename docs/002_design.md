@@ -1,8 +1,8 @@
 # Verilite 设计文档
 
-**版本**：v1.10（与需求文档 v0.5.13 配套）
+**版本**：v1.11（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
-**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；CI 实跑、物理窗口测量与人工签收仍未取得，T4-05 / M4 保持开放。
+**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；公共 CI 第三轮 Ubuntu 四作业通过，Windows 的 T4-05 夹具 CRLF 比较已修复并待复跑；B3 增加 GUI 首帧就绪代理。物理窗口测量与人工签收仍未取得，T4-05 / M4 保持开放。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
 
 ---
@@ -1840,7 +1840,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 | 目标 | 策略 |
 |---|---|
 | B5：B2 运行 10000 周期后 RSS ≤ 500MiB | 每 net 最多 10000 个变化点；`FlatNetlist` 紧凑布局；避免每事件分配；保留 `EditorHandle.applied_snapshot`，用 `sysinfo` 采当前进程 RSS |
-| B3：项目加载 ≤ 1s | JSON 流式解析；`name_index` 加载后一次性重建 |
+| B3：项目加载 ≤ 1s | JSON 流式解析；`name_index` 加载后一次性重建；无头 egui 首帧就绪代理覆盖 GUI 构建与完整 UI pass |
 
 ### 11.4 启动策略（B4：≤ 2s）
 
@@ -1858,11 +1858,13 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 |---|---|---|
 | B1（渲染帧时间） | `runtime_bench b1`；真实无头 egui 帧循环 + 生产 `FrameMeter` | 1000 节点 / 2000 连线，100%、50% 与纵向滚动各 300 帧（按 60Hz 折合每相位 5s），每相位及总体的 mean / peak ≤ 16ms。只测 UI pass 的 CPU 形状构建，不含 tessellation、GPU 呈现与物理窗口输入；物理窗口签收仍归 M4 |
 | B2（仿真吞吐） | `cargo bench -p verilite-tests --bench b2_b3` | 固定 1012 节点：200 LUT + 200 DFF + 600 P0 运算 + 10 Input + Clock + Output；2001 连线，10 个 Input 各按 10% 周期翻转，10000 个主时钟周期。每周期推进后由基准消费事件，模拟 app 生命周期且不削减逻辑工作；总时间 ≤ 1s |
-| B3（加载时间） | 同一 criterion bench 的 `B3 project load` | 对已提交 `benches/data/b2.json` 调 `Project::from_json`，包含版本检查、结构反序列化与 `name_index` 重建；≤ 1s |
+| B3（加载时间） | criterion 的 `B3 project load` + `runtime_bench b3` | criterion 测 `Project::from_json` 的版本检查、结构反序列化与 `name_index` 重建；`runtime_bench b3` 再从同一 JSON 构造完整无头 GUI 并跑到首帧可交互代理，分别记录 parse / construct / first frame / total。两者均 ≤ 1s，但不含进程启动、GPU 呈现与物理窗口可见性，参考机型仍需人工加载签收 |
 | B4（启动时间） | `VERILITE_STARTUP_OUTPUT=... verilite.exe`；`main` 首句打点，首帧 UI 完成时写 JSON 并退出 | 记录进程入口到首帧 UI 构建的 CPU 代理时间，≤ 2s；不把窗口实际呈现或用户可见时间冒充为已测 |
 | B5（内存） | `runtime_bench b5`；`RssSampler` 采当前进程 | 使用 B2 工程与激励，保留 `EditorHandle.applied_snapshot`，运行 10000 周期并消费事件；每 net 历史上限 10000，采 baseline / 加载后 / 运行后 RSS，运行后 ≤ 500MiB |
 
-**夹具与复现**：`verilite-tests/src/benchmark.rs` 是 B1/B2 唯一生成器，`src/bin/generate_benchmarks.rs` 生成并校验提交的 `benches/data/b1.json` / `b2.json`；四条单测钉形状、 stimulus 时序、JSON 字节一致与 32 周期推进。`.github/workflows/nightly-performance.yml` 在 Windows 运行 B1—B5 并上传 JSON、criterion 结果与环境元数据；`continue-on-error: true` 仅表示趋势作业不阻塞，不豁免 §13.6 的 M4 达标判定。
+**夹具与复现**：`verilite-tests/src/benchmark.rs` 是 B1/B2 唯一生成器，`src/bin/generate_benchmarks.rs` 生成并校验提交的 `benches/data/b1.json` / `b2.json`；四条单测钉形状、 stimulus 时序、JSON 字节一致与 32 周期推进；`runtime_bench b3` 补 B3 的 GUI 首帧就绪代理。`.github/workflows/nightly-performance.yml` 在 Windows 运行 B1—B5 并上传 JSON、criterion 结果与环境元数据；`continue-on-error: true` 仅表示趋势作业不阻塞，不豁免 §13.6 的 M4 达标判定。
+
+**2026-11-28 B3 补充代理**：当前非参考开发机运行 `runtime_bench b3`，B2 JSON 解析 **12.489ms**、GUI 构造 **1.334ms**、首帧 **73.728ms**、总时间 **87.551ms**，第二帧累计 **124.137ms**；1012 节点 / 2001 连线。该读数只验证测量链有效，不替代 i5-12400 / 16GB / 1920×1080 参考机型结果或人工签收。
 
 **2026-11-24 本机自动测量**：B1 总体 mean **1.10ms** / peak **3.25ms**，最慢相位 mean **1.96ms** / peak **3.25ms**；B2 中位数 **845.54ms**（95% 区间 **815.55—872.48ms**）；B3 中位数 **6.75ms**；B4 入口到首帧 UI **394.65ms**；B5 运行后 RSS **405,770,240 bytes（386.96MiB）**，10000 周期仿真 **835.01ms**，1011 个已连接 net 共 **1,208,143** 个历史变化点。五项自动代理均在阈值内，但 **B1/B4 仍需物理窗口测量与人工签收，TX-03 不等于 M4 已验收**。
 
@@ -2131,7 +2133,9 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **TX-02 已交付**：解析器与图编辑 API 的确定性黑盒变异 fuzz、PR 60 s 与 nightly 1 h 工作流、失败元数据上传及边界约束见 §12.4。binary **4** 条单测通过，60 s campaign **43,338** 案例无 panic，release **10 s** campaign **9,395** 案例无 panic；全仓 **44 套件 / 742 passed / 0 failed / 0 ignored**，严格 Clippy 通过。该结果不证明无 bug，也不替代覆盖率引导 fuzz。
 
-**TX-03 已交付自动基准**：B1/B2 固定夹具与生成器、B2/B3 criterion、B1/B4/B5 app 侧测量、启动与 RSS 打点、Windows nightly 趋势工作流均已落地；夹具形状、JSON 字节一致与 B2 推进共 **4** 条单测通过。为把 B2 从约 2.40s 降到 **0.846s**，仿真内核改为同 tick 双堆、共享实例路径、预计算输出 / 输入 / 控制 net 索引、`SmallVec` 位运算、复用求值缓冲与稠密 / 稀疏混合 ID 存储；波形历史改为查询时才 `make_contiguous`，公开查询因此需要 `&mut self`。本机自动测量五项均在阈值内，详见 §11.5；全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**。**边界**：B1 无头 UI 与 B4 首帧 CPU 代理不替代物理窗口，B5 是采样 RSS 而非峰值分配审计；TX-03 只交付测量与优化，不关闭 T4-05 或 M4。
+**TX-03 已交付自动基准**：B1/B2 固定夹具与生成器、B2/B3 criterion、B1/B4/B5 app 侧测量、启动与 RSS 打点、Windows nightly 趋势工作流均已落地；B3 另由 `runtime_bench b3` 覆盖 JSON 解析后的 GUI 构造与完整无头首帧，避免把核心解析时间冒充加载到可交互；夹具形状、JSON 字节一致与 B2 推进共 **4** 条单测通过。为把 B2 从约 2.40s 降到 **0.846s**，仿真内核改为同 tick 双堆、共享实例路径、预计算输出 / 输入 / 控制 net 索引、`SmallVec` 位运算、复用求值缓冲与稠密 / 稀疏混合 ID 存储；波形历史改为查询时才 `make_contiguous`，公开查询因此需要 `&mut self`。本机自动测量五项均在阈值内，详见 §11.5；全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**。**边界**：B1 无头 UI 与 B4 首帧 CPU 代理不替代物理窗口，B5 是采样 RSS 而非峰值分配审计；TX-03 只交付测量与优化，不关闭 T4-05 或 M4。
+
+**T4-05 公共 CI 第三轮与 B3 代理补记（2026-11-28，未关闭）**：Run `46133700752` 的 `golden`、`doc-check`、`fuzz`、`licenses` 四作业通过；Windows `test` 暴露 `t4_05_behavior.rs` 仍把 Verilog / VCD / CSV 夹具按检出后的 CRLF 原始字节比较。现统一在文本夹具读取处归一化 CRLF，并用真实 CRLF 字节探针验证两条 T4-05 回归通过。B3 新增 `runtime_bench b3`，记录 JSON 解析、GUI 构造、首帧与第二帧累计时间，明确不含进程启动、GPU 呈现和物理窗口可见性。第四轮 CI 与参考机型 B1—B5 物理验收仍待取得。
 
 **T4-05 进展（2026-11-28，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **88/88**（golden **15** / 波形 **58** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、声明阶段多余字段向量、倒序 golden 样本与未知 VCD dump 指令均被拒绝，`$dumpvars` / `$dumpall` / `$dumpoff` / `$dumpon` 及同行 `$end` 形式均按 VCD 语义放行，golden 起始 UTF-8 BOM 已兼容，golden 临时目录创建失败已收口。全仓 **54 个测试二进制 / 46 个非空套件 / 775 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：Ubuntu CI 的七例文本 golden、VCD 三源对照与相关 Rust 套件实跑证据；B1 / B4 物理窗口测量和 B1—B5 人工签收。
 
@@ -2321,7 +2325,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v1.10 |
+| 本文档版本 | v1.11 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
