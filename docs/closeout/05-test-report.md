@@ -134,7 +134,7 @@ git diff --check PASS
 
 结论：五项自动代理均在阈值内。新增 B3 GUI 首帧代理的解析 **12.489ms**、GUI 构造 **1.334ms**、首帧 **73.728ms**、首帧累计 **87.551ms**、第二帧累计 **124.137ms**，只验证测量链有效，不能据此关闭 B1 / B4 物理窗口和 B1—B5 人工签收。
 
-2026-11-28 使用 `tools/run_reference_acceptance.ps1` 在当前开发机完成一次非参考机演练：B1 mean / peak **1.608 / 10.643ms**、B2 中位数 **730.497ms**、B3 核心 **9.234ms** / GUI 首帧 **82.911ms**、B4 入口代理 **221.797ms**、B5 RSS **302.90MiB**，均在对应代理阈值内；生成的 65 项 SHA-256 清单全部校验通过。该环境为 Ryzen 7 9700X / 31.1GiB / 2560×1440，证据包明确标记 `reference_machine=false`、`physical_window_measured=false`、`human_signoff_complete=false`，只证明采集链有效。
+2026-11-28 使用 `tools/run_reference_acceptance.ps1` 在当前开发机完成非参考机演练。标准 `sha256sum -c` 先复现 PowerShell 5 的 CRLF 清单使 65 个文件全部误报；采集器改为显式 ASCII + LF 写入后，采集器修复提交 `e4f13ef` 的复跑读数为 B1 mean / peak **1.241 / 5.633ms**、B2 中位数 **751.309ms**、B3 核心 **6.027ms** / GUI 首帧 **72.310ms**、B4 入口代理 **180.913ms**、B5 RSS **304.07MiB**，均在对应代理阈值内，65 项 SHA-256 全部校验通过。该环境为 Ryzen 7 9700X / 31.1GiB / 2560×1440，证据包明确标记 `reference_machine=false`、`physical_window_measured=false`、`human_signoff_complete=false`，只证明采集链有效。
 
 ## 4. 功能与回归覆盖
 
