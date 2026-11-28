@@ -77,7 +77,7 @@ Ubuntu CI `golden` 证据已取得：Run `46135524390` 与复跑 `46136169923` �
 | 测试用例 | Rust 单元 / 集成 / GUI 测试、Python 检查器测试、fixture | 已覆盖 |
 | 测试报告 | `05-test-report.md` | 已编制，物理验收待补 |
 | Bug 清单 | `06-defects-and-risks.md` | 已登记已知遗留项 |
-| 回归测试记录 | CI workflow、本机全量测试记录 | 自动回归已覆盖，Ubuntu CI 记录待补 |
+| 回归测试记录 | CI workflow、本机全量测试记录、Ubuntu CI 归档 | 自动回归与 Ubuntu CI 已覆盖，参考机型记录待补 |
 | 性能测试报告 | `../002_design.md` §11.5、`05-test-report.md` | 自动代理已有结果，参考机型物理报告待补 |
 | 安全测试报告 | cargo-deny / licenses workflow | 部分覆盖，缺正式报告与安全评审 |
 | 测试评审记录 | 本材料包签收页 | 待签收 |
