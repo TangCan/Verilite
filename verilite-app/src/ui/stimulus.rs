@@ -277,6 +277,12 @@ impl Stimulus {
         }
     }
 
+    pub fn forget_project(&mut self) {
+        self.loaded_vector = None;
+        self.drafts.clear();
+        self.periods.clear();
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,

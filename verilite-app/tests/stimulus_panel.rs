@@ -13,8 +13,8 @@ use verilite_app::ui::properties::format_bits;
 use verilite_app::ui::stimulus::{self, Group};
 use verilite_app::{load_project, DiagnosticSink};
 use verilite_core::{
-    DiagCode, Direction, GraphId, InstancePath, Logic4, NodeId, NodeKind, PortId, PortKind,
-    PrimitiveParams, Project,
+    DiagCode, Direction, GraphId, InstancePath, Logic4, LogicVec, NodeId, NodeKind, PortId,
+    PortKind, PrimitiveParams, Project,
 };
 
 fn boundary(kind: PortKind) -> PrimitiveParams {
@@ -444,4 +444,63 @@ fn panel_edits_persist_through_save_and_load() {
     let loaded = load_project(&json, &mut sink).unwrap();
     assert_eq!(loaded.stimulus, before, "保存→加载后激励逐键相等");
     assert!(sink.iter().next().is_none(), "合法项目加载不该产诊断");
+}
+
+#[test]
+fn opening_another_project_discards_uncommitted_input_drafts() {
+    let mut g = Gui::new(project());
+    g.editor
+        .editor()
+        .add_node(0, NodeKind::Input, "d", boundary(PortKind::Data))
+        .unwrap();
+    g.open_inspector(Inspector::Stimulus);
+    let out = g.settle();
+    type_into_row(&mut g, &out, "[d]", "0");
+    g.settle();
+    assert_eq!(input(&g, "[d]"), None, "夹具只留下未提交草稿");
+
+    let before = g.editor.project().clone();
+    let missing = std::env::temp_dir().join(format!(
+        "verilite-stimulus-project-missing-{}.json",
+        std::process::id()
+    ));
+    g.paths.project = missing.to_string_lossy().into_owned();
+    let out = g.settle();
+    g.click(find_text(&out, "打开工程") + egui::vec2(4.0, 4.0));
+    let out = g.settle();
+    assert_eq!(g.editor.project(), &before, "打不开就不能换掉当前工程");
+    let row = find_text(&out, "[d]");
+    assert!(
+        find_all(&out, "0").iter().any(|q| in_row(row, *q)),
+        "打开失败必须保留当前工程的草稿"
+    );
+
+    let mut next = Gui::new(project());
+    next.editor
+        .editor()
+        .add_node(0, NodeKind::Input, "d", boundary(PortKind::Data))
+        .unwrap();
+    next.editor
+        .editor()
+        .set_input(path_parts("[d]"), LogicVec::from_slice(&[Logic4::One]))
+        .unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "verilite-stimulus-project-reset-{}.json",
+        std::process::id()
+    ));
+    std::fs::write(&path, next.editor.project().to_json().unwrap()).unwrap();
+    g.paths.project = path.to_string_lossy().into_owned();
+    let out = g.settle();
+    g.click(find_text(&out, "打开工程") + egui::vec2(4.0, 4.0));
+    g.settle();
+    assert_eq!(input(&g, "[d]").as_deref(), Some("1"));
+
+    let out = g.settle();
+    tap_row(&mut g, &out, "[d]", "写入");
+    assert_eq!(
+        input(&g, "[d]").as_deref(),
+        Some("1"),
+        "新工程不得继承旧工程同名输入的未提交草稿"
+    );
+    let _ = std::fs::remove_file(&path);
 }

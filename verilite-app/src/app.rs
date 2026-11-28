@@ -173,8 +173,11 @@ impl eframe::App for VeriliteApp {
                 &mut self.paths,
                 &mut self.editor,
                 &mut self.sim,
-                &mut self.canvas,
-                &mut self.current_graph,
+                project::ProjectViews {
+                    canvas: &mut self.canvas,
+                    current_graph: &mut self.current_graph,
+                    stimulus: &mut self.stimulus,
+                },
                 &mut self.sink,
             );
             ui.separator();

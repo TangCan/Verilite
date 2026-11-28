@@ -170,8 +170,11 @@ impl Gui {
                     &mut self.paths,
                     &mut self.editor,
                     &mut self.sim,
-                    &mut self.canvas,
-                    &mut self.graph,
+                    project::ProjectViews {
+                        canvas: &mut self.canvas,
+                        current_graph: &mut self.graph,
+                        stimulus: &mut self.stim,
+                    },
                     &mut self.sink,
                 );
                 ui.separator();

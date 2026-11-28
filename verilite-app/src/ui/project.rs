@@ -11,6 +11,7 @@ use verilite_core::{GraphId, Project};
 use crate::bridge::{self, EditorHandle, SimHandle};
 use crate::diag::DiagnosticSink;
 use crate::ui::canvas::Canvas;
+use crate::ui::stimulus::Stimulus;
 
 /// 顶栏两个路径框的用户可见状态。
 #[derive(Default)]
@@ -19,15 +20,26 @@ pub struct Paths {
     pub verilog: String,
 }
 
+/// 成功换工程时必须一起重置的工程专属视图状态。
+pub struct ProjectViews<'a> {
+    pub canvas: &'a mut Canvas,
+    pub current_graph: &'a mut GraphId,
+    pub stimulus: &'a mut Stimulus,
+}
+
 pub fn show(
     ui: &mut Ui,
     paths: &mut Paths,
     editor: &mut EditorHandle,
     sim: &mut Option<SimHandle>,
-    canvas: &mut Canvas,
-    current_graph: &mut GraphId,
+    views: ProjectViews<'_>,
     sink: &mut DiagnosticSink,
 ) {
+    let ProjectViews {
+        canvas,
+        current_graph,
+        stimulus,
+    } = views;
     ui.horizontal(|ui| {
         ui.add(
             egui::TextEdit::singleline(&mut paths.project)
@@ -39,7 +51,7 @@ pub fn show(
         }
         if ui.button("打开工程").clicked() {
             if let Some(p) = bridge::load_project_file(&paths.project, sink) {
-                open(p, editor, sim, canvas, current_graph);
+                open(p, editor, sim, canvas, current_graph, stimulus);
             }
         }
         ui.separator();
@@ -50,23 +62,25 @@ pub fn show(
         );
         if ui.button("导入 Verilog").clicked() {
             if let Some(p) = bridge::import_verilog_file(&paths.verilog, sink) {
-                open(p, editor, sim, canvas, current_graph);
+                open(p, editor, sim, canvas, current_graph, stimulus);
             }
         }
     });
 }
 
-/// 换工程 = 旧网表作废：句柄与画布视图一起重建，否则回显读的是上一个工程。
+/// 换工程 = 旧网表与工程专属编辑状态作废，否则回显读的是上一个工程。
 fn open(
     p: Project,
     editor: &mut EditorHandle,
     sim: &mut Option<SimHandle>,
     canvas: &mut Canvas,
     current_graph: &mut GraphId,
+    stimulus: &mut Stimulus,
 ) {
     let root = p.root;
     editor.open_project(p);
     *sim = None;
     canvas.reset_view();
+    stimulus.forget_project();
     *current_graph = root;
 }
