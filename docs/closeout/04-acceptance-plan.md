@@ -1,7 +1,7 @@
 # Verilite 验收方案与验收状态
 
 - 文档编号：VLT-CO-04
-- 版本：v0.1
+- 版本：v0.2
 - 编制日期：2026-11-28
 - 验收对象：Verilite 阶段 4 与 M4
 - 当前结论：**未通过，外部证据与人工签收未完成**
@@ -10,7 +10,7 @@
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
 2. `../002_design.md` v1.12，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v1.01，特别是 T4-05、TX-03 与 M4。
+3. `../003_tasks.md` v1.02，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | Run `46135524390` 与 `46136169923` 五作业全绿，日志已归档 |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 多轮五作业全绿；最新已归档代码 / 采集器验证为 Run `46137727799` / `e4f13ef` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -46,9 +46,9 @@
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46135524390` / `745d61e` |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46135524390` / `745d61e` |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46135524390` / `745d61e` |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46137727799` / `e4f13ef` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46137727799` / `e4f13ef` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46137727799` / `e4f13ef` |
 | AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 775/775，五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
 | AC-06 | B1 渲染 | 参考机型真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
@@ -65,9 +65,9 @@
 
 ### 5.1 已取得证据
 
-- Run `46135524390` / `745d61e`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**。
-- Run `46136169923` / `0155ea7`：参考机型采集器与文档提交复跑，五作业全部通过。
-- 两轮运行元数据、各自日志与 SHA-256 清单归档于 `target/ci-evidence/`，正式归档时复制到 `evidence/ci/`。
+- Run `46137727799` / `e4f13ef`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**。
+- 此前 Run `46135524390`、`46136169923`、`46137091060` 与 `46137512634` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
+- 各轮运行元数据、日志与 SHA-256 清单归档于 `target/ci-evidence/`，正式归档时复制到 `evidence/ci/`。
 
 ### 5.2 复跑步骤
 

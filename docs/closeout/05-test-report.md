@@ -1,7 +1,7 @@
 # Verilite 测试报告
 
 - 文档编号：VLT-CO-05
-- 版本：v0.1
+- 版本：v0.2
 - 测试日期：2026-11-28
 - 测试范围：Rust 全仓、Python 检查器、本机 Icarus、VCD / CSV、文档一致性与性能代理
 - 报告结论：**本地自动门禁与 Ubuntu CI 通过；参考机型物理测量和人工签收未完成，M4 不能判定通过**
@@ -12,8 +12,8 @@
 |---|---|
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
 | 设计基线 | `docs/002_design.md` v1.12 |
-| 任务基线 | `docs/003_tasks.md` v1.01 |
-| 已提交代码基线 | 公共仓库 `TangCan/Verilite`：CI 代码基线 `745d61e`，采集器基线 `0155ea7`；归档时回填最终 SHA |
+| 任务基线 | `docs/003_tasks.md` v1.02 |
+| 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；CI / 采集器验证基线 `e4f13ef`，归档时回填最终 SHA |
 | 工作树改动 | 本轮修复提交后无代码改动；归档时记录最终提交 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本待确定 |
 
@@ -117,8 +117,11 @@ git diff --check PASS
 |---|---|---|
 | `46135524390` | `745d61e` | Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过 |
 | `46136169923` | `0155ea7` | 采集器与文档提交复跑，五作业全部通过 |
+| `46137091060` | `801e99d` | CI 证据登记提交复跑，五作业全部通过 |
+| `46137512634` | `fc20579` | 文档当前状态修正提交复跑，五作业全部通过 |
+| `46137727799` | `e4f13ef` | 采集器 SHA-256 清单 LF 修复提交复跑，五作业全部通过 |
 
-第四轮 Windows 日志汇总 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。两轮运行元数据、日志与 SHA-256 已归档至 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
+各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。运行元数据、日志与 SHA-256 已归档至 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
 
 ### 3.6 性能自动代理
 
@@ -165,7 +168,7 @@ git diff --check PASS
 2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
 3. 无头 GUI 未覆盖真实 DPI、字体、GPU 呈现和鼠标手感。
 4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
-5. 正式证据必须绑定最终归档提交 SHA；775 条 Rust 结果已在 Run `46135524390` / `745d61e` 的 Windows CI 日志中复现，归档时同时记录最终文档提交。
+5. 正式证据必须绑定最终归档提交 SHA；775 条 Rust 结果已在 Run `46137727799` / `e4f13ef` 的 Windows CI 日志中复现，归档时同时记录最终文档提交。
 
 ## 7. 测试结论
 

@@ -1,7 +1,7 @@
 # Verilite 交付物清单
 
 - 文档编号：VLT-CO-03
-- 版本：v0.1（草案）
+- 版本：v0.2（草案）
 - 编制日期：2026-11-28
 - 交付状态：**材料包已建立，正式程序包与验收证据未齐**
 
@@ -11,18 +11,18 @@
 |---|---|---|---|---|
 | D-01 | 需求规格说明书 | `../001_requirement.md` v0.5.13 | 已具备 | 冻结基线，零改动 |
 | D-02 | 设计说明书 | `../002_design.md` v1.12 | 已具备 | 含架构、详细设计、测试与性能设计 |
-| D-03 | 项目任务与里程碑计划 | `../003_tasks.md` v1.01 | 已具备 | T4-05 / M4 仍开放 |
+| D-03 | 项目任务与里程碑计划 | `../003_tasks.md` v1.02 | 已具备 | T4-05 / M4 仍开放 |
 | D-04 | 变更与决策记录 | `../CHANGELOG.md` | 已具备 | 不含正式发布说明 |
 | D-05 | 项目进展快照 | `../blog/` | 已具备 | 2026-11-16 至 2026-11-28 |
-| D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite`：CI 代码基线 `745d61e`，采集器基线 `0155ea7`；归档时记录最终 SHA |
+| D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite`；CI / 采集器验证基线 `e4f13ef`，归档时记录最终 SHA |
 | D-07 | 构建与依赖描述 | `../../Cargo.toml`、`../../Cargo.lock`、各 crate `Cargo.toml` | 已具备 | workspace 版本 0.1.0，发布版本待确定 |
-| D-08 | CI 配置 | `../../.github/workflows/ci.yml` 等 | 已具备 | cargo-deny action 参数已修正；两轮五作业全绿记录已取得 |
+| D-08 | CI 配置 | `../../.github/workflows/ci.yml` 等 | 已具备 | cargo-deny action 参数已修正；多轮五作业全绿记录已取得 |
 | D-09 | 自动化测试与夹具 | `verilite-tests/`、`verilite-app/tests/`、`tools/` | 已具备 | 含参考机型采集脚本 `tools/run_reference_acceptance.ps1`；本机结果见测试报告 |
 | D-10 | 结项材料包 | `docs/closeout/` | 已具备 | 当前为准备稿 |
 | D-11 | 构建部署与用户手册 | `07-build-deploy-user-guide.md` | 初稿 | 待物理窗口复核 |
 | D-12 | 测试报告 | `05-test-report.md` | 部分具备 | Ubuntu CI 已记录；物理验收待补 |
 | D-13 | 缺陷与风险清单 | `06-defects-and-risks.md` | 已具备 | 遗留项待接受或关闭 |
-| D-14 | Ubuntu CI 证据 | 运行链接、SHA、日志归档 | 已取得，待纳入正式归档 | Run `46135524390` / `745d61e` 与 `46136169923` / `0155ea7`；本地归档 `target/ci-evidence/` |
+| D-14 | Ubuntu CI 证据 | 运行链接、SHA、日志归档 | 已取得，待纳入正式归档 | 多轮五作业全绿；最新已归档代码 / 采集器验证为 Run `46137727799` / `e4f13ef`，本地归档 `target/ci-evidence/` |
 | D-15 | B1—B5 参考机型报告 | 原始 JSON、视频 / 截图、签收表 | 未具备 | 阻塞 T4-05 / M4 |
 | D-16 | 发布程序包 | Windows 安装包或压缩包 | 未具备 | 需确定发布版本与打包方式 |
 | D-17 | 源码归档包 | Git bundle 或源码压缩包 | 未具备 | 需在正式提交 / Tag 后生成 |
