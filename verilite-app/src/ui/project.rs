@@ -56,9 +56,16 @@ pub fn show(
             bridge::save_project_file(editor.project(), &paths.project, sink);
         }
         if ui.button("打开工程").clicked() {
-            if let Some(p) = bridge::load_project_file(&paths.project, sink) {
-                open(p, editor, sim, canvas, current_graph, stimulus, graphs);
-                control.forget_project();
+            // 先无裁剪收集：成功时换成新工程诊断，失败时原样追加。
+            let mut loaded = DiagnosticSink::with_capacity(usize::MAX);
+            match bridge::load_project_file(&paths.project, &mut loaded) {
+                Some(p) => {
+                    sink.clear();
+                    sink.push_many(loaded.iter().cloned());
+                    open(p, editor, sim, canvas, current_graph, stimulus, graphs);
+                    control.forget_project();
+                }
+                None => sink.push_many(loaded.iter().cloned()),
             }
         }
         ui.separator();
@@ -68,9 +75,15 @@ pub fn show(
                 .hint_text("verilog path"),
         );
         if ui.button("导入 Verilog").clicked() {
-            if let Some(p) = bridge::import_verilog_file(&paths.verilog, sink) {
-                open(p, editor, sim, canvas, current_graph, stimulus, graphs);
-                control.forget_project();
+            let mut loaded = DiagnosticSink::with_capacity(usize::MAX);
+            match bridge::import_verilog_file(&paths.verilog, &mut loaded) {
+                Some(p) => {
+                    sink.clear();
+                    sink.push_many(loaded.iter().cloned());
+                    open(p, editor, sim, canvas, current_graph, stimulus, graphs);
+                    control.forget_project();
+                }
+                None => sink.push_many(loaded.iter().cloned()),
             }
         }
     });

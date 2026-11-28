@@ -8,8 +8,8 @@ mod common;
 use common::*;
 use verilite_app::ui::{diag, inspector::Inspector};
 use verilite_core::{
-    DiagCode, Diagnostic, GraphId, InstancePath, NodeId, NodeKind, PortKind, PrimitiveParams,
-    SubmoduleRef,
+    ClockStimulus, DiagCode, Diagnostic, GraphId, InstancePath, NodeId, NodeKind, PortKind,
+    PrimitiveParams, SubmoduleRef,
 };
 
 /// root 里实例化一个带数据边界的子图 `adder`，返回 (子图 id, 实例节点 id)。
@@ -153,6 +153,59 @@ fn clearing_drops_every_diagnostic() {
     assert!(g.sink.is_empty(), "清空后 sink 仍有内容");
     assert!(has_text(&out, "诊断 (0)"), "{:?}", all_texts(&out));
     assert!(!has_text(&out, "宽度不一致"));
+}
+
+#[test]
+fn opening_another_project_replaces_old_diagnostics() {
+    let mut g = Gui::new(project());
+    g.sink
+        .push(Diagnostic::error(DiagCode::WidthMismatch, "旧工程诊断"));
+    let out = g.settle();
+    assert!(has_text(&out, "旧工程诊断"));
+
+    let before = g.editor.project().clone();
+    let missing = std::env::temp_dir().join(format!(
+        "verilite-diag-project-missing-{}.json",
+        std::process::id()
+    ));
+    g.paths.project = missing.to_string_lossy().into_owned();
+    let out = g.settle();
+    let out = tap(&mut g, &out, "打开工程");
+    assert_eq!(g.editor.project(), &before, "打开失败不能换掉当前工程");
+    assert!(has_text(&out, "旧工程诊断"), "打开失败必须保留旧诊断");
+    assert!(
+        g.codes().contains(&DiagCode::Other),
+        "打开失败须追加本条诊断"
+    );
+
+    let mut loaded = project();
+    loaded.stimulus.clock.insert(
+        InstancePath::root("fresh_clock"),
+        ClockStimulus {
+            period_cycles: 2,
+            primary: false,
+            running: true,
+        },
+    );
+    let path =
+        std::env::temp_dir().join(format!("verilite-diag-project-{}.json", std::process::id()));
+    std::fs::write(&path, loaded.to_json().unwrap()).unwrap();
+    g.paths.project = path.to_string_lossy().into_owned();
+    let out = g.settle();
+    let out = tap(&mut g, &out, "打开工程");
+
+    assert_eq!(
+        g.codes(),
+        vec![DiagCode::StimulusKeyOrphaned],
+        "新工程只应保留本次加载诊断"
+    );
+    assert!(!has_text(&out, "旧工程诊断"), "旧工程诊断不得残留");
+    assert!(
+        has_text(&out, "stimulus key [fresh_clock] has no matching instance"),
+        "新工程加载诊断不得被旧诊断清空操作误删：{:?}",
+        all_texts(&out)
+    );
+    let _ = std::fs::remove_file(&path);
 }
 
 // ---------- 定位 ----------

@@ -15,7 +15,7 @@ mod common;
 
 use common::*;
 use verilite_app::ui::canvas::Canvas;
-use verilite_core::{DiagCode, NodeKind, PortKind, PrimitiveParams};
+use verilite_core::{DiagCode, Diagnostic, NodeKind, PortKind, PrimitiveParams};
 
 const CLEAN: &str = "module top(input a, b, output y);\n and(y, a, b);\nendmodule\n";
 const MULTI_DRIVER: &str =
@@ -37,7 +37,12 @@ fn tmp_v(tag: &str, text: Option<&str>) -> String {
 
 /// 顶栏 Verilog 路径字段：空字段画的是 ghost 提示，位置即字段位置。
 fn set_verilog_path(g: &mut Gui, path: &str) {
-    let at = find_text(&g.settle(), "verilog path") + egui::vec2(4.0, 4.0);
+    let shown = if g.paths.verilog.is_empty() {
+        "verilog path".to_string()
+    } else {
+        g.paths.verilog.clone()
+    };
+    let at = find_text(&g.settle(), &shown) + egui::vec2(4.0, 4.0);
     g.click(at);
     g.frame(vec![ctrl(egui::Key::A)]);
     for ch in path.chars() {
@@ -181,6 +186,31 @@ fn importing_verilog_discards_old_simulation_marks() {
     assert!(g.control.active().is_empty());
     assert_eq!(g.control.readout(), None);
     assert_eq!(g.wave.marks().break_at, None, "新波形不得画出旧工程断点");
+}
+
+#[test]
+fn importing_verilog_replaces_old_diagnostics() {
+    let mut g = occupied();
+    g.sink
+        .push(Diagnostic::error(DiagCode::WidthMismatch, "旧工程诊断"));
+    let before = g.editor.project().clone();
+    let out = type_and_import(&mut g, &tmp_v("diag-absent", None));
+    assert_eq!(g.editor.project(), &before, "导入失败不能换掉当前工程");
+    assert!(has_text(&out, "旧工程诊断"), "导入失败必须保留旧诊断");
+    assert!(
+        g.codes().contains(&DiagCode::Other),
+        "导入失败须追加本条诊断"
+    );
+
+    let out = type_and_import(&mut g, &tmp_v("diag-multidrv", Some(MULTI_DRIVER)));
+    assert_ne!(g.editor.project(), &before, "成功导入应换掉当前工程");
+    assert_eq!(
+        g.codes(),
+        vec![DiagCode::MultiDriver],
+        "导入只应保留本次加载诊断"
+    );
+    assert!(!has_text(&out, "旧工程诊断"));
+    assert!(has_text(&out, "警告（1）"), "{:?}", all_texts(&out));
 }
 
 #[test]
