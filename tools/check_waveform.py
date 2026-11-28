@@ -120,6 +120,8 @@ def parse_vcd(text):
     timescale_pending = False
     timescale_end_pending = False
     comment_pending = False
+    var_pending = False
+    var_tokens = []
     enddefinitions_pending = False
     dump = False
     tick = 0
@@ -132,6 +134,7 @@ def parse_vcd(text):
 
     for raw in text.splitlines():
         line = raw.strip()
+        completed_var = False
         if enddefinitions_pending:
             if not line:
                 continue
@@ -154,6 +157,23 @@ def parse_vcd(text):
         if line == "$comment" or re.match(r"^\$comment(?:\s|$)", line):
             comment_pending = not COMMENT_END.search(line)
             continue
+        if var_pending:
+            if not line:
+                continue
+            fields = line.split()
+            if "$end" in fields:
+                if fields[-1] != "$end" or fields.count("$end") != 1:
+                    raise ValueError(
+                        f"invalid VCD variable declaration {' '.join(var_tokens + fields)!r}"
+                    )
+                var_tokens.extend(fields[:-1])
+                line = "$var " + " ".join(var_tokens) + " $end"
+                var_tokens = []
+                var_pending = False
+                completed_var = True
+            else:
+                var_tokens.extend(fields)
+                continue
         if timescale_pending:
             if not line:
                 continue
@@ -206,6 +226,17 @@ def parse_vcd(text):
             declarations[name] = width
             changes[name] = []
             ids[identifier] = name
+            continue
+        if completed_var:
+            raise ValueError(f"invalid VCD variable declaration {line!r}")
+        if line == "$var" or line.startswith("$var "):
+            if dump:
+                raise ValueError("VCD variable declaration appears after $enddefinitions")
+            fields = line.split()
+            if "$end" in fields:
+                raise ValueError(f"invalid VCD variable declaration {line!r}")
+            var_pending = True
+            var_tokens = fields[1:]
             continue
         if line == "$enddefinitions":
             if dump:
@@ -291,6 +322,8 @@ def parse_vcd(text):
                 record_change(
                     changes, name, tick, normalize_value(line[0], declarations[name]), "VCD"
                 )
+    if var_pending:
+        raise ValueError("VCD variable declaration is missing $end")
     if comment_pending:
         raise ValueError("VCD comment is missing $end")
     if enddefinitions_pending:

@@ -85,6 +85,50 @@ class WaveformCheckerTests(unittest.TestCase):
         self.assertEqual(changes["q"], [(0, "xxxx"), (1, "1001")])
         self.assertEqual(changes["result"], [(0, "xxxx"), (1, "0100")])
 
+    def test_vcd_accepts_split_variable_declarations(self):
+        committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
+        expected = checker.parse_vcd(committed)
+        variants = (
+            committed.replace(
+                "$var wire 4 ! q $end",
+                "$var\nwire\n4\n!\nq\n$end",
+                1,
+            ),
+            committed.replace(
+                "$var wire 4 ! q $end",
+                "$var wire\n4 ! q $end",
+                1,
+            ),
+        )
+        for vcd in variants:
+            self.assertEqual(checker.parse_vcd(vcd), expected)
+
+        path = Path(self.temporary.name) / "split-var.vcd"
+        path.write_text(variants[0], encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stdout(io.StringIO()) as stdout:
+                    with redirect_stderr(io.StringIO()) as stderr:
+                        self.assertEqual(checker.main(), 0)
+        self.assertIn("PASS: Verilite VCD/CSV match", stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+
+        unterminated = committed.replace(
+            "$var wire 4 ! q $end", "$var\nwire\n4\n!\nq", 1
+        ).split('$var wire 4 " result', 1)[0]
+        with self.assertRaisesRegex(
+            ValueError, "VCD variable declaration is missing \\$end"
+        ):
+            checker.parse_vcd(unterminated)
+
+        path.write_text(unterminated, encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stderr(io.StringIO()) as stderr:
+                    self.assertEqual(checker.main(), 1)
+        self.assertIn("FAIL: VCD variable declaration is missing $end", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_vcd_accepts_blank_line_in_split_timescale(self):
         committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
         split = committed.replace(
