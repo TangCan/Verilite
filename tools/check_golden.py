@@ -108,7 +108,12 @@ def main():
         return 2
 
     failures = 0
-    with tempfile.TemporaryDirectory(prefix="verilite-golden-") as tmp:
+    try:
+        temporary = tempfile.TemporaryDirectory(prefix="verilite-golden-")
+    except OSError as error:
+        print(f"FAIL: cannot create golden temporary directory: {error}", file=sys.stderr)
+        return 1
+    with temporary as tmp:
         for name, testbench, golden, sources in CASES:
             executable = Path(tmp) / f"{name}.vvp"
             command = [iverilog, "-g2012", "-o", str(executable)]

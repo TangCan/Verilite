@@ -158,6 +158,25 @@ class GoldenCheckerTests(unittest.TestCase):
         self.assertIn("simulated launch denial", stderr)
         self.assertNotIn("PASS: synthetic", stdout)
 
+    def test_temporary_directory_creation_failure_is_named(self):
+        cases, _ = self.make_case("1 a=1\n")
+
+        def unexpected_run(command, **kwargs):
+            self.fail("Icarus must not run when temporary directory creation fails")
+
+        with patch.object(
+            checker.tempfile,
+            "TemporaryDirectory",
+            side_effect=PermissionError("simulated temp denial"),
+        ):
+            code, stdout, stderr = self.run_case(cases, unexpected_run)
+
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL: cannot create golden temporary directory", stderr)
+        self.assertIn("simulated temp denial", stderr)
+        self.assertNotIn("Traceback", stderr)
+        self.assertEqual(stdout, "")
+
     def test_subprocess_output_uses_replacement_decoding(self):
         calls = []
 
