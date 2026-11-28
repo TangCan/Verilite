@@ -229,7 +229,7 @@ def parse_vcd(text):
             continue
         if completed_var:
             raise ValueError(f"invalid VCD variable declaration {line!r}")
-        if line == "$var" or line.startswith("$var "):
+        if re.match(r"^\$var(?:\s|$)", line):
             if dump:
                 raise ValueError("VCD variable declaration appears after $enddefinitions")
             fields = line.split()
