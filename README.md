@@ -1,12 +1,12 @@
 # Verilite
 
-Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化编辑、四态仿真和波形观察；结构化 Verilog 导出由 `verilite-emit` 库提供，当前桌面界面尚未提供 Verilog 导出入口。
+Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化编辑、四态仿真和波形观察；结构化 Verilog 导出由 `verilite-emit` 库提供，桌面顶栏可将当前图导出为 Verilog。
 
 ## 当前状态
 
 - 需求基线：`docs/001_requirement.md` v0.5.13（冻结）
-- 设计基线：`docs/002_design.md` v1.09
-- 任务基线：`docs/003_tasks.md` v0.98
+- 设计基线：`docs/002_design.md` v1.10
+- 任务基线：`docs/003_tasks.md` v0.99
 - 约定功能范围：69/69 已交付
 - 里程碑：M0—M3 已验收，M4 / T4-05 未验收
 - 结项状态：**结项准备中，尚不能正式结项**
@@ -71,7 +71,6 @@ python tools/check_waveform.py
 - D-09 的非 primary 多时钟排程 / 对齐未决。
 - D-12 的两个不可达 `.v` 形状未覆盖。
 - FR-VF-06 / FR-VF-08 为范围外 P2。
-- 结构化 Verilog 导出仅在 `verilite-emit` 库中提供，桌面界面尚无对应入口。
 - 无头 GUI 测试不替代物理窗口、DPI、字体和手感签收。
 
 ## 许可证

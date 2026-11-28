@@ -11,10 +11,10 @@
 | 项目 | 内容 |
 |---|---|
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
-| 设计基线 | `docs/002_design.md` v1.09 |
-| 任务基线 | `docs/003_tasks.md` v0.98 |
-| 已提交代码基线 | `47ee167`（诊断状态隔离修复） |
-| 工作树改动 | 结项材料与 cargo-deny workflow 配置修正；归档时记录最终提交 SHA |
+| 设计基线 | `docs/002_design.md` v1.10 |
+| 任务基线 | `docs/003_tasks.md` v0.99 |
+| 已提交代码基线 | `c748343`（结项材料）与包含桌面 Verilog 导出增量的后续提交；归档时回填最终 SHA |
+| 工作树改动 | 桌面当前图 Verilog 导出、回归及文档级联；归档时记录最终提交 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本待确定 |
 
 ## 2. 测试环境
@@ -45,12 +45,12 @@ CARGO_INCREMENTAL=0 cargo test -j 1 --workspace
 结果：
 
 ```text
-53 个测试二进制 / 45 个非空套件
-770 passed / 0 failed / 0 ignored
+54 个测试二进制 / 46 个非空套件
+775 passed / 0 failed / 0 ignored
 exit code 0
 ```
 
-补充静态与构建门禁（本轮结项材料编制前已执行并通过）：
+补充静态与构建门禁（桌面导出增量完整执行并通过）：
 
 ```text
 cargo fmt --all --check
@@ -106,7 +106,7 @@ git diff --exit-code -- docs/001_requirement.md
 ```text
 断言集 23/23 PASS
 额外 A5b PASS
-K7 = 508（001 99 / 002 295 / 003 114），悬空 / 错指 0
+K7 = 510（001 99 / 002 297 / 003 114），悬空 / 错指 0
 001 零改动
 git diff --check PASS
 ```
@@ -131,8 +131,8 @@ git diff --check PASS
 |---|---|
 | 核心图模型 | 31 NodeKind、端口、校验、持久化、撤销 / 重做 |
 | 仿真 | 四态事件、复位、运行分片、层次实例、多实例激励 |
-| Verilog | 解析、展开、参数、DFF 归一化、导入诊断；`verilite-emit` 库级确定性导出（桌面端无导出入口） |
-| GUI | 画布、缩放、LOD、子图、属性、小地图、诊断、控制栏 |
+| Verilog | 解析、展开、参数、DFF 归一化、导入诊断；`verilite-emit` 库级确定性导出；桌面当前图导出、错误映射、空路径与 IO 失败无副作用 |
+| GUI | 画布、缩放、LOD、子图、属性、小地图、诊断、控制栏、当前图 Verilog 导出 |
 | 阶段 4 | BRAM / DSP、激励向量、VCD / CSV 导出 |
 | 工程切换 | 图名、属性、激励、仿真显示、诊断状态隔离 |
 | 工具链 | golden、VCD、文档检查器的成功与失败路径 |
@@ -154,7 +154,7 @@ git diff --check PASS
 2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
 3. 无头 GUI 未覆盖真实 DPI、字体、GPU 呈现和鼠标手感。
 4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
-5. 正式证据必须绑定最终归档提交 SHA；本报告中的代码结果对应 `47ee167`，其后的结项材料提交不改变被测代码。
+5. 正式证据必须绑定最终归档提交 SHA；775 条 Rust 结果对应包含桌面导出增量的提交，不预填提交 SHA，归档时以 Git 历史回填。
 
 ## 7. 测试结论
 

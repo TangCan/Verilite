@@ -7,7 +7,7 @@
 
 ## 1. 项目概况
 
-Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导入、层次编辑、四态仿真和波形观察整合到可视化工作流中；结构化 Verilog 导出由独立的 `verilite-emit` 库 API 提供，当前桌面界面没有导出入口。项目采用 Rust workspace，包含 core、sim、frontend、emit、app 和 tests 六个 crate。
+Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导入、层次编辑、四态仿真和波形观察整合到可视化工作流中；结构化 Verilog 导出由 `verilite-emit` 库 API 提供，桌面顶栏可将当前图导出为 Verilog。项目采用 Rust workspace，包含 core、sim、frontend、emit、app 和 tests 六个 crate。
 
 项目以需求规格说明书、设计文档和任务计划为基线，通过真实 egui 无头回归、Rust 集成测试、Python 检查器、Icarus 独立对照和性能基准形成多层验证。
 
@@ -19,7 +19,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 ### 2.2 范围边界
 
-- 结构化 Verilog 导出由 `verilite-emit` 库提供，覆盖需求 FR-CG-06 / FR-PRJ-03；当前 `verilite-app` 已声明该依赖，但源码没有调用，桌面端没有 Verilog 导出按钮或菜单。
+- 结构化 Verilog 导出由 `verilite-emit` 库提供，覆盖需求 FR-CG-06 / FR-PRJ-03；桌面顶栏提供当前图导出入口与诊断映射。
 - D-09 的非 primary 多时钟排程 / 对齐仍未决。
 - D-12 的两个不可达 `.v` 形状未覆盖。
 - TX-04 OQ ③ 未结论，不阻塞实现，但阻塞对外工期承诺。
@@ -32,7 +32,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 1. 31 种 NodeKind 的图模型、校验、编辑、持久化和撤销 / 重做。
 2. 四态事件驱动仿真、复位序列、运行分片、层次实例与多实例激励。
-3. `verilite-emit` 库提供 Verilog 最简子集的确定性结构化导出、层次保留、参数特化与 DFF 归一化回读判据；该能力尚未接入桌面界面。
+3. `verilite-emit` 库提供 Verilog 最简子集的确定性结构化导出、层次保留、参数特化与 DFF 归一化回读判据；桌面顶栏可直接导出当前图。
 4. egui 桌面界面、画布缩放 / 平移 / LOD、子图导航、属性编辑、小地图和诊断面板。
 5. BRAM / DSP 行为节点、`.vvec` 激励序列、VCD / CSV 波形导出。
 6. 工程切换时的图名、属性、激励、仿真显示和诊断状态隔离。
@@ -51,7 +51,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 | 检查项 | 结果 |
 |---|---|
-| Rust 全仓 | 53 个测试二进制 / 45 个非空套件 / 770 passed / 0 failed / 0 ignored |
+| Rust 全仓 | 54 个测试二进制 / 46 个非空套件 / 775 passed / 0 failed / 0 ignored |
 | Rust 格式 | `cargo fmt --all --check` 通过 |
 | Rust 静态检查 | 严格 Clippy 通过 |
 | Rust 构建 | workspace build 通过 |
@@ -59,7 +59,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | 本机 Icarus 文本 golden | 7/7 通过 |
 | 本机 Icarus / Verilite VCD / CSV 三源对照 | 通过 |
 | 文档断言 | 23/23 通过，额外 A5b 通过 |
-| K7 节号引用 | 508 处，悬空 / 错指 0 |
+| K7 节号引用 | 510 处（001 99 / 002 297 / 003 114），悬空 / 错指 0 |
 | Git 卫生 | `git diff --check` 通过，001 零改动 |
 
 本机 Icarus 成功不替代 Ubuntu CI；无头 GUI 和自动性能代理不替代物理窗口及人工签收。
@@ -96,7 +96,6 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 3. 缺少许可证原文与 cargo-deny 实跑报告。
 4. 缺少物理窗口视觉、DPI、字体、拖拽手感和参考机型性能签收。
 5. D-09、D-12、TX-04 OQ ③ 与 001 侧伴随缺口仍需明确接受或延期。
-6. 桌面端尚未提供 Verilog 导出入口；库级导出已经交付，但不能表述为 GUI 工作流已完成。
 
 详细登记见 `06-defects-and-risks.md`。
 
@@ -119,7 +118,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 ## 9. 后续建议
 
-1. 诊断隔离修复已提交为 `47ee167`；结项材料提交后固定最终归档 SHA，创建私有远端并取得 Ubuntu `golden` 绿色记录。
+1. 诊断隔离修复已提交为 `47ee167`，结项材料已提交为 `c748343`；固定包含桌面导出增量的最终归档 SHA，创建远端并取得 Ubuntu `golden` 绿色记录。
 2. 在参考机型完成 B1—B5 测量与阶段 4 人工签收。
 3. 生成发布版本、源码包、程序包、cargo-deny 报告和 SHA-256 校验值。
 4. 完成遗留问题风险接受，更新 002 / 003 / CHANGELOG 后关闭 T4-05 / M4。

@@ -1,9 +1,10 @@
 //! GUI 与内核之间的唯一通道（设计 §6.6 / §9.3）。
 
 use verilite_core::{
-    lower_to_flat, CommandHistory, DiagCode, Diagnostic, FlatNetlist, GraphEditor, InstancePath,
-    LoadError, LogicVec, Project, SignalId, SimEvent, StimulusVector,
+    lower_to_flat, CommandHistory, DiagCode, Diagnostic, FlatNetlist, GraphEditor, GraphId,
+    InstancePath, LoadError, LogicVec, Project, SignalId, SimEvent, StimulusVector,
 };
+use verilite_emit::{emit, EmitError};
 use verilite_sim::{
     SimConfig, SimInitError, Simulator, StepOutcome, StimulusVectorStatus, TimeCursor, WaveSlice,
 };
@@ -436,6 +437,48 @@ pub fn import_verilog_file(path: &str, sink: &mut DiagnosticSink) -> Option<Proj
     }
 }
 
+/// 导出当前图的结构化 Verilog（设计 §6.7）。
+pub fn export_verilog_file(
+    project: &Project,
+    graph: GraphId,
+    path: &str,
+    sink: &mut DiagnosticSink,
+) -> bool {
+    if path.trim().is_empty() {
+        sink.push(Diagnostic::error(
+            DiagCode::Other,
+            "Verilog export path is empty",
+        ));
+        return false;
+    }
+    let text = match emit(project, graph) {
+        Ok(text) => text,
+        Err(error) => {
+            sink.push(emit_error_diagnostic(&error));
+            return false;
+        }
+    };
+    if let Err(error) = std::fs::write(path, text) {
+        sink.push(Diagnostic::error(
+            DiagCode::Other,
+            format!("write Verilog `{path}` failed: {error}"),
+        ));
+        return false;
+    }
+    true
+}
+
+fn emit_error_diagnostic(error: &EmitError) -> Diagnostic {
+    let code = match error {
+        EmitError::UnknownGraph(_) => DiagCode::Other,
+        EmitError::ParamInvalid { .. } | EmitError::EnableBoundaryUnsupported { .. } => {
+            DiagCode::ParamInvalid
+        }
+        EmitError::LutXTableUnsupported { .. } => DiagCode::LutXTableUnsupported,
+    };
+    Diagnostic::error(code, error.to_string())
+}
+
 /// `ImportError::Io` 不自带诊断，按 §9.3「app 转换」条就地转一条；其余三类原样汇入、不重复转换。
 fn import_error_diagnostics(e: &verilite_frontend::ImportError, path: &str) -> Vec<Diagnostic> {
     use verilite_frontend::ImportError;
@@ -465,6 +508,57 @@ mod tests {
         p.root = 0;
         p.next_graph_id = 1;
         p
+    }
+
+    #[test]
+    fn emit_errors_use_the_documented_diagnostic_codes() {
+        let cases = [
+            (EmitError::UnknownGraph(99), DiagCode::Other),
+            (
+                EmitError::ParamInvalid {
+                    node: 7,
+                    reason: "bad params".into(),
+                },
+                DiagCode::ParamInvalid,
+            ),
+            (
+                EmitError::EnableBoundaryUnsupported {
+                    path: InstancePath::root("u0"),
+                },
+                DiagCode::ParamInvalid,
+            ),
+            (
+                EmitError::LutXTableUnsupported { node: 8 },
+                DiagCode::LutXTableUnsupported,
+            ),
+        ];
+        for (error, code) in cases {
+            let diagnostic = emit_error_diagnostic(&error);
+            assert_eq!(diagnostic.code, code, "{error}");
+            assert_eq!(diagnostic.severity, Severity::Error, "{error}");
+            assert!(!diagnostic.message.is_empty(), "{error}");
+        }
+    }
+
+    #[test]
+    fn unknown_graph_export_does_not_touch_the_destination() {
+        let path =
+            std::env::temp_dir().join(format!("verilite-emit-unknown-{}.v", std::process::id()));
+        std::fs::write(&path, "keep me").unwrap();
+        let project = project();
+        let before = project.to_json().unwrap();
+        let mut sink = DiagnosticSink::new();
+
+        assert!(!export_verilog_file(
+            &project,
+            99,
+            path.to_str().unwrap(),
+            &mut sink
+        ));
+        assert_eq!(sink.iter().last().unwrap().code, DiagCode::Other);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep me");
+        assert_eq!(project.to_json().unwrap(), before);
+        let _ = std::fs::remove_file(path);
     }
 
     fn boundary(kind: PortKind) -> PrimitiveParams {

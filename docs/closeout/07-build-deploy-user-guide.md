@@ -139,11 +139,13 @@ python tools/check_waveform.py
 - 点击“清空”清空当前诊断。
 - 成功换工程只保留新工程本次加载诊断；失败加载保留旧诊断并追加失败原因。
 
-### 5.8 Verilog 导出边界
+### 5.8 Verilog 导出
 
-- 当前桌面应用提供工程 JSON 保存 / 打开、Verilog 导入和 VCD / CSV 波形导出，**没有 Verilog 导出按钮或菜单**。
-- 结构化 Verilog 导出由 `verilite-emit` 库的 `emit(&Project, GraphId)` API 提供，供测试、夹具生成或后续 GUI 集成使用。
-- 因此不能把“库级 API 可导出”表述为“桌面用户已可通过界面导出 Verilog”；如验收要求 GUI 入口，应另立实现与验收项。
+- 在顶栏 `verilog export path` 路径框填写目标 `.v` 文件，点击「导出 Verilog」。
+- 导出目标是当前图；需要 root 时先切回 root，需要子图时先进入对应子图。
+- 不要求先点击「应用修改」，导出不会修改工程、revision 或仿真状态。
+- 空路径与文件写入失败显示 `Other` 错误；结构化 emit 拒收按设计 §6.7 映射诊断，且不会覆盖目标文件。
+- 桌面入口通过 `verilite-emit` 的 `emit(&Project, GraphId)` 生成确定性结构化 Verilog。
 
 ## 6. 运维说明
 

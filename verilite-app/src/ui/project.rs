@@ -2,8 +2,7 @@
 //!
 //! 需求与设计都未规定选路交互（对话框、快捷键、默认路径均未定），阶段 0 先把路径做成
 //! 显式输入：路径是用户可见状态，成败一律出诊断，不在 UI 侧造文件策略。
-//! 工程 JSON 与 Verilog 各用一个路径框——两者格式不同，共用一个框会让「打开」读到 .v 时报
-//! 一条与用户意图无关的 JSON 解析错。
+//! 工程 JSON、Verilog 导入与导出各用一个路径框，避免把不同格式的操作误导向同一文件。
 
 use egui::Ui;
 use verilite_core::{GraphId, Project};
@@ -15,11 +14,12 @@ use crate::ui::control::Control;
 use crate::ui::graphs::Graphs;
 use crate::ui::stimulus::Stimulus;
 
-/// 顶栏两个路径框的用户可见状态。
+/// 顶栏三个路径框的用户可见状态。
 #[derive(Default)]
 pub struct Paths {
     pub project: String,
     pub verilog: String,
+    pub verilog_export: String,
 }
 
 /// 成功换工程时必须一起重置的工程专属视图状态。
@@ -85,6 +85,20 @@ pub fn show(
                 }
                 None => sink.push_many(loaded.iter().cloned()),
             }
+        }
+        ui.separator();
+        ui.add(
+            egui::TextEdit::singleline(&mut paths.verilog_export)
+                .desired_width(120.0)
+                .hint_text("verilog export path"),
+        );
+        if ui.button("导出 Verilog").clicked() {
+            bridge::export_verilog_file(
+                editor.project(),
+                *current_graph,
+                &paths.verilog_export,
+                sink,
+            );
         }
     });
 }
