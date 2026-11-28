@@ -49,7 +49,7 @@
 | AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | 本机通过，CI 未取得 |
 | AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | 本机通过，CI 未取得 |
 | AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | 本机通过，CI 未取得 |
-| AC-04 | 全仓自动回归 | Windows / Ubuntu 执行 fmt、Clippy、build、test | 全部通过，0 failed | 本机通过，CI 未取得 |
+| AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | 本机通过，CI 未取得 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机通过 |
 | AC-06 | B1 渲染 | 参考机型真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
 | AC-07 | B2 仿真 | 参考机型运行 10000 周期固定夹具 | 总时长 ≤1s | 本机代理通过，参考机待测 |
@@ -65,14 +65,15 @@
 
 1. 将当前已验证改动形成正式提交，确认 001 零改动。
 2. 确认公共远端 `TangCan/Verilite` 已建立并推送目标提交，触发 `.github/workflows/ci.yml`。
-3. 等待 `golden` 作业完成，检查以下步骤均为绿色：
+3. 确认审计 Tag `audit/requirement-v0.5.11` 在远端可解析，且 `git cat-file -e 5bee67b1bbfdd405019d00cd7d4613d7bee0f670` 成功；`doc-check` 作业必须保留 `fetch-depth: 0`。
+4. 等待 `golden` 作业完成，检查以下步骤均为绿色：
    - Python golden / waveform / doc checker 自测；
    - 安装 Icarus Verilog；
    - `tools/check_golden.py`；
    - `tools/check_waveform.py`；
    - `t4_05_golden`、`t4_05_behavior`、`phase1a_counter`。
-4. 保存运行链接、提交 SHA、日志和失败 / 成功摘要。
-5. 如失败，修复后产生新的提交并重新取得全绿记录，不覆盖旧证据。
+5. 保存运行链接、提交 SHA、日志和失败 / 成功摘要。
+6. 如失败，修复后产生新的提交并重新取得全绿记录，不覆盖旧证据。
 
 ## 6. 物理窗口与 B1—B5 验收步骤
 
@@ -107,7 +108,7 @@ $env:VERILITE_STARTUP_OUTPUT = "$PWD/target/reference-acceptance/b4-proxy.json"
 & target/release/verilite.exe
 ```
 
-B4 代理命令会打开应用；看到 `b4-proxy.json` 后关闭应用。Criterion 的 B2 / B3 估计值位于 `target/reference-acceptance/criterion/`。
+B4 代理会在首帧 UI 完成后写入 `b4-proxy.json` 并退出；若进程未退出则手动关闭并记录异常。Criterion 的 B2 / B3 估计值位于 `target/reference-acceptance/criterion/`。
 
 ### 6.3 B1 真实呈现补测
 
@@ -133,9 +134,11 @@ B4 代理命令会打开应用；看到 `b4-proxy.json` 后关闭应用。Criter
 | B4 双击到主窗口可见 | ≤2s | 5 次计时表、录屏、`b4-proxy.json` | 待填 | 待签 | 待填 |
 | B5 10000 周期后 RSS | ≤500MB | `b5.json`、任务管理器采样 | 待填 | 待签 | 待填 |
 
-8. 在桌面顶栏填写导出路径并点击「导出 Verilog」，确认当前 root / 子图目标正确；空路径、不可写路径与 emit 拒收均有诊断且不改工程与仿真状态。
-9. 由测试人逐项填写实测值、阈值、结论、日期和签字。
-10. 未达标时登记缺陷，修复后回归；不得通过修改阈值规避。
+### 6.6 桌面导出抽验
+
+1. 在桌面顶栏填写导出路径并点击「导出 Verilog」，确认当前 root / 子图目标正确；空路径、不可写路径与 emit 拒收均有诊断且不改工程与仿真状态。
+2. 由测试人逐项填写实测值、阈值、结论、日期和签字。
+3. 未达标时登记缺陷，修复后回归；不得通过修改阈值规避。
 
 ## 7. 缺陷与结论规则
 

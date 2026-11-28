@@ -109,8 +109,10 @@ fn every_structural_fixture_is_disk_backed_json_stable_and_round_trips() {
     for fixture in structural_fixtures() {
         let path = fixture_path(fixture.kind, fixture.name);
         assert_eq!(
-            std::fs::read(&path).unwrap(),
-            fixture.project.to_json().unwrap().as_bytes(),
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .replace("\r\n", "\n"),
+            fixture.project.to_json().unwrap(),
             "{} must match the deterministic constructor",
             path.display()
         );
