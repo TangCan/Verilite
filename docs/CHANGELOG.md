@@ -24,6 +24,7 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **VCD `$comment` 起始标记后的水平空白必须接受**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 在 `$dumpvars` 后插入 `$comment\tprobe payload $end`；旧解析只识别 `$comment` 后单个空格，合法制表符形式落入标量分支并输出未声明标识符 FAIL。现按 `^\$comment(?:\s|$)` 识别起始水平空白，接受制表符与连续空格；同一行或后续行 `$end` 的注释口径不变，未闭合注释仍以 `FAIL: VCD comment is missing $end` 和退出码 1 阻塞。波形回归 **53 → 54**，golden / 波形双检查器 **67** 条，三套检查器 **82/82**；外部验收门不变，T4-05 / M4 保持开放。
 - **VCD 分行 `$timescale` 必须以 `$end` 终止**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 把 `$timescale 1ns $end` 拆成 `$timescale`、`1ns` 两行；旧解析读到取值后不再要求 `$end`，EOF 或下一声明出现时仍返回 PASS，合法的 `$timescale`、`1ns $end` 两行形式又被误拒。现以 `timescale_end_pending` 要求取值后必须遇到 `$end`，接受同行或分行结束；缺失时输出 `FAIL: VCD timescale is missing $end` 并退出 1。波形回归 **52 → 53**，golden / 波形双检查器 **66** 条，三套检查器 **81/81**；外部验收门不变，T4-05 / M4 保持开放。
 - **VCD 同一行结束标记中的水平空白必须接受**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 将 `$enddefinitions $end` 改为 `$enddefinitions \t  $end`；旧解析只精确匹配单个空格，合法标记被忽略，随后 dump 值变化被误判为声明阶段内容。现按空白拆分识别同一行结束标记，重复标记仍以 `FAIL: duplicate VCD $enddefinitions marker` 和退出码 1 阻塞。波形回归 **51 → 52**，golden / 波形双检查器 **65** 条，三套检查器 **80/80**；外部验收门不变，T4-05 / M4 保持开放。
 - **VCD 声明阶段向量变化不得因字段过多被忽略**（002 §12.2、§13.6；003 §10）。**不改 001**：hostile probe 在 `$enddefinitions $end` 前写入 `b0000 ! extra more`；旧正则只覆盖最多两个空白分隔字段，解析器与 `--verilite-only` 均返回 PASS。现取消字段数上限，仍以 `FAIL: VCD value change appears before $enddefinitions` 和退出码 1 阻塞。波形回归 **50 → 51**，golden / 波形双检查器 **64** 条，三套检查器 **79/79**；外部验收门不变，T4-05 / M4 保持开放。
@@ -121,6 +122,9 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 - **为让「剩余跨帧保留」可判定而补的接口**：`advance_run()`（跨帧续跑入口，无进行中的运行时返回 `Ok(StepOutcome::empty())` 且不报错）、`pending_cycles()`（剩余步数只读读数）。002 v0.17 只写了「剩余跨帧保留」，既无续跑入口也无读数，属真实接口缺口。
 
 ### Changed
+- **002 v0.96 → v0.97**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：VCD `$comment` 起始水平空白兼容版。§12.2 增记 hostile probe 与最小正则修复，§12.5 / §13.6 与文末同步波形回归 **53 → 54**、Python 合计 **81 → 82**、golden / 波形双检查器 **66 → 67**。注释闭合与外部验收门口径不变。**001 零改动，未新增第三方依赖。**
+- **003 v0.85 → v0.86**（002 v0.96 → **v0.97**）：T4-04 / T4-05 当前行更新 `$comment` 起始水平空白兼容与当前计数，新增 v0.86 进展记录。波形 **54**、双检查器 **67**、三套合计 **82**，golden **13** 与文档 **15** 不变。**任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改（K1—K6 不变）**。
+- **实现代码**：`tools/check_waveform.py` 以 `^\$comment(?:\s|$)` 识别 `$comment` 起始水平空白；`tools/test_check_waveform.py` 新增 **1** 条覆盖制表符同一行结束、分行结束、解析结果等价与 `main()` 的回归，波形检查器 **53 → 54**。
 - **002 v0.95 → v0.96**（绑定需求仍 v0.5.13；版本头 + §16.2 同步）：VCD 分行 timescale 终止符校验版。§12.2 增记 hostile probe 与最小状态机修复，§12.5 / §13.6 与文末同步波形回归 **52 → 53**、Python 合计 **80 → 81**、golden / 波形双检查器 **65 → 66**。合法同行 / 分行结束、缺失结束与外部验收门口径不变。**001 零改动，未新增第三方依赖。**
 - **003 v0.84 → v0.85**（002 v0.95 → **v0.96**）：T4-04 / T4-05 当前行更新 timescale 终止校验与当前计数，新增 v0.85 进展记录。波形 **53**、双检查器 **66**、三套合计 **81**，golden **13** 与文档 **15** 不变。**任务 ID、依赖边、复杂度分级、工时、关键路径、里程碑与 A/B 分配逐值未改（K1—K6 不变）**。
 - **实现代码**：`tools/check_waveform.py` 新增 `timescale_end_pending`，要求分行 `$timescale` 取值后必须遇到 `$end`，并接受 `1ns $end` 同行形式；`tools/test_check_waveform.py` 新增 **1** 条覆盖合法同行结束、EOF 缺失、下一声明中断、解析器与 `main()` 的回归，波形检查器 **52 → 53**。

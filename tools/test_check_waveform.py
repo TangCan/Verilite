@@ -191,6 +191,34 @@ class WaveformCheckerTests(unittest.TestCase):
         self.assertIn("PASS: Verilite VCD/CSV match", stdout.getvalue())
         self.assertEqual(stderr.getvalue(), "")
 
+    def test_vcd_accepts_horizontal_whitespace_in_comment_opener(self):
+        committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
+        expected = checker.parse_vcd(committed)
+        variants = (
+            committed.replace(
+                "$dumpvars\n",
+                "$dumpvars\n$comment\tprobe payload $end\n",
+                1,
+            ),
+            committed.replace(
+                "$dumpvars\n",
+                "$dumpvars\n$comment\tprobe payload\n$end\n",
+                1,
+            ),
+        )
+        for vcd in variants:
+            self.assertEqual(checker.parse_vcd(vcd), expected)
+
+        path = Path(self.temporary.name) / "tabbed-comment.vcd"
+        path.write_text(variants[0], encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stdout(io.StringIO()) as stdout:
+                    with redirect_stderr(io.StringIO()) as stderr:
+                        self.assertEqual(checker.main(), 0)
+        self.assertIn("PASS: Verilite VCD/CSV match", stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+
     def test_multiline_vcd_comments_are_ignored(self):
         vcd = icarus_style_vcd().replace(
             "$dumpvars\n",

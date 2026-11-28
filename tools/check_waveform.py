@@ -151,7 +151,7 @@ def parse_vcd(text):
             if COMMENT_END.search(line):
                 comment_pending = False
             continue
-        if line == "$comment" or line.startswith("$comment "):
+        if line == "$comment" or re.match(r"^\$comment(?:\s|$)", line):
             comment_pending = not COMMENT_END.search(line)
             continue
         if timescale_pending:
