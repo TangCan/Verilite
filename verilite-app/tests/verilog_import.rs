@@ -161,6 +161,29 @@ fn importing_verilog_discards_the_uncommitted_graph_name() {
 }
 
 #[test]
+fn importing_verilog_discards_old_simulation_marks() {
+    let mut g = occupied();
+    let out = g.settle();
+    g.click(find_text(&out, "应用修改") + egui::vec2(4.0, 4.0));
+    g.settle();
+    assert!(g.sim.is_some());
+    let moved = g.ids()[0];
+    g.editor.editor().move_node(0, moved, [20.0, 20.0]).unwrap();
+    let out = g.settle();
+    g.click(find_text(&out, "应用修改") + egui::vec2(4.0, 4.0));
+    g.settle();
+    assert!(g.control.break_at().is_some(), "夹具先留下旧工程断点");
+
+    type_and_import(&mut g, &tmp_v("sim-reset", Some(CLEAN)));
+    assert!(g.sim.is_none(), "导入应作废旧仿真句柄");
+    assert_eq!(g.control.reset_at(), None);
+    assert_eq!(g.control.break_at(), None, "导入不得继承旧断点");
+    assert!(g.control.active().is_empty());
+    assert_eq!(g.control.readout(), None);
+    assert_eq!(g.wave.marks().break_at, None, "新波形不得画出旧工程断点");
+}
+
+#[test]
 fn importing_drops_the_sim_handle_and_rebuilds_the_canvas() {
     let mut g = occupied();
     set_verilog_path(&mut g, &tmp_v("reset", Some(CLEAN)));

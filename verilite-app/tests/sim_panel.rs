@@ -177,6 +177,59 @@ fn active_strokes(out: &egui::FullOutput) -> usize {
 }
 
 #[test]
+fn opening_another_project_discards_old_simulation_marks() {
+    let mut g = fixture();
+    click_bar(&mut g, "应用修改");
+    click_bar(&mut g, "单步");
+    click_bar(&mut g, "复位");
+    assert!(g.control.reset_at().is_some(), "夹具先留下旧工程复位标记");
+    let moved = g.ids()[1];
+    g.editor.editor().move_node(0, moved, [20.0, 20.0]).unwrap();
+    click_bar(&mut g, "应用修改");
+    assert!(g.control.break_at().is_some(), "夹具再留下旧工程断点标记");
+    click_bar(&mut g, "复位");
+    click_bar(&mut g, "单步");
+    assert!(!g.control.active().is_empty(), "夹具还留下活跃路径");
+    assert!(g.control.readout().is_some());
+    let reset_at = g.control.reset_at();
+    let break_at = g.control.break_at();
+
+    let before = g.editor.project().clone();
+    let missing = std::env::temp_dir().join(format!(
+        "verilite-sim-project-missing-{}.json",
+        std::process::id()
+    ));
+    g.paths.project = missing.to_string_lossy().into_owned();
+    let out = g.settle();
+    g.click(find_text(&out, "打开工程") + egui::vec2(4.0, 4.0));
+    g.settle();
+    assert_eq!(g.editor.project(), &before, "打不开就不能换掉当前工程");
+    assert!(g.sim.is_some(), "打开失败必须保留旧仿真句柄");
+    assert_eq!(g.control.reset_at(), reset_at, "打开失败必须保留复位标记");
+    assert_eq!(g.control.break_at(), break_at, "打开失败必须保留断点标记");
+
+    let path = std::env::temp_dir().join(format!(
+        "verilite-sim-project-reset-{}.json",
+        std::process::id()
+    ));
+    std::fs::write(&path, fixture().editor.project().to_json().unwrap()).unwrap();
+    g.paths.project = path.to_string_lossy().into_owned();
+    let out = g.settle();
+    g.click(find_text(&out, "打开工程") + egui::vec2(4.0, 4.0));
+    g.settle();
+    assert!(g.sim.is_none(), "成功换工程必须作废旧仿真句柄");
+    assert_eq!(g.control.reset_at(), None, "新工程不得继承旧复位标记");
+    assert_eq!(g.control.break_at(), None, "新工程不得继承旧断点标记");
+    assert!(g.control.active().is_empty(), "新工程不得继承旧活跃路径");
+    assert_eq!(g.control.readout(), None, "新工程不得继承旧读数");
+
+    click_bar(&mut g, "应用修改");
+    assert_eq!(g.wave.marks().reset_at, None);
+    assert_eq!(g.wave.marks().break_at, None, "新波形不得画出旧工程断点");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn applying_builds_the_netlist_and_the_waveform_traces() {
     let mut g = fixture();
     let out = g.settle();

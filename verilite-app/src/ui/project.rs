@@ -11,6 +11,7 @@ use verilite_core::{GraphId, Project};
 use crate::bridge::{self, EditorHandle, SimHandle};
 use crate::diag::DiagnosticSink;
 use crate::ui::canvas::Canvas;
+use crate::ui::control::Control;
 use crate::ui::graphs::Graphs;
 use crate::ui::stimulus::Stimulus;
 
@@ -27,6 +28,7 @@ pub struct ProjectViews<'a> {
     pub current_graph: &'a mut GraphId,
     pub stimulus: &'a mut Stimulus,
     pub graphs: &'a mut Graphs,
+    pub control: &'a mut Control,
 }
 
 pub fn show(
@@ -42,6 +44,7 @@ pub fn show(
         current_graph,
         stimulus,
         graphs,
+        control,
     } = views;
     ui.horizontal(|ui| {
         ui.add(
@@ -55,6 +58,7 @@ pub fn show(
         if ui.button("打开工程").clicked() {
             if let Some(p) = bridge::load_project_file(&paths.project, sink) {
                 open(p, editor, sim, canvas, current_graph, stimulus, graphs);
+                control.forget_project();
             }
         }
         ui.separator();
@@ -66,6 +70,7 @@ pub fn show(
         if ui.button("导入 Verilog").clicked() {
             if let Some(p) = bridge::import_verilog_file(&paths.verilog, sink) {
                 open(p, editor, sim, canvas, current_graph, stimulus, graphs);
+                control.forget_project();
             }
         }
     });

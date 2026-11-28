@@ -108,6 +108,13 @@ impl Control {
         self.running = false;
     }
 
+    pub fn forget_project(&mut self) {
+        self.forget_run();
+        self.reset_at = None;
+        self.break_at = None;
+        self.feedback = 0;
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
