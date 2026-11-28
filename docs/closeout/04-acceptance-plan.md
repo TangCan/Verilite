@@ -9,8 +9,8 @@
 ## 1. 验收依据
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
-2. `../002_design.md` v1.11，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v1.00，特别是 T4-05、TX-03 与 M4。
+2. `../002_design.md` v1.12，特别是 §11.5、§12.5、§13.6。
+3. `../003_tasks.md` v1.01，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | workflow 已配置，未取得运行证据 |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | Run `46135524390` 与 `46136169923` 五作业全绿，日志已归档 |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -46,11 +46,11 @@
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | 本机通过，CI 未取得 |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | 本机通过，CI 未取得 |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | 本机通过，CI 未取得 |
-| AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | 本机通过，CI 未取得 |
-| AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机通过 |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46135524390` / `745d61e` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46135524390` / `745d61e` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46135524390` / `745d61e` |
+| AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 775/775，五作业全绿 |
+| AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
 | AC-06 | B1 渲染 | 参考机型真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
 | AC-07 | B2 仿真 | 参考机型运行 10000 周期固定夹具 | 总时长 ≤1s | 本机代理通过，参考机待测 |
 | AC-08 | B3 加载 | 参考机型运行 `runtime_bench b3`，并人工加载 B2 项目至可交互 | ≤1s | 核心解析与 GUI 首帧代理通过，参考机待测 |
@@ -58,10 +58,18 @@
 | AC-10 | B5 内存 | 参考机型运行 10000 周期后采样 RSS | ≤500MB | 本机代理通过，参考机待测 |
 | AC-11 | 阶段 4 功能 | BRAM/DSP、小地图、激励序列、波形导出逐项人工操作 | 功能正确、无阻断缺陷 | 自动回归通过，人工待签 |
 | AC-12 | GUI 可用性 | 检查 DPI、字体、缩放、拖拽、窗口缩放与视觉 | 无阻断问题 | 待签 |
-| AC-13 | 开源合规 | cargo-deny、许可证原文、第三方清单 | 报告通过，许可证齐全 | 待执行 |
+| AC-13 | 开源合规 | cargo-deny、许可证原文、第三方清单 | 报告通过，许可证齐全 | 部分完成：cargo-deny CI 通过；许可证原文与第三方清单待补 |
 | AC-14 | 交付归档 | 源码包、程序包、Tag、SHA-256、签收单 | 完整且可复现 | 待执行 |
 
 ## 5. Ubuntu CI 验收步骤
+
+### 5.1 已取得证据
+
+- Run `46135524390` / `745d61e`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**。
+- Run `46136169923` / `0155ea7`：参考机型采集器与文档提交复跑，五作业全部通过。
+- 两轮运行元数据、各自日志与 SHA-256 清单归档于 `target/ci-evidence/`，正式归档时复制到 `evidence/ci/`。
+
+### 5.2 复跑步骤
 
 1. 将当前已验证改动形成正式提交，确认 001 零改动。
 2. 确认公共远端 `TangCan/Verilite` 已建立并推送目标提交，触发 `.github/workflows/ci.yml`。

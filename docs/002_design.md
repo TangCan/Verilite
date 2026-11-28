@@ -1,8 +1,8 @@
 # Verilite 设计文档
 
-**版本**：v1.11（与需求文档 v0.5.13 配套）
+**版本**：v1.12（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
-**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；公共 CI 第三轮 Ubuntu 四作业通过，Windows 的 T4-05 夹具 CRLF 比较已修复并待复跑；B3 增加 GUI 首帧就绪代理。物理窗口测量与人工签收仍未取得，T4-05 / M4 保持开放。
+**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；公共 CI 第四轮 Run `46135524390` 五作业全绿，Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**，Ubuntu `golden` 独立完成 Icarus 文本与 VCD 三源对照；第五轮 Run `46136169923` 对参考机型采集器提交复跑五作业全绿。B3 增加 GUI 首帧就绪代理。物理窗口测量与人工签收仍未取得，T4-05 / M4 保持开放。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
 
 ---
@@ -2119,7 +2119,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **T4-03 已交付**：`.vvec` 文件可经激励面板原子加载到已应用网表，格式、位序、目标校验、同 tick 顺序、EOF、替换与 rebuild 契约见 §7.12；core **4** 条、scheduler **6** 条、跨 crate **7** 条与真实 GUI **3** 条判据通过。TX-03 已交付自动基准，阶段 4 与 M4 尚未验收；本机 Icarus 证据归 T4-05，不能替代其余外部门。
 
-**T4-04 已交付**：VCD / CSV 导出合同、root net 全量收集、tick / cycle 映射、格式解析与真实 GUI 入口见 §10.3；app **4** 条导出单测、**4** 条解析级对照与 **2** 条 GUI 判据通过。T4-05 已在本机完成 Icarus VCD 与 Verilite VCD / CSV 三源对照，CI 实跑仍待取得；阶段 4 与 M4 尚未验收。
+**T4-04 已交付**：VCD / CSV 导出合同、root net 全量收集、tick / cycle 映射、格式解析与真实 GUI 入口见 §10.3；app **4** 条导出单测、**4** 条解析级对照与 **2** 条 GUI 判据通过。T4-05 已在本机完成 Icarus VCD 与 Verilite VCD / CSV 三源对照，Ubuntu CI Run `46135524390` 亦独立通过；阶段 4 与 M4 尚未验收。
 
 **桌面 Verilog 导出补记（2026-11-28）**：真实 egui hostile probe 先确认顶栏没有「导出 Verilog」并失败；现由独立路径框与按钮调用 `bridge::export_verilog_file`，目标为当前图而非固定 root。`verilog_export_panel` **3** 条真实 GUI 回归覆盖入口可见、当前子图导出文本与 `emit()` 逐字节一致、空路径与 IO 失败诊断且工程 / revision / 仿真时间不变；bridge **2** 条单测覆盖四种 `EmitError` 的诊断映射与未知图不触碰目标文件。Rust 全仓 **54 个测试二进制 / 46 个非空套件 / 775 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、build、Python **88/88**、本机 Icarus golden **7/7 + VCD PASS**。该补记只接通已有库能力，不改变 001、持久化 schema 或 T4-05 / M4 外部门。
 
@@ -2135,11 +2135,13 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **TX-03 已交付自动基准**：B1/B2 固定夹具与生成器、B2/B3 criterion、B1/B4/B5 app 侧测量、启动与 RSS 打点、Windows nightly 趋势工作流均已落地；B3 另由 `runtime_bench b3` 覆盖 JSON 解析后的 GUI 构造与完整无头首帧，避免把核心解析时间冒充加载到可交互；夹具形状、JSON 字节一致与 B2 推进共 **4** 条单测通过。为把 B2 从约 2.40s 降到 **0.846s**，仿真内核改为同 tick 双堆、共享实例路径、预计算输出 / 输入 / 控制 net 索引、`SmallVec` 位运算、复用求值缓冲与稠密 / 稀疏混合 ID 存储；波形历史改为查询时才 `make_contiguous`，公开查询因此需要 `&mut self`。本机自动测量五项均在阈值内，详见 §11.5；全仓 **43 个非空测试套件 / 747 passed / 0 failed / 0 ignored**。**边界**：B1 无头 UI 与 B4 首帧 CPU 代理不替代物理窗口，B5 是采样 RSS 而非峰值分配审计；TX-03 只交付测量与优化，不关闭 T4-05 或 M4。
 
+**T4-05 公共 CI 第四轮与采集器复跑（2026-11-28，未关闭）**：Run `46135524390`（`745d61e`）的 Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 五作业全部通过；Windows 日志汇总 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。Run `46136169923`（`0155ea7`）对参考机型采集器与文档提交复跑，五作业同样全部通过。两轮运行元数据、日志与 SHA-256 已归档到 `target/ci-evidence/`；BG-01 关闭，但 B1 / B4 物理窗口测量与 B1—B5 人工签收仍未完成，T4-05 / M4 保持开放。
+
 **T4-05 公共 CI 第三轮与 B3 代理补记（2026-11-28，未关闭）**：Run `46133700752` 的 `golden`、`doc-check`、`fuzz`、`licenses` 四作业通过；Windows `test` 暴露 `t4_05_behavior.rs` 仍把 Verilog / VCD / CSV 夹具按检出后的 CRLF 原始字节比较。现统一在文本夹具读取处归一化 CRLF，并用真实 CRLF 字节探针验证两条 T4-05 回归通过。B3 新增 `runtime_bench b3`，记录 JSON 解析、GUI 构造、首帧与第二帧累计时间，明确不含进程启动、GPU 呈现和物理窗口可见性。第四轮 CI 与参考机型 B1—B5 物理验收仍待取得。
 
-**T4-05 进展（2026-11-28，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **88/88**（golden **15** / 波形 **58** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、声明阶段多余字段向量、倒序 golden 样本与未知 VCD dump 指令均被拒绝，`$dumpvars` / `$dumpall` / `$dumpoff` / `$dumpon` 及同行 `$end` 形式均按 VCD 语义放行，golden 起始 UTF-8 BOM 已兼容，golden 临时目录创建失败已收口。全仓 **54 个测试二进制 / 46 个非空套件 / 775 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：Ubuntu CI 的七例文本 golden、VCD 三源对照与相关 Rust 套件实跑证据；B1 / B4 物理窗口测量和 B1—B5 人工签收。
+**T4-05 进展（2026-11-28，未关闭）**：V1—V5、BRAM / DSP 联合夹具、16 tick `.vvec`、Rust 对照、七例独立 Icarus 检查与 VCD / CSV 三源检查已落地；同 tick 过期组合快照缺陷已修复。本机安装 Icarus Verilog 14.0 后，真实执行结果为文本 golden **7/7 PASS**、T4-05 VCD **PASS**、Python 回归 **88/88**（golden **15** / 波形 **58** / 文档 **15**）。真实工具暴露的保留字、`$strobe` 时序、`$finish` 诊断、多行 VCD 头部、`$comment` / `$dumpall`、缩短向量扩展与 tick 对齐问题均已修复并补回归；分行 `$timescale` 取值间空白与 `$end` 终止校验、分行 `$enddefinitions` / `$end`、同一行结束标记水平空白、多行 `$comment` 与 `$comment` 起始水平空白均已兼容，重复 timescale 声明已拒绝，合法分行 `$var` 声明与未闭合声明拒绝已收口，分行 `$var` 起始标记后的制表符等水平空白已兼容，未闭合注释、`string` / `real` 输出声明、real / string 值变化与声明类型错配、畸形向量变化、声明阶段多余字段向量、倒序 golden 样本与未知 VCD dump 指令均被拒绝，`$dumpvars` / `$dumpall` / `$dumpoff` / `$dumpon` 及同行 `$end` 形式均按 VCD 语义放行，golden 起始 UTF-8 BOM 已兼容，golden 临时目录创建失败已收口。全仓 **54 个测试二进制 / 46 个非空套件 / 775 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。**仍未关闭**：B1 / B4 物理窗口测量和 B1—B5 人工签收。
 
-**验收（当前未全部满足）**：golden 回归全绿；**B1—B5 达标（人工签收，依据 nightly 基线；CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
+**验收（当前未全部满足）**：golden 回归与 Ubuntu CI 已通过；**B1—B5 仍待参考机型测量与人工签收（CI 门禁不阻塞，见 §12.5、需求 §10 OQ-97）**。
 
 ---
 
