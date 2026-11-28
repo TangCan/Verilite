@@ -1,0 +1,174 @@
+# Verilite 测试报告
+
+- 文档编号：VLT-CO-05
+- 版本：v0.1
+- 测试日期：2026-11-28
+- 测试范围：Rust 全仓、Python 检查器、本机 Icarus、VCD / CSV、文档一致性与性能代理
+- 报告结论：**本地自动门禁通过；Ubuntu CI、参考机型物理测量和人工签收未完成，M4 不能判定通过**
+
+## 1. 测试对象
+
+| 项目 | 内容 |
+|---|---|
+| 需求基线 | `docs/001_requirement.md` v0.5.13 |
+| 设计基线 | `docs/002_design.md` v1.09 |
+| 任务基线 | `docs/003_tasks.md` v0.98 |
+| 已提交代码基线 | `47ee167`（诊断状态隔离修复） |
+| 工作树改动 | 结项材料与 cargo-deny workflow 配置修正；归档时记录最终提交 SHA |
+| 程序版本 | Cargo workspace 0.1.0，正式发布版本待确定 |
+
+## 2. 测试环境
+
+| 项目 | 本机环境 |
+|---|---|
+| 操作系统 | Windows 10，OS 版本 10.0.26200 |
+| CPU | AMD Ryzen 7 9700X 8-Core，16 逻辑处理器 |
+| 内存 | 约 31.1GiB |
+| 显示 | AMD Radeon Graphics，2560×1440 |
+| Shell | Git Bash |
+| Rust 构建策略 | `CARGO_INCREMENTAL=0`，`-j 1` |
+| Icarus | Icarus Verilog 14.0，真实执行 |
+| Python | 标准库 unittest 与检查器脚本 |
+
+该环境不是需求规定的 i5-12400 / 16GB / 1920×1080 参考机型，因此本报告中的性能数据仅为补充证据。
+
+## 3. 测试执行结果
+
+### 3.1 Rust 全仓
+
+执行命令：
+
+```text
+CARGO_INCREMENTAL=0 cargo test -j 1 --workspace
+```
+
+结果：
+
+```text
+53 个测试二进制 / 45 个非空套件
+770 passed / 0 failed / 0 ignored
+exit code 0
+```
+
+补充静态与构建门禁（本轮结项材料编制前已执行并通过）：
+
+```text
+cargo fmt --all --check
+cargo clippy -j 1 --workspace --all-targets -- -D warnings
+cargo build -j 1 --workspace
+```
+
+### 3.2 Python 检查器回归
+
+执行命令：
+
+```text
+python -m unittest discover -s tools -p "test_*.py"
+```
+
+结果：
+
+```text
+88/88 PASS
+golden 15 / waveform 58 / doc 15
+```
+
+### 3.3 本机 Icarus 与波形对照
+
+执行命令：
+
+```text
+python tools/check_golden.py
+python tools/check_waveform.py
+```
+
+结果：
+
+```text
+Icarus text golden: 7/7 PASS
+Icarus VCD / Verilite VCD / Verilite CSV: PASS
+```
+
+边界：这是本机真实工具结果，不替代 Ubuntu CI 运行证据。
+
+### 3.4 文档一致性
+
+执行命令：
+
+```text
+python tools/check_doc.py -v
+git diff --check
+git diff --exit-code -- docs/001_requirement.md
+```
+
+结果：
+
+```text
+断言集 23/23 PASS
+额外 A5b PASS
+K7 = 508（001 99 / 002 295 / 003 114），悬空 / 错指 0
+001 零改动
+git diff --check PASS
+```
+
+### 3.5 性能自动代理
+
+以下数据来自 2026-11-24 固定夹具测量，记录于 `../002_design.md` §11.5：
+
+| 项目 | 代理结果 | 阈值 | 结论 | 边界 |
+|---|---:|---:|---|---|
+| B1 | mean 1.10ms / peak 3.25ms | ≤16ms | 代理通过 | 不含 tessellation、GPU 呈现与物理输入 |
+| B2 | 中位数 845.54ms | ≤1s | 代理通过 | 非参考机型 |
+| B3 | 中位数 6.75ms | ≤1s | 代理通过 | 非参考机型 |
+| B4 | 入口到首帧 UI 394.65ms | ≤2s | 代理通过 | 不等同双击到主窗口可见 |
+| B5 | 386.96MiB | ≤500MB | 代理通过 | RSS 采样，非峰值分配审计 |
+
+结论：五项自动代理均在阈值内，但不能据此关闭 B1 / B4 物理窗口和 B1—B5 人工签收。
+
+## 4. 功能与回归覆盖
+
+| 领域 | 主要覆盖 |
+|---|---|
+| 核心图模型 | 31 NodeKind、端口、校验、持久化、撤销 / 重做 |
+| 仿真 | 四态事件、复位、运行分片、层次实例、多实例激励 |
+| Verilog | 解析、展开、参数、DFF 归一化、导入诊断；`verilite-emit` 库级确定性导出（桌面端无导出入口） |
+| GUI | 画布、缩放、LOD、子图、属性、小地图、诊断、控制栏 |
+| 阶段 4 | BRAM / DSP、激励向量、VCD / CSV 导出 |
+| 工程切换 | 图名、属性、激励、仿真显示、诊断状态隔离 |
+| 工具链 | golden、VCD、文档检查器的成功与失败路径 |
+
+## 5. 缺陷统计
+
+本机自动测试未发现失败用例。已知未关闭项不是“测试通过即可关闭”的事项，主要包括：
+
+- T4-05 / M4 外部证据缺口；
+- D-09、D-12、TX-04 OQ ③；
+- 001 侧伴随缺口 1—5；
+- 发布、合规、物理签收与归档缺口。
+
+详细状态见 `06-defects-and-risks.md`。本报告不虚构已修复 Bug 总数，因为仓库未建立统一缺陷编号和完整历史台账。
+
+## 6. 风险与限制
+
+1. 未取得 Ubuntu CI 证据，跨平台行为尚未独立确认。
+2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
+3. 无头 GUI 未覆盖真实 DPI、字体、GPU 呈现和鼠标手感。
+4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
+5. 正式证据必须绑定最终归档提交 SHA；本报告中的代码结果对应 `47ee167`，其后的结项材料提交不改变被测代码。
+
+## 7. 测试结论
+
+本地自动门禁全部通过，未发现阻断性自动回归失败。项目仍缺少 Ubuntu CI、参考机型 B1—B5 测量和人工签收，因此：
+
+- 可以确认当前约定功能范围已完成并通过本地自动验证；
+- 不能确认 T4-05 / M4 已验收；
+- 不能据此签署正式结项报告。
+
+## 8. 审核
+
+| 角色 | 意见 | 签字 | 日期 |
+|---|---|---|---|
+| 测试执行人 | 本机结果如实记录 |  |  |
+| 测试负责人 | 待审核 |  |  |
+| 开发负责人 | 待审核 |  |  |
+| 验收方代表 | 待外部证据齐备后审核 |  |  |

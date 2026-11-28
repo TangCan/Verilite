@@ -1,0 +1,79 @@
+# Verilite
+
+Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化编辑、四态仿真和波形观察；结构化 Verilog 导出由 `verilite-emit` 库提供，当前桌面界面尚未提供 Verilog 导出入口。
+
+## 当前状态
+
+- 需求基线：`docs/001_requirement.md` v0.5.13（冻结）
+- 设计基线：`docs/002_design.md` v1.09
+- 任务基线：`docs/003_tasks.md` v0.98
+- 约定功能范围：69/69 已交付
+- 里程碑：M0—M3 已验收，M4 / T4-05 未验收
+- 结项状态：**结项准备中，尚不能正式结项**
+
+正式结项仍缺 Ubuntu CI 实跑证据、B1 / B4 参考机型物理窗口测量、B1—B5 人工签收以及发布归档材料。
+
+## 构建
+
+需要 Rust stable 和 Cargo：
+
+```text
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo build --release --workspace
+```
+
+桌面程序位于 `target/release/verilite.exe`。调试运行：
+
+```text
+cargo run -p verilite-app
+```
+
+## 测试
+
+```text
+CARGO_INCREMENTAL=0 cargo test -j 1 --workspace
+python -m unittest discover -s tools -p "test_*.py"
+python tools/check_doc.py -v
+```
+
+安装 Icarus Verilog 后可执行独立对照：
+
+```text
+python tools/check_golden.py
+python tools/check_waveform.py
+```
+
+## 文档
+
+- 需求：`docs/001_requirement.md`
+- 设计：`docs/002_design.md`
+- 任务与里程碑：`docs/003_tasks.md`
+- 变更记录：`docs/CHANGELOG.md`
+- 结项材料包：`docs/closeout/README.md`
+- 构建、部署与用户手册：`docs/closeout/07-build-deploy-user-guide.md`
+
+## 主要目录
+
+| 目录 | 内容 |
+|---|---|
+| `verilite-core` | 图模型、项目持久化、校验 |
+| `verilite-sim` | 四态事件驱动仿真 |
+| `verilite-frontend` | Verilog 解析与展开 |
+| `verilite-emit` | Verilog 导出 |
+| `verilite-app` | egui / eframe 桌面应用 |
+| `verilite-tests` | golden、波形、互逆与性能夹具 |
+| `tools` | 文档、golden 与波形检查器 |
+| `.github/workflows` | CI、fuzz 与性能趋势 |
+
+## 已知限制
+
+- D-09 的非 primary 多时钟排程 / 对齐未决。
+- D-12 的两个不可达 `.v` 形状未覆盖。
+- FR-VF-06 / FR-VF-08 为范围外 P2。
+- 结构化 Verilog 导出仅在 `verilite-emit` 库中提供，桌面界面尚无对应入口。
+- 无头 GUI 测试不替代物理窗口、DPI、字体和手感签收。
+
+## 许可证
+
+Cargo workspace 声明的许可证表达式为 `MIT OR Apache-2.0`。仓库当前尚未附许可证原文和第三方合规报告，正式分发前必须补齐并确认权利归属。
