@@ -195,7 +195,7 @@ def parse_vcd(text):
                 raise ValueError("duplicate VCD $enddefinitions marker")
             enddefinitions_pending = True
             continue
-        if line == "$enddefinitions $end":
+        if line.split() == ["$enddefinitions", "$end"]:
             if dump:
                 raise ValueError("duplicate VCD $enddefinitions marker")
             dump = True
