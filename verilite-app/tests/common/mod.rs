@@ -174,6 +174,7 @@ impl Gui {
                         canvas: &mut self.canvas,
                         current_graph: &mut self.graph,
                         stimulus: &mut self.stim,
+                        graphs: &mut self.graphs,
                     },
                     &mut self.sink,
                 );

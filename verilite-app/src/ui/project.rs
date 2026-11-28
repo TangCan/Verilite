@@ -11,6 +11,7 @@ use verilite_core::{GraphId, Project};
 use crate::bridge::{self, EditorHandle, SimHandle};
 use crate::diag::DiagnosticSink;
 use crate::ui::canvas::Canvas;
+use crate::ui::graphs::Graphs;
 use crate::ui::stimulus::Stimulus;
 
 /// 顶栏两个路径框的用户可见状态。
@@ -25,6 +26,7 @@ pub struct ProjectViews<'a> {
     pub canvas: &'a mut Canvas,
     pub current_graph: &'a mut GraphId,
     pub stimulus: &'a mut Stimulus,
+    pub graphs: &'a mut Graphs,
 }
 
 pub fn show(
@@ -39,6 +41,7 @@ pub fn show(
         canvas,
         current_graph,
         stimulus,
+        graphs,
     } = views;
     ui.horizontal(|ui| {
         ui.add(
@@ -51,7 +54,7 @@ pub fn show(
         }
         if ui.button("打开工程").clicked() {
             if let Some(p) = bridge::load_project_file(&paths.project, sink) {
-                open(p, editor, sim, canvas, current_graph, stimulus);
+                open(p, editor, sim, canvas, current_graph, stimulus, graphs);
             }
         }
         ui.separator();
@@ -62,7 +65,7 @@ pub fn show(
         );
         if ui.button("导入 Verilog").clicked() {
             if let Some(p) = bridge::import_verilog_file(&paths.verilog, sink) {
-                open(p, editor, sim, canvas, current_graph, stimulus);
+                open(p, editor, sim, canvas, current_graph, stimulus, graphs);
             }
         }
     });
@@ -76,11 +79,13 @@ fn open(
     canvas: &mut Canvas,
     current_graph: &mut GraphId,
     stimulus: &mut Stimulus,
+    graphs: &mut Graphs,
 ) {
     let root = p.root;
     editor.open_project(p);
     *sim = None;
     canvas.reset_view();
     stimulus.forget_project();
+    graphs.forget_project();
     *current_graph = root;
 }

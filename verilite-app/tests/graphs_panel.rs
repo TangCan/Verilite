@@ -8,7 +8,8 @@ mod common;
 use common::*;
 use verilite_app::ui::graphs;
 use verilite_core::{
-    DiagCode, GraphId, InstancePath, Logic4, LogicVec, NodeId, NodeKind, PortKind, PrimitiveParams,
+    CircuitGraph, DiagCode, GraphId, InstancePath, Logic4, LogicVec, NodeId, NodeKind, PortKind,
+    PrimitiveParams,
 };
 
 /// 子图带一对数据边界节点：空子图实例化后没有端口，测不出实例继承边界。
@@ -190,8 +191,58 @@ fn a_duplicate_graph_name_is_refused_without_touching_the_model() {
     );
 }
 
-// ---------- 实例化 ----------
+#[test]
+fn opening_another_project_discards_the_uncommitted_graph_name() {
+    let mut g = Gui::new(project());
+    let field = name_field(&mut g);
+    type_into(&mut g, field, "old_counter");
+    let out = g.settle();
+    assert!(has_text(&out, "old_counter"), "夹具只留下未提交命名草稿");
+    assert!(!graph_names(&g).contains(&"old_counter".to_owned()));
 
+    let before = g.editor.project().clone();
+    let missing = std::env::temp_dir().join(format!(
+        "verilite-graph-project-missing-{}.json",
+        std::process::id()
+    ));
+    g.paths.project = missing.to_string_lossy().into_owned();
+    let out = g.settle();
+    g.click(find_text(&out, "打开工程") + egui::vec2(4.0, 4.0));
+    let out = g.settle();
+    assert_eq!(g.editor.project(), &before, "打不开就不能换掉当前工程");
+    assert!(
+        has_text(&out, "old_counter"),
+        "打开失败必须保留当前工程的草稿"
+    );
+
+    let path = std::env::temp_dir().join(format!(
+        "verilite-graph-project-reset-{}.json",
+        std::process::id()
+    ));
+    let mut next = project();
+    next.graphs.insert(0, CircuitGraph::new(0, "next"));
+    std::fs::write(&path, next.to_json().unwrap()).unwrap();
+    g.paths.project = path.to_string_lossy().into_owned();
+    let out = g.settle();
+    g.click(find_text(&out, "打开工程") + egui::vec2(4.0, 4.0));
+    let out = g.settle();
+    assert_eq!(g.editor.project().graphs[&0].name, "next");
+    assert!(
+        !has_text(&out, "old_counter"),
+        "新工程不得显示旧工程未提交的图名：{:?}",
+        all_texts(&out)
+    );
+
+    tap(&mut g, &out, "新建");
+    assert!(
+        graph_names(&g).contains(&"sub_0".to_owned()),
+        "换工程后新建应使用新工程的默认名：{:?}",
+        graph_names(&g)
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------- 实例化 ----------
 #[test]
 fn instantiating_from_the_panel_inherits_the_child_boundary_ports() {
     let (mut g, sub) = gui_with_sub("adder");

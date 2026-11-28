@@ -72,6 +72,10 @@ impl Graphs {
         }
     }
 
+    pub fn forget_project(&mut self) {
+        self.new_name.clear();
+    }
+
     /// 草稿非空就用草稿，空着回落 `fresh_graph_name`：新建与封装共用同一条命名口径，
     /// 免得两条路径各自生成一套互不相干的名字。
     fn graph_name(&self, project: &Project) -> String {

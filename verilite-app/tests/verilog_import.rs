@@ -141,6 +141,26 @@ fn a_successful_import_with_warnings_shows_them() {
 }
 
 #[test]
+fn importing_verilog_discards_the_uncommitted_graph_name() {
+    let mut g = occupied();
+    let at = find_text(&g.settle(), "新图名") + egui::vec2(4.0, 4.0);
+    g.click(at);
+    g.frame(vec![ctrl(egui::Key::A)]);
+    for ch in "old_counter".chars() {
+        g.frame(vec![Event::Text(ch.to_string())]);
+    }
+    assert!(has_text(&g.settle(), "old_counter"));
+
+    let out = type_and_import(&mut g, &tmp_v("name-reset", Some(CLEAN)));
+    assert_ne!(g.node_count(), 2, "导入应真的换掉当前工程");
+    assert!(
+        !has_text(&out, "old_counter"),
+        "Verilog 导入同样不得继承旧工程图名：{:?}",
+        all_texts(&out)
+    );
+}
+
+#[test]
 fn importing_drops_the_sim_handle_and_rebuilds_the_canvas() {
     let mut g = occupied();
     set_verilog_path(&mut g, &tmp_v("reset", Some(CLEAN)));

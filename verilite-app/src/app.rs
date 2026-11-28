@@ -177,6 +177,7 @@ impl eframe::App for VeriliteApp {
                     canvas: &mut self.canvas,
                     current_graph: &mut self.current_graph,
                     stimulus: &mut self.stimulus,
+                    graphs: &mut self.graphs,
                 },
                 &mut self.sink,
             );
