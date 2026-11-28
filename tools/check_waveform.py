@@ -201,7 +201,7 @@ def parse_vcd(text):
             dump = True
             continue
         if not dump:
-            if re.match(r"^(?:b[01xzXZ]*(?:\s+\S+){0,2}|s\S*\s+\S+|r\S+\s+\S+|[01xzXZ]\S*)$", line):
+            if re.match(r"^(?:b[01xzXZ]*(?:\s+\S+)*|s\S*\s+\S+|r\S+\s+\S+|[01xzXZ]\S*)$", line):
                 raise ValueError("VCD value change appears before $enddefinitions")
             continue
         if not line or line in ("$dumpvars", "$dumpall", "$dumpoff", "$dumpon", "$end"):

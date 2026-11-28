@@ -264,6 +264,27 @@ class WaveformCheckerTests(unittest.TestCase):
         self.assertIn("FAIL: invalid VCD vector value change 'b0000'", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
 
+    def test_vcd_rejects_declaration_stage_vector_with_excess_fields(self):
+        committed = checker.VERILITE_VCD.read_text(encoding="utf-8")
+        row = "b0000 ! extra more"
+        text = committed.replace("$enddefinitions $end\n", f"{row}\n$enddefinitions $end\n", 1)
+        with self.assertRaisesRegex(
+            ValueError, "VCD value change appears before \\$enddefinitions"
+        ):
+            checker.parse_vcd(text)
+
+        path = Path(self.temporary.name) / "declaration-vector.vcd"
+        path.write_text(text, encoding="utf-8", newline="\n")
+        with patch.object(checker, "VERILITE_VCD", path):
+            with patch.object(checker.sys, "argv", ["check_waveform.py", "--verilite-only"]):
+                with redirect_stderr(io.StringIO()) as stderr:
+                    self.assertEqual(checker.main(), 1)
+        self.assertIn(
+            "FAIL: VCD value change appears before $enddefinitions",
+            stderr.getvalue(),
+        )
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_vcd_rejects_wrong_timescale_and_duplicate_outputs(self):
         with self.assertRaisesRegex(ValueError, "expected 1ns timescale"):
             checker.parse_vcd(icarus_style_vcd().replace("1ns", "1ps", 1))
