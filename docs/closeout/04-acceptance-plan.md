@@ -97,7 +97,13 @@ cargo build --release -p verilite-tests --example runtime_bench
 
 ### 6.2 自动代理采集
 
-以下命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
+推荐使用统一采集脚本，固定环境、代理、Criterion、启动代理与 SHA-256 证据包：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_reference_acceptance.ps1 -OutputDir target/reference-acceptance
+```
+
+脚本拒绝覆盖非空输出目录，并在 `summary.json` 中明确标记是否为参考机型；即使环境匹配，`physical_window_measured` 与 `human_signoff_complete` 仍为 `false`。以下分步命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
 
 ```powershell
 target/release/examples/runtime_bench.exe b1 target/reference-acceptance/b1-proxy.json

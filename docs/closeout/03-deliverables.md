@@ -17,7 +17,7 @@
 | D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite` 的 `b838824` 与后续 CRLF / B3 修复提交；远端 / Tag 状态以 Git 记录为准，归档时记录最终 SHA |
 | D-07 | 构建与依赖描述 | `../../Cargo.toml`、`../../Cargo.lock`、各 crate `Cargo.toml` | 已具备 | workspace 版本 0.1.0，发布版本待确定 |
 | D-08 | CI 配置 | `../../.github/workflows/ci.yml` 等 | 已具备 | cargo-deny action 参数已修正；缺对应 SHA 的实际绿色运行记录 |
-| D-09 | 自动化测试与夹具 | `verilite-tests/`、`verilite-app/tests/`、`tools/` | 已具备 | 本机结果见测试报告 |
+| D-09 | 自动化测试与夹具 | `verilite-tests/`、`verilite-app/tests/`、`tools/` | 已具备 | 含参考机型采集脚本 `tools/run_reference_acceptance.ps1`；本机结果见测试报告 |
 | D-10 | 结项材料包 | `docs/closeout/` | 已具备 | 当前为准备稿 |
 | D-11 | 构建部署与用户手册 | `07-build-deploy-user-guide.md` | 初稿 | 待物理窗口复核 |
 | D-12 | 测试报告 | `05-test-report.md` | 部分具备 | Ubuntu CI 与物理验收待补 |
