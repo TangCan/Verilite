@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **CI 失败内容校验必须同时覆盖日志命令与工作流命令**（`tools/check_ci_evidence.py`、`tools/test_check_ci_evidence.py`、closeout 02 / 03 / 04 / 05）。**不改 001**：在真实八轮归档副本加入合法 `::error file=src/lib.rs,line=42::compilation failed`，并刷新 manifest 与 SHA-256 后，仅识别 `##[error]` 的校验器仍返回 PASS。现对全部归档成员同时拒绝 `##[error]` 与 `::error` 失败标记（允许前导空白、大小写不敏感），`##[warning]` / `::warning` 继续允许。新增 **1** 项回归覆盖两种 `::error` 写法，Python 回归 **125 → 126**，其中 ci-evidence **17 → 18**。修复后探针点名失败成员，真实八轮归档继续通过；本轮未推送。
+
 - **CI 归档哈希一致不等于日志支持成功结论，校验器必须读取日志正文**（`tools/check_ci_evidence.py`、`tools/test_check_ci_evidence.py`、closeout 02 / 03 / 04 / 05）。**不改 001**：在真实八轮归档副本的 `logs.zip` 中加入 `##[error]` 与 `test result: FAILED`，并刷新 manifest 与 SHA-256 后，旧校验器仍返回 PASS。现读取全部归档成员，拒绝行首（允许前导空白、大小写不敏感）的 GitHub Actions `##[error]` 失败注释并点名成员，同时要求五份顶层作业汇总日志非空；`##[warning]` 继续允许。新增 **3** 项回归覆盖失败注释、空白汇总与警告放行，Python 回归 **122 → 125**，其中 ci-evidence **14 → 17**。修复后注入探针明确 FAIL，真实八轮归档继续通过；本轮未推送。
 
 - **B4 测量文件存在但仍须包含完整、类型正确的测量字段**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、closeout 04 / 05）。**不改 001**：真实采集器隔离探针确认，`b4-proxy.json` 内容为 `{}` 时仍返回 0 并生成汇总，`b4_proxy_ms` 与 `b4_proxy_within_budget` 均为 `null`。现要求数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`，缺字段或类型不符即输出点名 `FAIL:`、返回 1 且不生成 `summary.json`。新增 **1** 项回归覆盖空对象、字符串耗时、缺失阈值结论；Python 回归 **121 → 122**。真实探针复现修复前成功、修复后失败，完整测量仍正常完成；参考机物理测量与人工签收仍待执行，T4-05 / M4 不关闭；本轮未推送。

@@ -114,7 +114,18 @@ class CIEvidenceCheckerTests(unittest.TestCase):
             "golden": "##[error]Process completed with exit code 101.\ntest result: FAILED. 1 passed; 1 failed\n",
         }))
         self.fixture.refresh()
-        self.assert_failure("failure annotation in log member 2_golden.txt")
+        self.assert_failure("failure marker in log member 2_golden.txt")
+
+    def test_workflow_error_commands_fail(self):
+        for marker in (
+            "::error::compilation failed\n",
+            "  ::error file=src/lib.rs,line=42::compilation failed\n",
+        ):
+            with self.subTest(marker=marker):
+                path = self.fixture.run_root / "logs.zip"
+                path.write_bytes(log_zip(contents={"test": marker}))
+                self.fixture.refresh()
+                self.assert_failure("failure marker in log member 4_test.txt")
 
     def test_empty_job_log_fails(self):
         path = self.fixture.run_root / "logs.zip"
@@ -124,7 +135,9 @@ class CIEvidenceCheckerTests(unittest.TestCase):
 
     def test_warning_log_content_passes(self):
         path = self.fixture.run_root / "logs.zip"
-        path.write_bytes(log_zip(contents={"test": "##[warning]Non-blocking diagnostic\n"}))
+        path.write_bytes(log_zip(contents={
+            "test": "##[warning]Non-blocking diagnostic\n::warning file=README.md::Non-blocking workflow warning\n",
+        }))
         self.fixture.refresh()
         checker.validate(self.root)
 

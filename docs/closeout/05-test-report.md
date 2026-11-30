@@ -69,8 +69,8 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-125/125 PASS
-golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 17 / reference 8
+126/126 PASS
+golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 18 / reference 8
 ```
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
@@ -146,9 +146,9 @@ git diff --check PASS
 
 #### 3.5.2 CI 证据归档校验
 
-`python tools/check_ci_evidence.py` 对本机八轮归档执行通过：manifest 至少保留八轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` 失败注释，五份汇总日志均须非空。根清单覆盖 manifest 加 24 个运行文件，共 **25** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
+`python tools/check_ci_evidence.py` 对本机八轮归档执行通过：manifest 至少保留八轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 24 个运行文件，共 **25** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
 
-**17** 项聚焦回归覆盖有效夹具、日志篡改、清单缺项、清单外文件、路径穿越、缺作业、作业失败、运行未成功、摘要 / 原始元数据提交不一致、危险 ZIP 成员、日志包缺作业、非 UTF-8 摘要与畸形 manifest 的明确 FAIL，并新增失败注释拒绝、空白作业日志拒绝及警告内容放行三项。哈希与 manifest 均会在篡改探针中同步刷新，因此该组回归明确证明校验器不只依赖哈希一致性。`doc-check` 作业已配置执行该校验；`.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变原始证据字节。本轮未推送，因此新增步骤尚无新一轮 Ubuntu 运行记录。
+**18** 项聚焦回归覆盖有效夹具、日志篡改、清单缺项、清单外文件、路径穿越、缺作业、作业失败、运行未成功、摘要 / 原始元数据提交不一致、危险 ZIP 成员、日志包缺作业、非 UTF-8 摘要与畸形 manifest 的明确 FAIL，并覆盖 `##[error]`、`::error` 两种失败命令拒绝，空白作业日志拒绝及 `##[warning]` / `::warning` 内容放行。哈希与 manifest 均会在篡改探针中同步刷新，因此该组回归明确证明校验器不只依赖哈希一致性。`doc-check` 作业已配置执行该校验；`.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变原始证据字节。本轮未推送，因此新增步骤尚无新一轮 Ubuntu 运行记录。
 
 ### 3.6 性能自动代理
 

@@ -93,10 +93,10 @@ def check_logs(path, expected_jobs):
                 content = archive.read(info)
                 require(
                     not any(
-                        line.lstrip().lower().startswith(b"##[error]")
+                        line.lstrip().lower().startswith((b"##[error]", b"::error"))
                         for line in content.splitlines()
                     ),
-                    f"{path}: failure annotation in log member {info.filename}",
+                    f"{path}: failure marker in log member {info.filename}",
                 )
             summaries = [PurePosixPath(name) for name in names if "/" not in name]
             jobs = []
