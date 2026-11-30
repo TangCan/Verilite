@@ -23,10 +23,10 @@
 | D-12 | 测试报告 | `05-test-report.md` | 部分具备 | Ubuntu CI 已记录；物理验收待补 |
 | D-13 | 缺陷与风险清单 | `06-defects-and-risks.md` | 已具备 | 遗留项待接受或关闭 |
 | D-14 | Ubuntu CI 证据 | `../../evidence/ci/`：运行元数据、日志包、摘要与校验清单 | 已具备 | 九轮五作业全绿；最终 Run `46371212059` / `ac2b330`，原始 `run.json` / `logs.zip` 与统一 `summary.json` 已固化，`manifest.json` 绑定 Run / 提交 / 文件哈希，28 项 SHA-256、五作业结论与日志正文失败命令由 `tools/check_ci_evidence.py` 校验 |
-| D-15 | B1—B5 参考机型报告 | 原始 JSON、视频 / 截图、签收表 | 未具备 | 阻塞 T4-05 / M4 |
+| D-15 | B1—B5 参考机型报告 | 原始 JSON、视频 / 截图、签收表 | 未具备 | PO 已批准当前开发机作为正式参考机（DEC-06）；仍待实测，阻塞 T4-05 / M4 |
 | D-16 | 发布程序包 | Windows 安装包或压缩包 | 部分具备 | v0.1.0 Windows 验收候选包已生成；仍非正式发布，待发布版本、Tag 与物理验收 |
 | D-17 | 源码归档包 | Git bundle 或源码压缩包 | 未具备 | 需在正式提交 / Tag 后生成 |
-| D-18 | 开源合规报告 | cargo-deny 报告、许可证原文 | 部分具备 | `../../evidence/compliance/` 已归档报告与 321 包清单；`tools/check_compliance.py` 自动校验源输入与证据一致性；许可证原文与权利归属待补 |
+| D-18 | 开源合规报告 | cargo-deny 报告、许可证原文 | 已具备 | `../../evidence/compliance/` 已归档报告与 321 包清单；`tools/check_compliance.py` 自动校验源输入与证据一致性；`LICENSE-MIT` / `LICENSE-APACHE` 已归档。PO 已于 2026-11-30 确认选项 A：权利主体为 Verilite contributors，已取得全部必要授权，同意按 `MIT OR Apache-2.0` 分发；BG-05 已关闭 |
 | D-19 | 验收报告 / 确认单 | `08-archive-and-signoff.md` | 不得签署 | T4-05 / M4 关闭后签署 |
 | D-20 | 介质校验记录 | SHA-256 清单 | 未具备 | 归档时生成 |
 | D-21 | 仓库入口说明 | `../../README.md` | 已具备 | 概述状态、构建、测试与文档入口 |

@@ -30,7 +30,7 @@
 | Icarus | Icarus Verilog 14.0，真实执行 |
 | Python | 标准库 unittest 与检查器脚本 |
 
-该环境不是需求规定的 i5-12400 / 16GB / 1920×1080 参考机型，因此本报告中的性能数据仅为补充证据。
+PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06），作为对 NFR-03 指定 CPU / 内存 / 分辨率的书面偏差接受；001 原文保持不变。本报告现有性能数据仍为自动代理或演练证据，物理窗口测量与人工签收尚未执行。
 
 ## 3. 测试执行结果
 
@@ -69,13 +69,19 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-126/126 PASS
-golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 18 / reference 8
+130/130 PASS
+golden 15 / waveform 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 9
 ```
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
 
-新增 5 项参考机采集器回归，覆盖关键原生命令接线、非零退出码、空白或无输出、成功输出修剪及工作树空输出许可。失败夹具让 `git` 以 128 退出；修复前采集器仍生成 `commit=""`、`dirty_worktree=false` 的证据包，修复后返回 `FAIL:` 与退出码 1，且不生成 `summary.json`。
+新增 1 项双许可证回归，核对 Cargo 声明、`LICENSE-MIT` / `LICENSE-APACHE` 标准文本要点与 README 入口，防止许可证策略已确定但原文再次缺失；Python 回归 **126 → 127**，其中 doc **16 → 17**。当时权利归属仍待项目负责人签署，自动化测试不代填；后续由 PO 于 2026-11-30 书面确认选项 A（DEC-07）。
+
+新增 1 项权利归属状态回归，核对 README 中 PO 对选项 A 的确认、MIT 版权行、DEC-07 决策、BG-05 已关闭与 AC-13 已完成，防止已确认状态回退为待确认；Python 回归 **129 → 130**，其中 doc **18 → 19**。
+
+新增 1 项 PO 批准参考机偏差回归，覆盖非 NFR-03 环境在未批准、精确匹配、PO 批准三条路径；批准偏差时证据同时记录 `matches_nfr_03=false`、`po_approved_reference_deviation=true`、`is_reference_machine=true` 与批准依据，物理窗口和人工签收仍为 false。新增 1 项结项状态回归，核对 DEC-06、001 原文冻结和“不得声称匹配原参考规格”的表述；Python 回归 **127 → 129**，其中 doc **17 → 18**、reference **8 → 9**。
+
+新增 6 项参考机采集器回归，覆盖关键原生命令接线、非零退出码、空白或无输出、成功输出修剪、工作树空输出许可及 PO 批准偏差证据。失败夹具让 `git` 以 128 退出；修复前采集器仍生成 `commit=""`、`dirty_worktree=false` 的证据包，修复后返回 `FAIL:` 与退出码 1，且不生成 `summary.json`。
 
 新增 1 项命令清单回归，覆盖 `-SkipBuild` / `-SkipB4Proxy` 的四种组合：跳过命令不再写入 `commands.txt`，B1 / B2 / B3 / B5 和 Criterion 复制步骤始终保留。
 
@@ -142,7 +148,7 @@ git diff --check PASS
 
 2026-11-30 使用与 CI 相同的 cargo-deny **0.22.2**，按 `--all-features` 执行 licenses / bans / sources / advisories 四项检查，全部通过。先以 `HEAD` 的 `deny.toml` 复现 `CC0-1.0` / `MPL-2.0` 两条未使用许可白名单告警；移除后复查，`license-not-encountered` 告警 **2 → 0**，既有重复版本警告仍按 `multiple-versions = "warn"` 保留。
 
-检查报告、**321** 个包的第三方许可 TSV、元数据与 SHA-256 清单位于 `../../evidence/compliance/`，元数据绑定源提交 `22ec1d6` 和全部输入文件哈希，可随 Git 交付。该结果补齐 cargo-deny 实跑报告和第三方清单，但仓库仍缺许可证原文与权利归属确认，AC-13 保持部分完成，BG-05 不关闭。
+检查报告、**321** 个包的第三方许可 TSV、元数据与 SHA-256 清单位于 `../../evidence/compliance/`，元数据绑定源提交 `22ec1d6` 和全部输入文件哈希，可随 Git 交付。仓库已补 `LICENSE-MIT` 与 `LICENSE-APACHE`，但该合规报告生成时仍记录“许可证原文缺失”，当前以仓库许可证文件补足；PO 已于 2026-11-30 书面确认选项 A 的权利归属与双许可证授权（DEC-07），AC-13 已完成，BG-05 已关闭。
 
 新增 `../../tools/check_compliance.py` 自动核对当前输入、声明源提交中的对应文件、报告 / TSV 哈希、321 包 / 15 许可列结构及 SHA-256 清单覆盖。源输入按 manifest 声明的 CRLF→LF 规则归一化；校验清单仍必须为 LF，路径不得越出 `evidence/compliance/`。11 项聚焦回归全部通过，CI `licenses` 作业在 cargo-deny 后执行该校验。
 

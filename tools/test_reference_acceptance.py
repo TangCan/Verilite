@@ -112,6 +112,33 @@ catch {
 }
 """
 
+REFERENCE_STATUS_RUNNER = r"""param(
+    [string]$Collector,
+    [string]$MatchesNfr03,
+    [switch]$PoApprovedReferenceDeviation
+)
+$ErrorActionPreference = "Stop"
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(
+    $Collector, [ref]$tokens, [ref]$errors
+)
+if ($errors.Count -gt 0) {
+    throw "Collector has PowerShell parse errors: $($errors -join '; ')"
+}
+$function = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq "Resolve-ReferenceMachineStatus"
+}, $true)
+if ($null -eq $function) {
+    throw "Collector is missing Resolve-ReferenceMachineStatus"
+}
+Invoke-Expression $function.Extent.Text
+$value = Resolve-ReferenceMachineStatus -MatchesNfr03 ([bool]::Parse($MatchesNfr03)) -PoApprovedReferenceDeviation:$PoApprovedReferenceDeviation
+[Console]::Out.Write(($value | ConvertTo-Json -Compress))
+"""
+
 
 class ReferenceAcceptanceCollectorTests(unittest.TestCase):
     def run_helper(self, command_body, allow_empty=False):
@@ -208,6 +235,36 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
             ]
             if skip_b4_proxy:
                 arguments.append("-SkipB4Proxy")
+            return subprocess.run(
+                arguments,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+                check=False,
+            )
+
+    def run_reference_status(self, matches_nfr03, po_approved=False):
+        self.assertIsNotNone(POWERSHELL, "PowerShell is required for the collector regression")
+        with tempfile.TemporaryDirectory(prefix="verilite-reference-status-") as tmp:
+            runner = Path(tmp) / "runner.ps1"
+            runner.write_text(REFERENCE_STATUS_RUNNER, encoding="utf-8")
+            arguments = [
+                POWERSHELL,
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(runner),
+                "-Collector",
+                str(COLLECTOR),
+                "-MatchesNfr03",
+                "True" if matches_nfr03 else "False",
+            ]
+            if po_approved:
+                arguments.append("-PoApprovedReferenceDeviation")
             return subprocess.run(
                 arguments,
                 cwd=ROOT,
@@ -321,6 +378,35 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("must contain boolean proxy_within_budget", result.stdout)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    def test_po_approved_reference_deviation_is_recorded_without_claiming_nfr03_match(self):
+        source = COLLECTOR.read_text(encoding="utf-8")
+        self.assertIn("[switch]$PoApprovedReferenceDeviation", source)
+        self.assertIn(
+            "Resolve-ReferenceMachineStatus -MatchesNfr03 $matchesNfr03 -PoApprovedReferenceDeviation:$PoApprovedReferenceDeviation",
+            source,
+        )
+
+        result = self.run_reference_status(False, False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        status = json.loads(result.stdout)
+        self.assertFalse(status["is_reference_machine"])
+        self.assertEqual(status["reference_basis"], "non-reference environment")
+
+        result = self.run_reference_status(True, False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        status = json.loads(result.stdout)
+        self.assertTrue(status["is_reference_machine"])
+        self.assertEqual(status["reference_basis"], "NFR-03 exact environment match")
+
+        result = self.run_reference_status(False, True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        status = json.loads(result.stdout)
+        self.assertFalse(status["matches_nfr_03"])
+        self.assertTrue(status["po_approved_reference_deviation"])
+        self.assertTrue(status["is_reference_machine"])
+        self.assertIn("PO-approved deviation", status["reference_basis"])
 
     @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
     def test_command_record_matches_all_skip_switch_combinations(self):

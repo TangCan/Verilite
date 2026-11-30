@@ -55,7 +55,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | Rust 格式 | `cargo fmt --all --check` 通过 |
 | Rust 静态检查 | 严格 Clippy 通过 |
 | Rust 构建 | workspace build 通过 |
-| Python 检查器回归 | 126/126 通过（含 doc 16 / compliance 11 / ci-evidence 18 / reference 8） |
+| Python 检查器回归 | 130/130 通过（含 doc 19 / compliance 11 / ci-evidence 18 / reference 9） |
 | 合规证据完整性 | `tools/check_compliance.py` 与 3 项 SHA-256 校验通过 |
 | CI 证据完整性 | `tools/check_ci_evidence.py`：九轮五作业结论、日志正文失败命令、ZIP CRC / 安全路径与 28 项 SHA-256 通过 |
 | 本机 Icarus 文本 golden | 7/7 通过 |
@@ -96,8 +96,8 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 1. T4-05 / M4 尚未关闭，当前不能正式结项。
 2. 公共远端 `TangCan/Verilite` 已建立；尚无发布 Tag、正式程序包和校验和。
-3. 许可证原文与权利归属确认缺失；cargo-deny 报告与第三方组件清单已生成。
-4. 缺少物理窗口视觉、DPI、字体、拖拽手感和参考机型性能签收。
+3. 许可证策略已确定为 `MIT OR Apache-2.0`，原文已归档；PO 已于 2026-11-30 书面确认选项 A，权利主体为 `Verilite contributors`，授权与权利归属已确认（DEC-07）。cargo-deny 报告与第三方组件清单已生成。
+4. 缺少物理窗口视觉、DPI、字体、拖拽手感和性能签收；PO 已批准当前开发机作为正式参考机（DEC-06），但实测尚未执行。
 5. D-09、D-12、TX-04 OQ ③ 与 001 侧伴随缺口仍需明确接受或延期。
 
 详细登记见 `06-defects-and-risks.md`。
@@ -122,7 +122,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 ## 9. 后续建议
 
 1. Run `46369109365` / `e49fd30` 暴露的浅克隆与 Linux `.cmd` 探针问题已修复为 `ac2b330`；Run `46371212059` 五作业全绿，并作为第九轮追加归档。九轮原始证据已固化至 `evidence/ci/`，通过 28 项 SHA-256 与五作业结论校验；最终证据归档提交仍须回填。
-2. 在参考机型完成 B1—B5 测量与阶段 4 人工签收。
+2. 在 PO 批准的当前参考机（DEC-06）上完成 B1—B5 测量与阶段 4 人工签收。
 3. 生成发布版本、源码包、程序包和 SHA-256 校验值，并复核已归档的 cargo-deny 报告与第三方许可清单。
 4. 完成遗留问题风险接受，更新 002 / 003 / CHANGELOG 后关闭 T4-05 / M4。
 5. 最后签署验收报告、结项报告和归档记录。

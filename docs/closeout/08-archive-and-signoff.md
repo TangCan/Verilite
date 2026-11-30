@@ -12,9 +12,10 @@
 - [ ] 当前工作树修改已复核并提交。
 - [ ] T4-05 / M4 已关闭。
 - [x] Ubuntu CI `golden` 对应提交全绿（九轮五作业全绿；最终跨平台修复为 Run `46371212059` / `ac2b330`，原始日志与 28 项 SHA-256 已归档）。
-- [ ] B1—B5 参考机型测量达标。
+- [ ] B1—B5 在 PO 批准的当前参考机上测量达标（DEC-06）。
 - [ ] 阶段 4 人工签收完成。
-- [ ] D-09、D-12、TX-04 OQ ③ 和 001 侧伴随缺口已关闭或书面接受。
+- [ ] D-09、D-12、TX-04 OQ ③、001 侧伴随缺口已关闭或书面接受。
+- [x] 版权主体与权利归属已由 PO 于 2026-11-30 书面确认（DEC-07）。
 - [ ] 发布版本号、Tag 和 Release Note 已确定。
 - [ ] 程序包、源码包、合规报告和校验和已生成。
 - [ ] 交付双方确认交付物清单。
@@ -44,7 +45,7 @@ Verilite-<release>/
 3. 执行全量测试、文档检查、Icarus 对照和构建。
 4. 生成源码包，排除 `target/`、临时探针和本机文件。
 5. 生成 release 程序包。
-6. 运行 `python tools/check_compliance.py` 与 `python tools/check_ci_evidence.py`，核对合规源输入、CI 运行 / 提交 / 五作业结论、日志包与 SHA-256，并归档许可证原文。
+6. 运行 `python tools/check_compliance.py` 与 `python tools/check_ci_evidence.py`，核对合规源输入、CI 运行 / 提交 / 五作业结论、日志包与 SHA-256，并复核已归档的 `LICENSE-MIT` / `LICENSE-APACHE`。
 7. 对所有归档文件生成 SHA-256 校验值。
 8. 将 CI、性能、测试和签收证据放入对应目录。
 9. 在只读介质或受控存储中保存一份副本。
@@ -94,7 +95,7 @@ Verilite-<release>/
 | Ubuntu CI | 九轮五作业全绿，最终 Run `46371212059` / `ac2b330`，日志已归档 | `../../evidence/ci/` |
 | B1—B5 | 参考机型未测 | 待补 |
 | 物理窗口与人工签收 | 未完成 | 待补 |
-| 开源合规 | 部分完成：报告与清单已生成，许可证原文待补 | `../../evidence/compliance/`，归档时复核 |
+| 开源合规 | 已完成：报告、321 包清单与 `LICENSE-MIT` / `LICENSE-APACHE` 已归档；PO 已书面确认选项 A 与双许可证授权（DEC-07） | `../../evidence/compliance/`、`../../LICENSE-MIT`、`../../LICENSE-APACHE`，归档时复核 |
 | 交付归档 | 未完成 | 待补 |
 
 ### 6.3 遗留问题

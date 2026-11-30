@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$OutputDir,
     [switch]$SkipBuild,
-    [switch]$SkipB4Proxy
+    [switch]$SkipB4Proxy,
+    [switch]$PoApprovedReferenceDeviation
 )
 
 $ErrorActionPreference = "Stop"
@@ -90,6 +91,29 @@ function Get-ExecutedCommands {
     return $commands
 }
 
+function Resolve-ReferenceMachineStatus {
+    param(
+        [bool]$MatchesNfr03,
+        [switch]$PoApprovedReferenceDeviation
+    )
+    $poApproved = [bool]$PoApprovedReferenceDeviation
+    $basis = if ($poApproved) {
+        "PO-approved deviation: current development machine accepted as formal reference on 2026-11-30"
+    }
+    elseif ($MatchesNfr03) {
+        "NFR-03 exact environment match"
+    }
+    else {
+        "non-reference environment"
+    }
+    [ordered]@{
+        matches_nfr_03 = $MatchesNfr03
+        po_approved_reference_deviation = $poApproved
+        is_reference_machine = ($MatchesNfr03 -or $poApproved)
+        reference_basis = $basis
+    }
+}
+
 function Get-B4Proxy {
     param(
         [string]$OutputDir,
@@ -133,6 +157,10 @@ try {
     Add-Type -AssemblyName System.Windows.Forms
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $totalMemoryGb = [math]::Round($memory.TotalPhysicalMemory / 1GB, 1)
+    $matchesNfr03 = [bool]($cpu.Name -match "i5-12400") -and
+        ($totalMemoryGb -ge 15.0 -and $totalMemoryGb -le 17.0) -and
+        ($bounds.Width -eq 1920 -and $bounds.Height -eq 1080)
+    $referenceStatus = Resolve-ReferenceMachineStatus -MatchesNfr03 $matchesNfr03 -PoApprovedReferenceDeviation:$PoApprovedReferenceDeviation
     $referenceEnvironment = [ordered]@{
         commit = $commit
         dirty_worktree = $dirty
@@ -147,8 +175,11 @@ try {
         matches_i5_12400 = [bool]($cpu.Name -match "i5-12400")
         matches_16gb_class = ($totalMemoryGb -ge 15.0 -and $totalMemoryGb -le 17.0)
         matches_1920x1080 = ($bounds.Width -eq 1920 -and $bounds.Height -eq 1080)
+        matches_nfr_03 = $referenceStatus.matches_nfr_03
+        po_approved_reference_deviation = $referenceStatus.po_approved_reference_deviation
+        is_reference_machine = $referenceStatus.is_reference_machine
+        reference_basis = $referenceStatus.reference_basis
     }
-    $referenceEnvironment.is_reference_machine = $referenceEnvironment.matches_i5_12400 -and $referenceEnvironment.matches_16gb_class -and $referenceEnvironment.matches_1920x1080
     $referenceEnvironment | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output "environment.json") -Encoding utf8
 
     $commands = Get-ExecutedCommands -OutputDir $output -SkipBuild:$SkipBuild -SkipB4Proxy:$SkipB4Proxy

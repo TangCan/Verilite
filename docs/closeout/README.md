@@ -9,12 +9,11 @@
 
 本项目可以进入**结项准备与材料编制阶段**，但不能签署正式结项报告。以下事项必须完成并取得证据后，才能将状态改为“具备结项条件”：
 
-Ubuntu CI `golden` 证据已取得：九轮五作业全绿，最终跨平台修复为 Run `46371212059` / `ac2b330`；九轮原始元数据、日志包、统一摘要与 28 项 SHA-256 已固化到 `../../evidence/ci/`，并由 `tools/check_ci_evidence.py` 自动校验。剩余事项为：
+Ubuntu CI `golden` 证据已取得：九轮五作业全绿，最终跨平台修复为 Run `46371212059` / `ac2b330`；九轮原始元数据、日志包、统一摘要与 28 项 SHA-256 已固化到 `../../evidence/ci/`，并由 `tools/check_ci_evidence.py` 自动校验。PO 已于 2026-11-30 书面确认选项 A 的权利归属与双许可证授权（DEC-07）。剩余事项为：
 
-1. 在 i5-12400 / 16GB / 1920×1080 参考机型上完成 B1、B4 真实物理窗口测量。
+1. 在 PO 批准的当前开发机（DEC-06）上完成 B1、B4 真实物理窗口测量；实际环境为 Ryzen 7 9700X / 约 31.1GiB / 2560×1440，不声称匹配 001 的 i5-12400 / 16GB / 1920×1080。
 2. 完成 B1—B5 人工签收，形成测试人、日期、原始记录和结论。
-3. 补齐许可证原文与权利归属确认，并核对已归档的 cargo-deny 报告与第三方组件清单。
-4. 完成源码归档、发布版本号、程序包、校验和及交付双方签收。
+3. 完成源码归档、发布版本号、程序包、校验和及交付双方签收。
 
 ## 2. 材料包目录
 
@@ -66,7 +65,7 @@ Ubuntu CI `golden` 证据已取得：九轮五作业全绿，最终跨平台修�
 | 源代码、分支、Tag、打包脚本 | Git 仓库、Cargo workspace、CI workflow | 源码已推送公共远端；无发布 Tag、无正式程序包 |
 | 代码规范 | Rustfmt、严格 Clippy、CI 门禁 | 部分覆盖，缺独立规范文档 |
 | 代码评审记录 | Git 提交历史、回归测试 | 部分覆盖，无正式 CR 记录 |
-| 第三方组件与许可证清单 | `Cargo.lock`、`deny.toml`、`licenses` CI 作业、`../../evidence/compliance/` | 部分覆盖：cargo-deny 报告与 321 包清单已生成，缺许可证原文 |
+| 第三方组件与许可证清单 | `Cargo.lock`、`deny.toml`、`licenses` CI 作业、`../../evidence/compliance/`、`../../LICENSE-MIT`、`../../LICENSE-APACHE` | 已覆盖：cargo-deny 报告与 321 包清单已生成，双许可证原文已归档；PO 已书面确认选项 A 与双许可证授权（DEC-07） |
 | 编译构建说明、环境依赖 | `07-build-deploy-user-guide.md` | 已编制初稿 |
 | 版本发布说明 | `../CHANGELOG.md` | 已覆盖技术变更，缺面向用户的 Release Note |
 
@@ -80,7 +79,7 @@ Ubuntu CI `golden` 证据已取得：九轮五作业全绿，最终跨平台修�
 | Bug 清单 | `06-defects-and-risks.md` | 已登记已知遗留项 |
 | 回归测试记录 | CI workflow、本机全量测试记录、`../../evidence/ci/` | 自动回归与九轮 Ubuntu CI 已覆盖，参考机型记录待补 |
 | 性能测试报告 | `../002_design.md` §11.5、`05-test-report.md` | 自动代理已有结果，参考机型物理报告待补 |
-| 安全测试报告 | cargo-deny / licenses workflow、`../../evidence/compliance/`、`../../tools/check_compliance.py` | 部分覆盖：cargo-deny 四项检查与证据一致性门禁已通过，缺许可证原文与独立安全评审 |
+| 安全测试报告 | cargo-deny / licenses workflow、`../../evidence/compliance/`、`../../tools/check_compliance.py` | 部分覆盖：cargo-deny 四项检查与证据一致性门禁已通过，双许可证原文与 PO 权利归属确认已归档；缺独立安全评审 |
 | 测试评审记录 | 本材料包签收页 | 待签收 |
 
 ### 3.5 部署、运维与上线类

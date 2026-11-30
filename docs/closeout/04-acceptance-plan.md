@@ -34,13 +34,15 @@
 
 ### 3.2 物理验收环境
 
-| 项目 | 要求 | 当前状态 |
+| 项目 | 要求 / 批准依据 | 当前状态 |
 |---|---|---|
-| CPU | Intel Core i5-12400 | 当前开发机为 Ryzen 7 9700X，不符合参考口径 |
-| 内存 | 16GB | 当前开发机约 31.1GiB，不符合参考口径 |
-| 分辨率 | 1920×1080 | 当前开发机为 2560×1440，不符合参考口径 |
-| 系统 | Windows 桌面环境 | 可用于补充测试，不能替代参考机型 |
+| CPU | 原 NFR-03 为 Intel Core i5-12400；PO 已批准当前机器偏差 | AMD Ryzen 7 9700X，8 核 / 16 逻辑处理器 |
+| 内存 | 原 NFR-03 为 16GB；PO 已批准当前机器偏差 | 约 31.1GiB |
+| 分辨率 | 原 NFR-03 为 1920×1080；PO 已批准当前机器偏差 | 2560×1440；实际测试分辨率与缩放必须记录 |
+| 系统 | Windows 桌面环境 | Windows 10，OS 版本 10.0.26200 |
 | 显示 | 真实主窗口可见、DPI 与字体正常 | 待验 |
+
+PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。这是对 001 NFR-03 环境的书面偏差接受：001 原文保持不变，证据必须记录真实硬件与显示环境，不得声称匹配 i5-12400 / 16GB / 1920×1080。该批准只改变验收环境，不豁免 B1—B5 阈值、物理窗口测量或人工签收。
 
 ## 4. 验收项与通过标准
 
@@ -51,14 +53,14 @@
 | AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46371212059` / `ac2b330` |
 | AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 775/775，五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
-| AC-06 | B1 渲染 | 参考机型真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
-| AC-07 | B2 仿真 | 参考机型运行 10000 周期固定夹具 | 总时长 ≤1s | 本机代理通过，参考机待测 |
-| AC-08 | B3 加载 | 参考机型运行 `runtime_bench b3`，并人工加载 B2 项目至可交互 | ≤1s | 核心解析与 GUI 首帧代理通过，参考机待测 |
-| AC-09 | B4 启动 | 参考机型双击 release exe 至主窗口可见 | ≤2s | 仅有入口代理，未通过物理验收 |
-| AC-10 | B5 内存 | 参考机型运行 10000 周期后采样 RSS | ≤500MB | 本机代理通过，参考机待测 |
+| AC-06 | B1 渲染 | PO 批准参考机真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
+| AC-07 | B2 仿真 | PO 批准参考机运行 10000 周期固定夹具 | 总时长 ≤1s | 本机代理通过，正式参考机待测 |
+| AC-08 | B3 加载 | PO 批准参考机运行 `runtime_bench b3`，并人工加载 B2 项目至可交互 | ≤1s | 核心解析与 GUI 首帧代理通过，正式参考机待测 |
+| AC-09 | B4 启动 | PO 批准参考机双击 release exe 至主窗口可见 | ≤2s | 仅有入口代理，未通过物理验收 |
+| AC-10 | B5 内存 | PO 批准参考机运行 10000 周期后采样 RSS | ≤500MB | 本机代理通过，正式参考机待测 |
 | AC-11 | 阶段 4 功能 | BRAM/DSP、小地图、激励序列、波形导出逐项人工操作 | 功能正确、无阻断缺陷 | 自动回归通过，人工待签 |
 | AC-12 | GUI 可用性 | 检查 DPI、字体、缩放、拖拽、窗口缩放与视觉 | 无阻断问题 | 待签 |
-| AC-13 | 开源合规 | cargo-deny、许可证原文、第三方清单 | 报告通过，许可证齐全 | 部分完成：CI 与本机 0.22.2 四项检查通过，321 包清单及源输入 / SHA-256 自动校验已接入；许可证原文待补 |
+| AC-13 | 开源合规 | cargo-deny、许可证原文、第三方清单 | 报告通过，许可证齐全，权利归属已确认 | 已完成：CI 与本机 0.22.2 四项检查通过，321 包清单及源输入 / SHA-256 自动校验已接入；`LICENSE-MIT` / `LICENSE-APACHE` 已归档；PO 于 2026-11-30 书面确认选项 A 与双许可证授权（DEC-07） |
 | AC-14 | 交付归档 | 源码包、程序包、Tag、SHA-256、签收单 | 完整且可复现 | 待执行 |
 
 ## 5. Ubuntu CI 验收步骤
@@ -87,20 +89,20 @@
 
 ### 6.0 参考机执行清单
 
-- [ ] 取得正式归档提交 SHA，并在参考机上检出同一提交；`git status --porcelain` 必须为空。
-- [ ] 核对 CPU 为 i5-12400、内存为 16GB 级别、主屏为 1920×1080，记录 GPU、驱动、Windows 版本、DPI 和电源模式。
+- [ ] 取得正式归档提交 SHA，并在 PO 批准的当前参考机上检出同一提交；`git status --porcelain` 必须为空。
+- [ ] 记录当前机器实际 CPU、内存、GPU、驱动、Windows 版本、DPI、分辨率与电源模式，并在证据中注明 DEC-06 规格偏差。
 - [ ] 核对 v0.1.0 Windows 验收候选包的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；该包仅供交互验收，不含 Cargo 构建输入。
 - [ ] 在与候选包代码提交一致的干净源码树上安装 Rust stable、Git 和 Python 3；Cargo 命令逐条执行并使用 `-j 1`。
-- [ ] 在空目录中运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
+- [ ] 在空目录中带 `-PoApprovedReferenceDeviation` 运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
 - [ ] 完成 B1 真实呈现录屏与逐帧 CSV、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。
 - [ ] 完成 BRAM / DSP、小地图、激励序列、波形导出和桌面 Verilog 导出抽验，记录截图与诊断。
 - [ ] 由测试人填写 §6.5 的实测值、结论、日期和签字；未达标项登记缺陷并在同一基线复测。
 - [ ] 将证据包、录屏、截图和签收表复制到 `evidence/reference/`，生成 SHA-256 后绑定最终归档提交。
-- [ ] 许可证原文与权利归属由项目负责人另行确认；不得由测试人或采集脚本代填。
+- [x] 版权主体与权利归属已由 PO 于 2026-11-30 书面确认为选项 A（DEC-07）；`LICENSE-MIT` / `LICENSE-APACHE` 已归档，测试人与采集脚本不得代填。
 
 ### 6.1 环境与构建固定
 
-1. 准备 i5-12400 / 16GB / 1920×1080 Windows 参考机型，关闭无关后台负载并记录电源模式。
+1. 在 PO 批准的当前开发机上执行验收，关闭无关后台负载并记录电源模式；实际环境为 Ryzen 7 9700X / 约 31.1GiB / 2560×1440，按 DEC-06 作为 NFR-03 规格偏差记录。
 2. 记录 CPU、内存、GPU、系统版本、DPI、分辨率、Rust 版本和 Git 提交 SHA。
 3. 在同一提交上执行以下命令，所有原始结果写入独立目录 `target/reference-acceptance/`：
 
@@ -121,10 +123,10 @@ cargo build --release -p verilite-tests --example runtime_bench
 推荐使用统一采集脚本，固定环境、代理、Criterion、启动代理与 SHA-256 证据包：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_reference_acceptance.ps1 -OutputDir target/reference-acceptance
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_reference_acceptance.ps1 -OutputDir target/reference-acceptance -PoApprovedReferenceDeviation
 ```
 
-脚本拒绝覆盖非空输出目录，并在 `summary.json` 中明确标记是否为参考机型；即使环境匹配，`physical_window_measured` 与 `human_signoff_complete` 仍为 `false`。`git rev-parse HEAD`、`git status --porcelain`、`rustc --version` 与 `cargo --version` 均检查退出码，提交和版本信息不得为空；失败时输出点名 `FAIL:`、返回退出码 1，且不生成 `summary.json`。`commands.txt` 按 `-SkipBuild` / `-SkipB4Proxy` 只记录实际执行命令，并包含 Criterion 复制步骤。请求 B4 代理时，进程成功退出后仍必须生成 `b4-proxy.json`，且文件必须包含数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`；文件缺失或字段不完整时采集器明确失败且不生成 `summary.json`，只有显式 `-SkipB4Proxy` 才允许 B4 字段为空。以下分步命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
+脚本拒绝覆盖非空输出目录，并在 `summary.json` 中明确标记是否为参考机型及批准依据；使用 `-PoApprovedReferenceDeviation` 时，`matches_nfr_03=false` 但 `po_approved_reference_deviation=true`、`is_reference_machine=true`，不得伪造硬件匹配。即使环境匹配或已批准偏差，`physical_window_measured` 与 `human_signoff_complete` 仍为 `false`。`git rev-parse HEAD`、`git status --porcelain`、`rustc --version` 与 `cargo --version` 均检查退出码，提交和版本信息不得为空；失败时输出点名 `FAIL:`、返回退出码 1，且不生成 `summary.json`。`commands.txt` 按 `-SkipBuild` / `-SkipB4Proxy` 只记录实际执行命令，并包含 Criterion 复制步骤。请求 B4 代理时，进程成功退出后仍必须生成 `b4-proxy.json`，且文件必须包含数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`；文件缺失或字段不完整时采集器明确失败且不生成 `summary.json`，只有显式 `-SkipB4Proxy` 才允许 B4 字段为空。以下分步命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
 
 ```powershell
 target/release/examples/runtime_bench.exe b1 target/reference-acceptance/b1-proxy.json

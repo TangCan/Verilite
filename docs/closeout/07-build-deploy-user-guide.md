@@ -205,5 +205,5 @@ python tools/check_waveform.py
 - [ ] 完成 GUI 物理窗口与人工签收。
 - [ ] 确定发布版本并生成 Tag。
 - [ ] 生成程序包、源码包和 SHA-256 清单。
-- [ ] 完成 cargo-deny 与许可证归档。
+- [x] 复核 cargo-deny、许可证原文与 PO 权利归属确认（DEC-07）。
 - [ ] 确认培训、维保和不适用项。

@@ -261,6 +261,52 @@ class DocCheckerOutputTests(unittest.TestCase):
 
 
 class CloseoutStateTests(unittest.TestCase):
+    def test_po_approved_reference_machine_deviation_is_explicit(self):
+        root = checker.ROOT
+        acceptance = (root / "docs/closeout/04-acceptance-plan.md").read_text(encoding="utf-8")
+        risks = (root / "docs/closeout/06-defects-and-risks.md").read_text(encoding="utf-8")
+        requirement = (root / "docs/001_requirement.md").read_text(encoding="utf-8")
+
+        self.assertIn("PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）", acceptance)
+        self.assertIn("001 原文保持不变", acceptance)
+        self.assertIn("不得声称匹配 i5-12400 / 16GB / 1920×1080", acceptance)
+        self.assertIn("| DEC-06 |", risks)
+        self.assertIn("参考机型 i5-12400 / 16GB / 1920×1080", requirement)
+
+    def test_dual_license_texts_match_workspace_declaration(self):
+        root = checker.ROOT
+        cargo = (root / "Cargo.toml").read_text(encoding="utf-8")
+        mit = (root / "LICENSE-MIT").read_text(encoding="utf-8")
+        apache = (root / "LICENSE-APACHE").read_text(encoding="utf-8")
+        readme = (root / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn('license = "MIT OR Apache-2.0"', cargo)
+        self.assertIn("Permission is hereby granted, free of charge", mit)
+        self.assertIn('THE SOFTWARE IS PROVIDED "AS IS"', mit)
+        self.assertIn("Apache License", apache)
+        self.assertIn("Version 2.0, January 2004", apache)
+        self.assertIn("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", apache)
+        self.assertIn("LICENSE-MIT", readme)
+        self.assertIn("LICENSE-APACHE", readme)
+        self.assertNotIn("仓库尚未附许可证原文", readme)
+
+    def test_po_confirmed_contributors_rights_holder(self):
+        root = checker.ROOT
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        acceptance = (root / "docs/closeout/04-acceptance-plan.md").read_text(encoding="utf-8")
+        risks = (root / "docs/closeout/06-defects-and-risks.md").read_text(encoding="utf-8")
+        mit = (root / "LICENSE-MIT").read_text(encoding="utf-8")
+        bg05 = next(line for line in risks.splitlines() if line.startswith("| BG-05 |"))
+        ac13 = next(line for line in acceptance.splitlines() if line.startswith("| AC-13 |"))
+
+        self.assertIn("PO 已于 2026-11-30 确认选项 A", readme)
+        self.assertIn("Verilite contributors", readme)
+        self.assertIn("已取得全部必要授权", readme)
+        self.assertIn("Copyright (c) 2026 Verilite contributors", mit)
+        self.assertIn("| DEC-07 |", risks)
+        self.assertIn("已关闭", bg05)
+        self.assertIn("已完成", ac13)
+
     def test_archived_compliance_is_rechecked_not_regenerated_or_copied(self):
         root = checker.ROOT
         summary = (root / "docs/closeout/02-project-summary.md").read_text(encoding="utf-8")
