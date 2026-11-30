@@ -22,7 +22,7 @@
 | D-11 | 构建部署与用户手册 | `07-build-deploy-user-guide.md` | 初稿 | 待物理窗口复核 |
 | D-12 | 测试报告 | `05-test-report.md` | 部分具备 | Ubuntu CI 已记录；物理验收待补 |
 | D-13 | 缺陷与风险清单 | `06-defects-and-risks.md` | 已具备 | 遗留项待接受或关闭 |
-| D-14 | Ubuntu CI 证据 | 运行链接、SHA、日志归档 | 已取得，待纳入正式归档 | 多轮五作业全绿；代码 / 采集器功能验证为 Run `46137727799` / `e4f13ef`，后续文档提交亦已取得五作业全绿记录，本地归档 `target/ci-evidence/` |
+| D-14 | Ubuntu CI 证据 | `../../evidence/ci/`：运行元数据、日志包、摘要与校验清单 | 已具备 | 八轮五作业全绿；原始 `run.json` / `logs.zip` 与统一 `summary.json` 已固化，`manifest.json` 绑定 Run / 提交 / 文件哈希，25 项 SHA-256 与五作业结论由 `tools/check_ci_evidence.py` 校验 |
 | D-15 | B1—B5 参考机型报告 | 原始 JSON、视频 / 截图、签收表 | 未具备 | 阻塞 T4-05 / M4 |
 | D-16 | 发布程序包 | Windows 安装包或压缩包 | 未具备 | 需确定发布版本与打包方式 |
 | D-17 | 源码归档包 | Git bundle 或源码压缩包 | 未具备 | 需在正式提交 / Tag 后生成 |

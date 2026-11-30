@@ -44,7 +44,7 @@ Verilite-<release>/
 3. 执行全量测试、文档检查、Icarus 对照和构建。
 4. 生成源码包，排除 `target/`、临时探针和本机文件。
 5. 生成 release 程序包。
-6. 运行 `python tools/check_compliance.py`，核对 `evidence/compliance/` 的报告、第三方组件清单、源输入与 SHA-256，并归档许可证原文。
+6. 运行 `python tools/check_compliance.py` 与 `python tools/check_ci_evidence.py`，核对合规源输入、CI 运行 / 提交 / 五作业结论、日志包与 SHA-256，并归档许可证原文。
 7. 对所有归档文件生成 SHA-256 校验值。
 8. 将 CI、性能、测试和签收证据放入对应目录。
 9. 在只读介质或受控存储中保存一份副本。
@@ -91,7 +91,7 @@ Verilite-<release>/
 |---|---|---|
 | 功能范围 | 约定范围已交付 | 待绑定最终提交 |
 | 自动测试 | 本机通过 | VLT-CO-05 |
-| Ubuntu CI | 多轮五作业全绿，日志已归档 | 代码 / 采集器功能验证：Run `46137727799` / `e4f13ef`；后续文档提交亦全绿 |
+| Ubuntu CI | 多轮五作业全绿，日志已归档 | 代码 / 采集器功能验证：Run `46137727799` / `e4f13ef`；后续文档提交亦全绿；`../../evidence/ci/` |
 | B1—B5 | 参考机型未测 | 待补 |
 | 物理窗口与人工签收 | 未完成 | 待补 |
 | 开源合规 | 部分完成：报告与清单已生成，许可证原文待补 | `../../evidence/compliance/`，最终归档时复制 |

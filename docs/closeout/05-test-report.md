@@ -69,8 +69,8 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-99/99 PASS
-golden 15 / waveform 58 / doc 15 / compliance 11
+113/113 PASS
+golden 15 / waveform 58 / doc 15 / compliance 11 / ci-evidence 14
 ```
 
 ### 3.3 本机 Icarus 与波形对照
@@ -124,7 +124,7 @@ git diff --check PASS
 | `46139117792` | `45d470b` | 结项材料包证据刷新提交复跑，五作业全部通过 |
 | `46139477300` | `2d370c9` | 结项材料证据收口提交复跑，五作业全部通过 |
 
-各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。运行元数据、日志与 SHA-256 已归档至 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
+各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。八轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
 
 #### 3.5.1 本机开源合规检查
 
@@ -133,6 +133,12 @@ git diff --check PASS
 检查报告、**321** 个包的第三方许可 TSV、元数据与 SHA-256 清单位于 `../../evidence/compliance/`，元数据绑定源提交 `22ec1d6` 和全部输入文件哈希，可随 Git 交付。该结果补齐 cargo-deny 实跑报告和第三方清单，但仓库仍缺许可证原文与权利归属确认，AC-13 保持部分完成，BG-05 不关闭。
 
 新增 `../../tools/check_compliance.py` 自动核对当前输入、声明源提交中的对应文件、报告 / TSV 哈希、321 包 / 15 许可列结构及 SHA-256 清单覆盖。源输入按 manifest 声明的 CRLF→LF 规则归一化；校验清单仍必须为 LF，路径不得越出 `evidence/compliance/`。11 项聚焦回归全部通过，CI `licenses` 作业在 cargo-deny 后执行该校验。
+
+#### 3.5.2 CI 证据归档校验
+
+`python tools/check_ci_evidence.py` 对本机八轮归档执行通过：manifest 至少保留八轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；根清单覆盖 manifest 加 24 个运行文件，共 **25** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
+
+**14** 项聚焦回归覆盖有效夹具、日志篡改、清单缺项、清单外文件、路径穿越、缺作业、作业失败、运行未成功、摘要 / 原始元数据提交不一致、危险 ZIP 成员、日志包缺作业、非 UTF-8 摘要与畸形 manifest 的明确 FAIL。`doc-check` 作业已配置执行该校验；`.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变原始证据字节。本轮未推送，因此新增步骤尚无新一轮 Ubuntu 运行记录。
 
 ### 3.6 性能自动代理
 

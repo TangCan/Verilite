@@ -76,6 +76,8 @@ jobs:
           python-version: "3.12"
       - name: check_doc.py (23 assertions over 001/002/003)
         run: python tools/check_doc.py
+      - name: Verify archived CI evidence
+        run: python tools/check_ci_evidence.py
 
   licenses:
     runs-on: ubuntu-latest

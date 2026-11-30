@@ -10,8 +10,8 @@ Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化�
 - 设计基线：`docs/002_design.md` v1.12
 - 任务基线：`docs/003_tasks.md` v1.02
 - 约定功能范围：69/69 已交付
-- 自动门禁：Rust 775/775、Python 99/99、Icarus 7/7 + VCD、文档 23/23；公共 CI 连续八轮五作业全绿
-- CI 证据：代码 / 采集器功能验证 Run `46137727799` / `e4f13ef`；结项文档 Run `46139477300` / `2d370c9`
+- 自动门禁：Rust 775/775、Python 113/113、Icarus 7/7 + VCD、文档 23/23；公共 CI 连续八轮五作业全绿
+- CI 证据：代码 / 采集器功能验证 Run `46137727799` / `e4f13ef`；结项文档 Run `46139477300` / `2d370c9`；八轮原始证据已归档至 `evidence/ci/`
 - 参考机型采集器：已准备，开发机演练 65/65 SHA-256 通过；参考机实测与人工签收待执行
 - 里程碑：M0—M3 已验收，M4 / T4-05 未验收
 - 结项状态：**结项准备中，尚不能正式结项**
@@ -40,6 +40,7 @@ cargo run -p verilite-app
 CARGO_INCREMENTAL=0 cargo test -j 1 --workspace
 python -m unittest discover -s tools -p "test_*.py"
 python tools/check_doc.py -v
+python tools/check_ci_evidence.py
 ```
 
 安装 Icarus Verilog 后可执行独立对照：

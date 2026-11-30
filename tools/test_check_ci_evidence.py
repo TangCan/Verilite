@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Regression tests for archived CI evidence validation."""
+
+import hashlib
+import io
+import json
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+import check_ci_evidence as checker
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def log_zip(extra=None, omitted=None):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for index, job in enumerate(checker.EXPECTED_JOBS):
+            if job != omitted:
+                archive.writestr(f"{index}_{job}.txt", f"{job} completed successfully\n")
+        if extra:
+            archive.writestr(extra, "unexpected\n")
+    return buffer.getvalue()
+
+
+class CIEvidenceFixture:
+    def __init__(self, root):
+        self.root = root
+        self.evidence = root / checker.EVIDENCE
+        self.directory = "123-aaaaaaa"
+        self.run_root = self.evidence / self.directory
+        self.run_root.mkdir(parents=True)
+        self.summary = {
+            "databaseId": 123,
+            "headSha": "a" * 40,
+            "status": "completed",
+            "conclusion": "success",
+            "url": "https://github.com/TangCan/Verilite/actions/runs/123",
+            "jobs": [
+                {"name": job, "status": "completed", "conclusion": "success"}
+                for job in checker.EXPECTED_JOBS
+            ],
+        }
+        (self.run_root / "run.json").write_text(json.dumps(self.summary), encoding="utf-8")
+        (self.run_root / "summary.json").write_text(json.dumps(self.summary), encoding="utf-8")
+        (self.run_root / "logs.zip").write_bytes(log_zip())
+        self.manifest = {
+            "schema_version": 1,
+            "project": "Verilite",
+            "repository": "TangCan/Verilite",
+            "expected_jobs": list(checker.EXPECTED_JOBS),
+            "run_count": 1,
+            "runs": [{
+                "run_id": "123",
+                "commit": "a" * 40,
+                "directory": self.directory,
+                "sha256": self.file_hashes(),
+            }],
+        }
+        self.write_manifest()
+        self.write_sums()
+
+    def file_hashes(self):
+        return {name: sha((self.run_root / name).read_bytes()) for name in checker.FILES}
+
+    def write_manifest(self):
+        (self.evidence / checker.MANIFEST).write_text(json.dumps(self.manifest), encoding="utf-8")
+
+    def refresh(self):
+        self.manifest["runs"][0]["sha256"] = self.file_hashes()
+        self.write_manifest()
+        self.write_sums()
+
+    def write_sums(self, names=None):
+        if names is None:
+            names = [f"{checker.EVIDENCE_POSIX}/{checker.MANIFEST}"]
+            names.extend(f"{checker.EVIDENCE_POSIX}/{self.directory}/{name}" for name in checker.FILES)
+        lines = [f"{sha((self.root / name).read_bytes())} *{name}" for name in names]
+        (self.evidence / checker.SUMS).write_bytes(("\n".join(lines) + "\n").encode("ascii"))
+
+
+class CIEvidenceCheckerTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="verilite-ci-evidence-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.fixture = CIEvidenceFixture(self.root)
+        patcher = patch.object(checker, "MIN_RUN_COUNT", 1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_failure(self, text):
+        with self.assertRaises(checker.CIEvidenceError) as context:
+            checker.validate(self.root)
+        self.assertIn(text, str(context.exception))
+
+    def test_valid_fixture_passes(self):
+        checker.validate(self.root)
+
+    def test_tampered_log_fails(self):
+        path = self.fixture.run_root / "logs.zip"
+        path.write_bytes(path.read_bytes() + b"tampered")
+        self.assert_failure("SHA-256 mismatch for evidence/ci/123-aaaaaaa/logs.zip")
+
+    def test_missing_checksum_entry_fails(self):
+        self.fixture.write_sums([f"{checker.EVIDENCE_POSIX}/{checker.MANIFEST}"])
+        self.assert_failure("coverage differs from manifest runs")
+
+        self.fixture.write_sums()
+        (self.fixture.run_root / "unlisted.txt").write_text("unverified\n", encoding="utf-8")
+        self.assert_failure("contains files outside the manifest coverage")
+
+    def test_unsafe_checksum_path_fails(self):
+        path = self.fixture.evidence / checker.SUMS
+        path.write_bytes(f"{sha(b'x')} *../manifest.json\n".encode("ascii"))
+        self.assert_failure("unsafe evidence path")
+
+    def test_missing_job_fails(self):
+        self.fixture.summary["jobs"].pop()
+        (self.fixture.run_root / "summary.json").write_text(json.dumps(self.fixture.summary), encoding="utf-8")
+        self.fixture.refresh()
+        self.assert_failure("do not cover the expected five jobs")
+
+    def test_failed_job_fails(self):
+        self.fixture.summary["jobs"][0]["conclusion"] = "failure"
+        (self.fixture.run_root / "summary.json").write_text(json.dumps(self.fixture.summary), encoding="utf-8")
+        self.fixture.refresh()
+        self.assert_failure("is not successful")
+
+    def test_unsuccessful_run_fails(self):
+        self.fixture.summary["conclusion"] = "cancelled"
+        (self.fixture.run_root / "summary.json").write_text(json.dumps(self.fixture.summary), encoding="utf-8")
+        self.fixture.refresh()
+        self.assert_failure("run is not successful")
+
+        self.fixture.summary["conclusion"] = "success"
+        (self.fixture.run_root / "summary.json").write_text(json.dumps(self.fixture.summary), encoding="utf-8")
+        raw_path = self.fixture.run_root / "run.json"
+        raw = json.loads(raw_path.read_text(encoding="utf-8"))
+        raw["conclusion"] = "failure"
+        raw_path.write_text(json.dumps(raw), encoding="utf-8")
+        self.fixture.refresh()
+        self.assert_failure("run.json is not successful")
+
+    def test_summary_commit_mismatch_fails(self):
+        self.fixture.summary["headSha"] = "b" * 40
+        (self.fixture.run_root / "summary.json").write_text(json.dumps(self.fixture.summary), encoding="utf-8")
+        self.fixture.refresh()
+        self.assert_failure("commit differs from manifest")
+
+    def test_raw_metadata_commit_mismatch_fails(self):
+        path = self.fixture.run_root / "run.json"
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["headSha"] = "b" * 40
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        self.fixture.refresh()
+        self.assert_failure("run.json commit differs from manifest")
+
+    def test_unsafe_zip_member_fails(self):
+        (self.fixture.run_root / "logs.zip").write_bytes(log_zip(extra="../escape.txt"))
+        self.fixture.refresh()
+        self.assert_failure("unsafe log member")
+
+    def test_zip_missing_job_fails(self):
+        (self.fixture.run_root / "logs.zip").write_bytes(log_zip(omitted="golden"))
+        self.fixture.refresh()
+        self.assert_failure("job log set differs from manifest")
+
+    def test_non_utf8_summary_exits_without_traceback(self):
+        path = self.fixture.run_root / "summary.json"
+        path.write_bytes(b"\xff")
+        self.fixture.refresh()
+        with patch.object(checker, "ROOT", self.root):
+            with redirect_stdout(io.StringIO()) as stdout:
+                code = checker.main()
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL:", stdout.getvalue())
+        self.assertNotIn("Traceback", stdout.getvalue())
+
+    def test_malformed_inputs_exit_without_traceback(self):
+        manifest_path = self.fixture.evidence / checker.MANIFEST
+        valid_manifest = manifest_path.read_bytes()
+        manifest_path.write_bytes(b"{not-json")
+        with patch.object(checker, "ROOT", self.root):
+            with redirect_stdout(io.StringIO()) as stdout:
+                code = checker.main()
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL:", stdout.getvalue())
+        self.assertNotIn("Traceback", stdout.getvalue())
+
+        manifest_path.write_bytes(valid_manifest)
+        self.fixture.summary["jobs"][0]["name"] = []
+        (self.fixture.run_root / "summary.json").write_text(json.dumps(self.fixture.summary), encoding="utf-8")
+        self.fixture.refresh()
+        with patch.object(checker, "ROOT", self.root):
+            with redirect_stdout(io.StringIO()) as stdout:
+                code = checker.main()
+        self.assertEqual(code, 1)
+        self.assertIn("job name must be a string", stdout.getvalue())
+        self.assertNotIn("Traceback", stdout.getvalue())
+
+        self.fixture.summary["jobs"][0]["name"] = checker.EXPECTED_JOBS[0]
+        self.fixture.summary["url"] = 123
+        (self.fixture.run_root / "summary.json").write_text(json.dumps(self.fixture.summary), encoding="utf-8")
+        self.fixture.refresh()
+        with patch.object(checker, "ROOT", self.root):
+            with redirect_stdout(io.StringIO()) as stdout:
+                code = checker.main()
+        self.assertEqual(code, 1)
+        self.assertIn("run URL differs from manifest", stdout.getvalue())
+        self.assertNotIn("Traceback", stdout.getvalue())
+
+
+class RealCIEvidenceTests(unittest.TestCase):
+    def test_archived_evidence_passes(self):
+        checker.validate(checker.ROOT)
+
+
+if __name__ == "__main__":
+    unittest.main()
