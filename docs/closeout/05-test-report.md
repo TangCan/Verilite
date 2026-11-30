@@ -69,9 +69,11 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-113/113 PASS
-golden 15 / waveform 58 / doc 15 / compliance 11 / ci-evidence 14
+114/114 PASS
+golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 14
 ```
+
+新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
 
 ### 3.3 本机 Icarus 与波形对照
 

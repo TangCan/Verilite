@@ -55,7 +55,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | Rust 格式 | `cargo fmt --all --check` 通过 |
 | Rust 静态检查 | 严格 Clippy 通过 |
 | Rust 构建 | workspace build 通过 |
-| Python 检查器回归 | 113/113 通过（含 compliance 11 / ci-evidence 14） |
+| Python 检查器回归 | 114/114 通过（含 doc 16 / compliance 11 / ci-evidence 14） |
 | 合规证据完整性 | `tools/check_compliance.py` 与 3 项 SHA-256 校验通过 |
 | CI 证据完整性 | `tools/check_ci_evidence.py`：八轮五作业结论、ZIP CRC / 安全路径与 25 项 SHA-256 通过 |
 | 本机 Icarus 文本 golden | 7/7 通过 |
@@ -123,7 +123,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 1. Ubuntu CI 已取得多轮五作业全绿记录，代码 / 采集器功能验证为 Run `46137727799` / `e4f13ef`，后续文档提交亦已取得五作业全绿记录。八轮原始证据已固化至 `evidence/ci/` 并通过 25 项 SHA-256 与五作业结论校验；固定最终归档 SHA，归档时复核该目录。
 2. 在参考机型完成 B1—B5 测量与阶段 4 人工签收。
-3. 生成发布版本、源码包、程序包、cargo-deny 报告和 SHA-256 校验值。
+3. 生成发布版本、源码包、程序包和 SHA-256 校验值，并复核已归档的 cargo-deny 报告与第三方许可清单。
 4. 完成遗留问题风险接受，更新 002 / 003 / CHANGELOG 后关闭 T4-05 / M4。
 5. 最后签署验收报告、结项报告和归档记录。
 

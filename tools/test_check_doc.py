@@ -260,5 +260,22 @@ class DocCheckerOutputTests(unittest.TestCase):
         self.assertIn("?", report)
 
 
+class CloseoutStateTests(unittest.TestCase):
+    def test_archived_compliance_is_rechecked_not_regenerated_or_copied(self):
+        root = checker.ROOT
+        summary = (root / "docs/closeout/02-project-summary.md").read_text(encoding="utf-8")
+        signoff = (root / "docs/closeout/08-archive-and-signoff.md").read_text(encoding="utf-8")
+        release_step = next(line for line in summary.splitlines() if line.startswith("3. 生成发布版本"))
+        compliance_row = next(line for line in signoff.splitlines() if line.startswith("| 开源合规 |"))
+
+        self.assertNotIn("程序包、cargo-deny 报告", release_step)
+        self.assertIn("复核已归档的 cargo-deny 报告", release_step)
+        self.assertIn("../../evidence/compliance/", compliance_row)
+        self.assertNotIn("最终归档时复制", compliance_row)
+        self.assertIn("归档时复核", compliance_row)
+        self.assertTrue((root / "evidence/compliance/cargo-deny-0.22.2-check.txt").is_file())
+        self.assertTrue((root / "evidence/compliance/third-party-licenses.tsv").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
