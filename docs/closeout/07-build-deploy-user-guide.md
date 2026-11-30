@@ -18,7 +18,7 @@
 | 开发构建 | Rust stable、Cargo、Git；Python 3 用于检查器 |
 | 外部仿真对照 | Icarus Verilog（`iverilog` / `vvp`），仅 golden 与波形对照需要 |
 
-当前仓库没有定义安装器，也没有随包字体或图标等外部资源清单。`Verilite-0.1.0-windows-x86_64-acceptance-candidate.zip` 是绑定 `ac2b330` 的内部验收候选包，不是正式发布；包内 `ACCEPTANCE-CANDIDATE.txt` 记录边界，解压后可用 `sha256sum -c SHA256SUMS.txt` 或 PowerShell `Get-FileHash` 核对。正式分发前应在干净 Windows 环境验证运行库、图形驱动和文件关联需求。
+当前仓库没有定义安装器，也没有随包字体或图标等外部资源清单。`Verilite-0.1.0-windows-x86_64-5ac3f81-acceptance-candidate.zip` 是绑定 `5ac3f81` 的内部验收候选包，不是正式发布；包内 `ACCEPTANCE-CANDIDATE.txt` 记录边界，并附参考机代理证据。解压后可用 `sha256sum -c SHA256SUMS.txt` 或 PowerShell `Get-FileHash` 核对，外部 `.sha256` 用于核对压缩包本身。正式分发前应在干净 Windows 环境验证运行库、图形驱动和文件关联需求。
 
 ## 2. 源码构建
 

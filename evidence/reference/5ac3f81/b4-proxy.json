@@ -1,0 +1,9 @@
+{
+  "acceptance": "proxy only; B4 requires physical-window human sign-off",
+  "benchmark": "B4",
+  "limit_ms": 2000.0,
+  "main_to_first_ui_ms": 394.4921,
+  "mode": "main_to_first_ui_cpu_proxy",
+  "proxy_within_budget": true,
+  "window_presented_measured": false
+}

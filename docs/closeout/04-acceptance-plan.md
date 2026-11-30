@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 九轮五作业全绿；最终跨平台修复为 Run `46371212059` / `ac2b330` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十轮五作业全绿；最终 B4 证据加固为 Run `46403992353` / `5ac3f81` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -48,16 +48,16 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46371212059` / `ac2b330` |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46371212059` / `ac2b330` |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46371212059` / `ac2b330` |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46403992353` / `5ac3f81` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46403992353` / `5ac3f81` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46403992353` / `5ac3f81` |
 | AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 775/775，五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
 | AC-06 | B1 渲染 | PO 批准参考机真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
-| AC-07 | B2 仿真 | PO 批准参考机运行 10000 周期固定夹具 | 总时长 ≤1s | 本机代理通过，正式参考机待测 |
-| AC-08 | B3 加载 | PO 批准参考机运行 `runtime_bench b3`，并人工加载 B2 项目至可交互 | ≤1s | 核心解析与 GUI 首帧代理通过，正式参考机待测 |
-| AC-09 | B4 启动 | PO 批准参考机双击 release exe 至主窗口可见 | ≤2s | 仅有入口代理，未通过物理验收 |
-| AC-10 | B5 内存 | PO 批准参考机运行 10000 周期后采样 RSS | ≤500MB | 本机代理通过，正式参考机待测 |
+| AC-07 | B2 仿真 | PO 批准参考机运行 10000 周期固定夹具 | 总时长 ≤1s | DEC-06 参考机代理通过；人工签收待完成 |
+| AC-08 | B3 加载 | PO 批准参考机运行 `runtime_bench b3`，并人工加载 B2 项目至可交互 | ≤1s | DEC-06 参考机核心解析与 GUI 首帧代理通过；人工加载签收待完成 |
+| AC-09 | B4 启动 | PO 批准参考机双击 release exe 至主窗口可见 | ≤2s | DEC-06 参考机入口代理通过；未通过物理验收 |
+| AC-10 | B5 内存 | PO 批准参考机运行 10000 周期后采样 RSS | ≤500MB | DEC-06 参考机代理通过；人工签收待完成 |
 | AC-11 | 阶段 4 功能 | BRAM/DSP、小地图、激励序列、波形导出逐项人工操作 | 功能正确、无阻断缺陷 | 自动回归通过，人工待签 |
 | AC-12 | GUI 可用性 | 检查 DPI、字体、缩放、拖拽、窗口缩放与视觉 | 无阻断问题 | 待签 |
 | AC-13 | 开源合规 | cargo-deny、许可证原文、第三方清单 | 报告通过，许可证齐全，权利归属已确认 | 已完成：CI 与本机 0.22.2 四项检查通过，321 包清单及源输入 / SHA-256 自动校验已接入；`LICENSE-MIT` / `LICENSE-APACHE` 已归档；PO 于 2026-11-30 书面确认选项 A 与双许可证授权（DEC-07） |
@@ -67,9 +67,9 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 ### 5.1 已取得证据
 
-- Run `46371212059` / `ac2b330`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**。
-- 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792` 与 `46139477300` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 九轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最终跨平台修复为 Run `46371212059` / `ac2b330`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 28 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- Run `46403992353` / `5ac3f81`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**，Ubuntu `golden` 的 Python 回归为 **131/131**。
+- 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792`、`46139477300` 与 `46371212059` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
+- 十轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最终 B4 证据加固为 Run `46403992353` / `5ac3f81`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 31 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 
@@ -91,7 +91,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 - [ ] 取得正式归档提交 SHA，并在 PO 批准的当前参考机上检出同一提交；`git status --porcelain` 必须为空。
 - [ ] 记录当前机器实际 CPU、内存、GPU、驱动、Windows 版本、DPI、分辨率与电源模式，并在证据中注明 DEC-06 规格偏差。
-- [ ] 核对 v0.1.0 Windows 验收候选包的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；该包仅供交互验收，不含 Cargo 构建输入。
+- [ ] 核对 `Verilite-0.1.0-windows-x86_64-5ac3f81-acceptance-candidate.zip` 的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；该包仅供交互验收，不含 Cargo 构建输入。
 - [ ] 在与候选包代码提交一致的干净源码树上安装 Rust stable、Git 和 Python 3；Cargo 命令逐条执行并使用 `-j 1`。
 - [ ] 在空目录中带 `-PoApprovedReferenceDeviation` 运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
 - [ ] 完成 B1 真实呈现录屏与逐帧 CSV、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。

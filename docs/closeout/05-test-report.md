@@ -13,7 +13,7 @@
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
 | 设计基线 | `docs/002_design.md` v1.12 |
 | 任务基线 | `docs/003_tasks.md` v1.02 |
-| 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；最终五作业 CI 基线 `ac2b330`，证据归档提交另记录 |
+| 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；最终五作业 CI 基线 `5ac3f81`，证据归档提交另记录 |
 | 工作树改动 | 本轮修复提交后无代码改动；归档时记录最终提交 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本待确定 |
 
@@ -141,10 +141,11 @@ git diff --check PASS
 | `46138774188` | `6294ff0` | 验收证据文档级联提交复跑，五作业全部通过 |
 | `46139117792` | `45d470b` | 结项材料包证据刷新提交复跑，五作业全部通过 |
 | `46139477300` | `2d370c9` | 结项材料证据收口提交复跑，五作业全部通过 |
-| `46371212059` | `ac2b330` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；九轮归档的最终绿色基线 |
+| `46371212059` | `ac2b330` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第九轮绿色基线 |
+| `46403992353` | `5ac3f81` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；十轮归档的最终绿色基线 |
 | `46369109365` | `e49fd30` | `golden` 失败：浅克隆无法读取合规源提交，Ubuntu `pwsh` 误执行 Windows `.cmd` 探针；其余四作业通过 |
 
-各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。九轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
+各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。十轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
 
 #### 3.5.1 本机开源合规检查
 
@@ -156,11 +157,11 @@ git diff --check PASS
 
 #### 3.5.2 CI 证据归档校验
 
-`python tools/check_ci_evidence.py` 对本机九轮归档执行通过：manifest 至少保留九轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 27 个运行文件，共 **28** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
+`python tools/check_ci_evidence.py` 对本机十轮归档执行通过：manifest 至少保留十轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 30 个运行文件，共 **31** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
 
-最新 Run `46369109365` / `e49fd30` 暴露出归档校验之外的两项跨平台配置缺口：`golden` 浅克隆无法读取合规证据绑定的历史提交 `22ec1d6`；Ubuntu 自带 `pwsh` 使四项 Windows `.cmd` 原生探针被交给 `xdg-open`。现已为 `golden` 增加 `fetch-depth: 0`，并以 `POWERSHELL and WINDOWS_NATIVE` 限制这四项回归；其余 PowerShell 与 JSON 测试仍在 Linux 执行。修复后本机 Python **126/126**、Rust **775/775**、fmt / Clippy / build、合规、CI 证据与文档 **23/23 + A5b** 全部通过；Run `46371212059` / `ac2b330` 已取得五作业全绿并追加归档。
+最新 Run `46369109365` / `e49fd30` 暴露出归档校验之外的两项跨平台配置缺口：`golden` 浅克隆无法读取合规证据绑定的历史提交 `22ec1d6`；Ubuntu 自带 `pwsh` 使四项 Windows `.cmd` 原生探针被交给 `xdg-open`。现已为 `golden` 增加 `fetch-depth: 0`，并以 `POWERSHELL and WINDOWS_NATIVE` 限制这四项回归；其余 PowerShell 与 JSON 测试仍在 Linux 执行。修复后本机 Python **126/126**、Rust **775/775**、fmt / Clippy / build、合规、CI 证据与文档 **23/23 + A5b** 全部通过；Run `46371212059` / `ac2b330` 已取得五作业全绿并追加归档。B4 语义加固提交 `5ac3f81` 的 Run `46403992353` 再次五作业全绿，作为第十轮追加归档。
 
-**18** 项聚焦回归覆盖有效夹具、日志篡改、清单缺项、清单外文件、路径穿越、缺作业、作业失败、运行未成功、摘要 / 原始元数据提交不一致、危险 ZIP 成员、日志包缺作业、非 UTF-8 摘要与畸形 manifest 的明确 FAIL，并覆盖 `##[error]`、`::error` 两种失败命令拒绝，空白作业日志拒绝及 `##[warning]` / `::warning` 内容放行。哈希与 manifest 均会在篡改探针中同步刷新，因此该组回归明确证明校验器不只依赖哈希一致性。`doc-check` 作业已配置执行该校验；`.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变原始证据字节。该归档校验步骤已在历史 Ubuntu `doc-check` 中通过；最新跨平台修复的五作业复跑待追加。
+**18** 项聚焦回归覆盖有效夹具、日志篡改、清单缺项、清单外文件、路径穿越、缺作业、作业失败、运行未成功、摘要 / 原始元数据提交不一致、危险 ZIP 成员、日志包缺作业、非 UTF-8 摘要与畸形 manifest 的明确 FAIL，并覆盖 `##[error]`、`::error` 两种失败命令拒绝，空白作业日志拒绝及 `##[warning]` / `::warning` 内容放行。哈希与 manifest 均会在篡改探针中同步刷新，因此该组回归明确证明校验器不只依赖哈希一致性。`doc-check` 作业已配置执行该校验；`.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变原始证据字节。该归档校验步骤已在历史 Ubuntu `doc-check` 中通过；最新 B4 证据加固的五作业复跑已追加为第十轮。
 
 ### 3.6 性能自动代理
 
@@ -177,6 +178,8 @@ git diff --check PASS
 结论：五项自动代理均在阈值内。新增 B3 GUI 首帧代理的解析 **12.489ms**、GUI 构造 **1.334ms**、首帧 **73.728ms**、首帧累计 **87.551ms**、第二帧累计 **124.137ms**，只验证测量链有效，不能据此关闭 B1 / B4 物理窗口和 B1—B5 人工签收。
 
 2026-11-28 使用 `tools/run_reference_acceptance.ps1` 在当前开发机完成非参考机演练。标准 `sha256sum -c` 先复现 PowerShell 5 的 CRLF 清单使 65 个文件全部误报；采集器改为显式 ASCII + LF 写入后，采集器修复提交 `e4f13ef` 的复跑读数为 B1 mean / peak **1.241 / 5.633ms**、B2 中位数 **751.309ms**、B3 核心 **6.027ms** / GUI 首帧 **72.310ms**、B4 入口代理 **180.913ms**、B5 RSS **304.07MiB**，均在对应代理阈值内，65 项 SHA-256 全部校验通过。该环境为 Ryzen 7 9700X / 31.1GiB / 2560×1440，证据包明确标记 `reference_machine=false`、`physical_window_measured=false`、`human_signoff_complete=false`，只证明采集链有效。
+
+2026-11-30 在 PO 批准的当前参考机（DEC-06）与干净 `5ac3f81` 工作树执行正式代理采集，`dirty_worktree=false`、`matches_nfr_03=false`、`po_approved_reference_deviation=true`、`is_reference_machine=true`。结果为 B1 mean / peak **1.253 / 3.652ms**、B2 中位数 **735.757ms**、B3 核心中位数 **6.209ms** / GUI 首帧累计 **78.630ms**、B4 入口到首帧 UI **394.492ms**、B5 RSS **302.200MiB**，五项代理均在阈值内。原始 JSON、Criterion 数据、日志、环境与 65 项 SHA-256 已归档至 `../../evidence/reference/5ac3f81/`；`physical_window_measured=false`、`human_signoff_complete=false`，因此只关闭参考机代理采集缺口，不关闭 B1 / B4 物理测量、B1—B5 人工签收或 T4-05 / M4。
 
 ## 4. 功能与回归覆盖
 
@@ -207,7 +210,7 @@ git diff --check PASS
 2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
 3. 无头 GUI 未覆盖真实 DPI、字体、GPU 呈现和鼠标手感。
 4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
-5. 正式证据必须绑定最终归档提交 SHA；775 条 Rust 结果已在 Run `46371212059` / `ac2b330` 的 Windows CI 日志中复现，归档时同时记录最终文档提交。
+5. 正式证据必须绑定最终归档提交 SHA；775 条 Rust 结果已在 Run `46403992353` / `5ac3f81` 的 Windows CI 日志中复现，归档时同时记录最终文档提交。
 
 ## 7. 测试结论
 

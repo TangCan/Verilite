@@ -1,0 +1,10 @@
+git rev-parse HEAD
+git status --porcelain
+rustc --version
+cargo --version
+target/release/examples/runtime_bench.exe b1 "D:\working\2027\MEP3.0\Verilite\target\reference-acceptance-5ac3f81/b1-proxy.json"
+target/release/examples/runtime_bench.exe b3 "D:\working\2027\MEP3.0\Verilite\target\reference-acceptance-5ac3f81/b3-proxy.json"
+cargo bench -p verilite-tests --bench b2_b3 -- --measurement-time 5 --warm-up-time 1 --sample-size 10
+Copy-Item -LiteralPath target/criterion -Destination "D:\working\2027\MEP3.0\Verilite\target\reference-acceptance-5ac3f81/criterion" -Recurse
+target/release/examples/runtime_bench.exe b5 "D:\working\2027\MEP3.0\Verilite\target\reference-acceptance-5ac3f81/b5.json"
+VERILITE_STARTUP_OUTPUT="D:\working\2027\MEP3.0\Verilite\target\reference-acceptance-5ac3f81/b4-proxy.json" target/release/verilite.exe

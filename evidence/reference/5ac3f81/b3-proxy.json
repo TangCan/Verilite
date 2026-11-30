@@ -1,0 +1,19 @@
+{
+  "acceptance": "proxy only; B3 requires physical-window human sign-off",
+  "benchmark": "B3",
+  "budget_ms": 1000,
+  "excludes": [
+    "process launch",
+    "GPU presentation",
+    "physical window visibility"
+  ],
+  "first_frame_ms": 69.4066,
+  "gui_construct_ms": 0.42450000000000004,
+  "mode": "headless_egui_first_frame_proxy",
+  "nodes": 1012,
+  "project_json_parse_ms": 8.7986,
+  "proxy_within_budget": true,
+  "time_to_first_frame_ms": 78.6297,
+  "time_to_second_frame_ms": 113.8379,
+  "wires": 2001
+}

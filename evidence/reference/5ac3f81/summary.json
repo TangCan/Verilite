@@ -1,0 +1,20 @@
+﻿{
+    "commit":  "5ac3f81752c4e459a8db0dd889dc8c5b17eafc4d",
+    "dirty_worktree":  false,
+    "reference_machine":  true,
+    "b1_proxy_mean_ms":  1.2528245449066162,
+    "b1_proxy_peak_ms":  3.6516001224517822,
+    "b1_proxy_within_budget":  true,
+    "b2_median_ms":  735.7574,
+    "b2_within_budget":  true,
+    "b3_core_median_ms":  6.208619196428571,
+    "b3_gui_first_frame_ms":  78.6297,
+    "b3_proxy_within_budget":  true,
+    "b4_proxy_ms":  394.4921,
+    "b4_proxy_within_budget":  true,
+    "b5_rss_bytes":  316850176,
+    "b5_within_budget":  true,
+    "physical_window_measured":  false,
+    "human_signoff_complete":  false,
+    "acceptance":  "proxy evidence only; B1/B4 physical-window measurement and B1-B5 human sign-off remain required"
+}
