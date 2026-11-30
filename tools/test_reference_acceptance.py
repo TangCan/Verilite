@@ -2,6 +2,7 @@
 """Regression tests for the reference-acceptance collector's native preflight."""
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 COLLECTOR = ROOT / "tools/run_reference_acceptance.ps1"
 POWERSHELL = shutil.which("powershell") or shutil.which("pwsh")
+WINDOWS_NATIVE = os.name == "nt"
 
 RUNNER = r"""param(
     [string]$Collector,
@@ -232,7 +234,10 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
                 self.assertIn(statement, source)
         self.assertNotIn("(git rev-parse HEAD).Trim()", source)
 
-    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    @unittest.skipUnless(
+        POWERSHELL and WINDOWS_NATIVE,
+        "Windows PowerShell is required for native .cmd collector regressions",
+    )
     def test_failed_native_command_is_rejected_even_with_blank_stdout(self):
         result = self.run_helper("@echo off\necho.\necho fatal: probe failed 1>&2\nexit /b 128\n")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -242,20 +247,29 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
         self.assertIn("fatal: probe failed", result.stdout)
         self.assertNotIn("VALUE=", result.stdout)
 
-    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    @unittest.skipUnless(
+        POWERSHELL and WINDOWS_NATIVE,
+        "Windows PowerShell is required for native .cmd collector regressions",
+    )
     def test_failed_native_command_without_output_still_names_exit_code(self):
         result = self.run_helper("@echo off\nexit /b 9\n")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("native.cmd probe arg exited with code 9", result.stdout)
         self.assertNotIn("returned no output", result.stdout)
 
-    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    @unittest.skipUnless(
+        POWERSHELL and WINDOWS_NATIVE,
+        "Windows PowerShell is required for native .cmd collector regressions",
+    )
     def test_successful_native_output_is_trimmed(self):
         result = self.run_helper("@echo off\necho alpha\necho beta\nexit /b 0\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("VALUE=alpha\nbeta", result.stdout)
 
-    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    @unittest.skipUnless(
+        POWERSHELL and WINDOWS_NATIVE,
+        "Windows PowerShell is required for native .cmd collector regressions",
+    )
     def test_empty_output_requires_explicit_permission(self):
         result = self.run_helper("@echo off\nexit /b 0\n")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

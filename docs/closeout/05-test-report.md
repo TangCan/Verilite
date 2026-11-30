@@ -133,6 +133,7 @@ git diff --check PASS
 | `46138774188` | `6294ff0` | 验收证据文档级联提交复跑，五作业全部通过 |
 | `46139117792` | `45d470b` | 结项材料包证据刷新提交复跑，五作业全部通过 |
 | `46139477300` | `2d370c9` | 结项材料证据收口提交复跑，五作业全部通过 |
+| `46369109365` | `e49fd30` | `golden` 失败：浅克隆无法读取合规源提交，Ubuntu `pwsh` 误执行 Windows `.cmd` 探针；其余四作业通过 |
 
 各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。八轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
 
@@ -148,7 +149,9 @@ git diff --check PASS
 
 `python tools/check_ci_evidence.py` 对本机八轮归档执行通过：manifest 至少保留八轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 24 个运行文件，共 **25** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
 
-**18** 项聚焦回归覆盖有效夹具、日志篡改、清单缺项、清单外文件、路径穿越、缺作业、作业失败、运行未成功、摘要 / 原始元数据提交不一致、危险 ZIP 成员、日志包缺作业、非 UTF-8 摘要与畸形 manifest 的明确 FAIL，并覆盖 `##[error]`、`::error` 两种失败命令拒绝，空白作业日志拒绝及 `##[warning]` / `::warning` 内容放行。哈希与 manifest 均会在篡改探针中同步刷新，因此该组回归明确证明校验器不只依赖哈希一致性。`doc-check` 作业已配置执行该校验；`.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变原始证据字节。本轮未推送，因此新增步骤尚无新一轮 Ubuntu 运行记录。
+最新 Run `46369109365` / `e49fd30` 暴露出归档校验之外的两项跨平台配置缺口：`golden` 浅克隆无法读取合规证据绑定的历史提交 `22ec1d6`；Ubuntu 自带 `pwsh` 使四项 Windows `.cmd` 原生探针被交给 `xdg-open`。现已为 `golden` 增加 `fetch-depth: 0`，并以 `POWERSHELL and WINDOWS_NATIVE` 限制这四项回归；其余 PowerShell 与 JSON 测试仍在 Linux 执行。修复后本机 Python **126/126**、Rust **775/775**、fmt / Clippy / build、合规、CI 证据与文档 **23/23 + A5b** 全部通过；最终五作业复跑仍待取得并追加归档。
+
+**18** 项聚焦回归覆盖有效夹具、日志篡改、清单缺项、清单外文件、路径穿越、缺作业、作业失败、运行未成功、摘要 / 原始元数据提交不一致、危险 ZIP 成员、日志包缺作业、非 UTF-8 摘要与畸形 manifest 的明确 FAIL，并覆盖 `##[error]`、`::error` 两种失败命令拒绝，空白作业日志拒绝及 `##[warning]` / `::warning` 内容放行。哈希与 manifest 均会在篡改探针中同步刷新，因此该组回归明确证明校验器不只依赖哈希一致性。`doc-check` 作业已配置执行该校验；`.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变原始证据字节。该归档校验步骤已在历史 Ubuntu `doc-check` 中通过；最新跨平台修复的五作业复跑待追加。
 
 ### 3.6 性能自动代理
 

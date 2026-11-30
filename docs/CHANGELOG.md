@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **最终 CI 复跑必须同时满足历史证据可读取与平台专属探针可执行**（`.github/workflows/ci.yml`、`tools/test_reference_acceptance.py`、closeout 02 / 03 / 04 / 05）。**不改 001**：Run `46369109365`（`e49fd30`）仅 `golden` 失败，其余四作业通过；浅克隆使合规校验无法读取源提交 `22ec1d6` 的 `Cargo.toml`，Ubuntu 的 `pwsh` 又把 Windows `.cmd` 探针交给 `xdg-open`。现为 `golden` 增加 `fetch-depth: 0`，并仅在有 PowerShell 且 `os.name == "nt"` 时运行四项原生 `.cmd` 回归；跨平台 PowerShell 与 JSON 测试继续运行。本机 Python **126/126**、Rust **775/775**、fmt / Clippy / build、合规、CI 证据与文档 **23/23 + A5b** 均通过；新五作业 CI 待复跑，T4-05 / M4 不关闭。
+
 - **CI 失败内容校验必须同时覆盖日志命令与工作流命令**（`tools/check_ci_evidence.py`、`tools/test_check_ci_evidence.py`、closeout 02 / 03 / 04 / 05）。**不改 001**：在真实八轮归档副本加入合法 `::error file=src/lib.rs,line=42::compilation failed`，并刷新 manifest 与 SHA-256 后，仅识别 `##[error]` 的校验器仍返回 PASS。现对全部归档成员同时拒绝 `##[error]` 与 `::error` 失败标记（允许前导空白、大小写不敏感），`##[warning]` / `::warning` 继续允许。新增 **1** 项回归覆盖两种 `::error` 写法，Python 回归 **125 → 126**，其中 ci-evidence **17 → 18**。修复后探针点名失败成员，真实八轮归档继续通过；本轮未推送。
 
 - **CI 归档哈希一致不等于日志支持成功结论，校验器必须读取日志正文**（`tools/check_ci_evidence.py`、`tools/test_check_ci_evidence.py`、closeout 02 / 03 / 04 / 05）。**不改 001**：在真实八轮归档副本的 `logs.zip` 中加入 `##[error]` 与 `test result: FAILED`，并刷新 manifest 与 SHA-256 后，旧校验器仍返回 PASS。现读取全部归档成员，拒绝行首（允许前导空白、大小写不敏感）的 GitHub Actions `##[error]` 失败注释并点名成员，同时要求五份顶层作业汇总日志非空；`##[warning]` 继续允许。新增 **3** 项回归覆盖失败注释、空白汇总与警告放行，Python 回归 **122 → 125**，其中 ci-evidence **14 → 17**。修复后注入探针明确 FAIL，真实八轮归档继续通过；本轮未推送。

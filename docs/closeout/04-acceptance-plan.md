@@ -73,7 +73,7 @@
 
 1. 将当前已验证改动形成正式提交，确认 001 零改动。
 2. 确认公共远端 `TangCan/Verilite` 已建立并推送目标提交，触发 `.github/workflows/ci.yml`。
-3. 确认审计 Tag `audit/requirement-v0.5.11` 在远端可解析，且 `git cat-file -e 5bee67b1bbfdd405019d00cd7d4613d7bee0f670` 成功；`doc-check` 作业必须保留 `fetch-depth: 0`。
+3. 确认审计 Tag `audit/requirement-v0.5.11` 在远端可解析，且 `git cat-file -e 5bee67b1bbfdd405019d00cd7d4613d7bee0f670` 成功；`golden`、`doc-check` 与 `licenses` 作业均须保留 `fetch-depth: 0`，因为 Python 自测中的合规校验会读取历史源提交 `22ec1d6`。参考机采集器的四项 Windows `.cmd` 原生探针只在 Windows 执行，Linux 上继续运行其余 PowerShell 与 JSON 回归。
 4. 等待 `golden` 作业完成，检查以下步骤均为绿色：
    - Python golden / waveform / doc checker 自测；
    - 安装 Icarus Verilog；
