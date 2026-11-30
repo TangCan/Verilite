@@ -17,8 +17,8 @@
 | 开发起始时间 | 待填写 |
 | 当前代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；最终 CI 基线 `5ac3f81`，正式归档时回填最终 SHA |
 | 需求基线 | `docs/001_requirement.md` v0.5.13（冻结） |
-| 设计基线 | `docs/002_design.md` v1.13 |
-| 任务基线 | `docs/003_tasks.md` v1.03 |
+| 设计基线 | `docs/002_design.md` v1.14 |
+| 任务基线 | `docs/003_tasks.md` v1.04 |
 
 ## 2. 申请事由
 

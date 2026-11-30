@@ -4,6 +4,7 @@ pub mod app;
 pub mod bridge;
 pub mod diag;
 pub mod error;
+pub mod fonts;
 pub mod performance;
 pub mod startup;
 pub mod ui;

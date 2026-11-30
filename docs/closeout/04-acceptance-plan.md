@@ -9,8 +9,8 @@
 ## 1. 验收依据
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
-2. `../002_design.md` v1.13，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v1.03，特别是 T4-05、TX-03 与 M4。
+2. `../002_design.md` v1.14，特别是 §11.5、§12.5、§13.6。
+3. `../003_tasks.md` v1.04，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
@@ -59,7 +59,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 | AC-09 | B4 启动 | PO 批准参考机双击 release exe 至主窗口可见 | ≤2s | DEC-06 参考机入口代理通过；未通过物理验收 |
 | AC-10 | B5 内存 | PO 批准参考机运行 10000 周期后采样 RSS | ≤500MB | DEC-06 参考机代理通过；人工签收待完成 |
 | AC-11 | 阶段 4 功能 | BRAM/DSP、小地图、激励序列、波形导出逐项人工操作 | 功能正确、无阻断缺陷 | 自动回归通过，人工待签 |
-| AC-12 | GUI 可用性 | 检查 DPI、字体、缩放、拖拽、窗口缩放与视觉 | 无阻断问题 | 待签 |
+| AC-12 | GUI 可用性 | 检查 DPI、字体、缩放、拖拽、窗口缩放与视觉（含内嵌中文字体：工具栏与面板中文标签不得显示为方框） | 无阻断问题 | 待签 |
 | AC-13 | 开源合规 | cargo-deny、许可证原文、第三方清单 | 报告通过，许可证齐全，权利归属已确认 | 已完成：CI 与本机 0.22.2 四项检查通过，321 包清单及源输入 / SHA-256 自动校验已接入；`LICENSE-MIT` / `LICENSE-APACHE` 已归档；PO 于 2026-11-30 书面确认选项 A 与双许可证授权（DEC-07） |
 | AC-14 | 交付归档 | 源码包、程序包、Tag、SHA-256、签收单 | 完整且可复现 | 待执行 |
 
@@ -160,7 +160,7 @@ B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间�
 python tools/measure_windows_startup.py --exe target/release/verilite.exe --output target/reference-physical/b4-windows --samples 5 --limit-ms 2000
 ```
 
-该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。
+该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。字体修复后发布 EXE 已变更（SHA-256 `9e1cde06…`），该补测与验收候选包必须按新二进制重测重生。
 
 ### 6.5 B1—B5 记录与签收
 

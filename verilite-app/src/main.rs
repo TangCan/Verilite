@@ -25,6 +25,9 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Verilite",
         native_options,
-        Box::new(|_cc| Ok(Box::new(verilite_app::VeriliteApp::new()))),
+        Box::new(|cc| {
+            verilite_app::fonts::install(&cc.egui_ctx);
+            Ok(Box::new(verilite_app::VeriliteApp::new()))
+        }),
     )
 }

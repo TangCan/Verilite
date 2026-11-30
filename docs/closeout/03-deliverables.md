@@ -10,8 +10,8 @@
 | 编号 | 交付物 | 位置 / 形态 | 状态 | 备注 |
 |---|---|---|---|---|
 | D-01 | 需求规格说明书 | `../001_requirement.md` v0.5.13 | 已具备 | 冻结基线，零改动 |
-| D-02 | 设计说明书 | `../002_design.md` v1.13 | 已具备 | 含架构、详细设计、测试与性能设计 |
-| D-03 | 项目任务与里程碑计划 | `../003_tasks.md` v1.03 | 已具备 | T4-05 / M4 仍开放 |
+| D-02 | 设计说明书 | `../002_design.md` v1.14 | 已具备 | 含架构、详细设计、测试与性能设计 |
+| D-03 | 项目任务与里程碑计划 | `../003_tasks.md` v1.04 | 已具备 | T4-05 / M4 仍开放 |
 | D-04 | 变更与决策记录 | `../CHANGELOG.md` | 已具备 | 不含正式发布说明 |
 | D-05 | 项目进展快照 | `../blog/` | 已具备 | 2026-11-16 至 2026-11-30，共 12 份 |
 | D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite`；最终 CI 基线 `5ac3f81`，证据归档提交另记录 |
@@ -26,7 +26,7 @@
 | D-15 | B1—B5 参考机型报告 | 原始 JSON、视频 / 截图、签收表 | 部分具备 | DEC-06 参考机在干净 `5ac3f81` 基线的 B1—B5 代理已全部达标；B4 ShellExecute 到窗口可见 5 次补测最坏 308.090ms，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`；B1 真实呈现、B4 人工双击/录屏与人工签收仍缺，阻塞 T4-05 / M4 |
 | D-16 | 发布程序包 | Windows 安装包或压缩包 | 部分具备 | 已生成绑定 `5ac3f81` 的 v0.1.0 Windows 内部验收候选包与外部 SHA-256；仍非正式发布，待发布版本、Tag 与物理验收 |
 | D-17 | 源码归档包 | Git bundle 或源码压缩包 | 未具备 | 需在正式提交 / Tag 后生成 |
-| D-18 | 开源合规报告 | cargo-deny 报告、许可证原文 | 已具备 | `../../evidence/compliance/` 已归档报告与 321 包清单；`tools/check_compliance.py` 自动校验源输入与证据一致性；`LICENSE-MIT` / `LICENSE-APACHE` 已归档。PO 已于 2026-11-30 确认选项 A：权利主体为 Verilite contributors，已取得全部必要授权，同意按 `MIT OR Apache-2.0` 分发；BG-05 已关闭 |
+| D-18 | 开源合规报告 | cargo-deny 报告、许可证原文 | 已具备 | `../../evidence/compliance/` 已归档报告与 321 包清单；`tools/check_compliance.py` 自动校验源输入与证据一致性；`LICENSE-MIT` / `LICENSE-APACHE` 已归档。PO 已于 2026-11-30 确认选项 A：权利主体为 Verilite contributors，已取得全部必要授权，同意按 `MIT OR Apache-2.0` 分发；BG-05 已关闭。另内嵌 SIL OFL-1.1 的 Noto Sans SC 字体，许可证原文随仓库归档在 `../../verilite-app/assets/fonts/OFL.txt` |
 | D-19 | 验收报告 / 确认单 | `08-archive-and-signoff.md` | 不得签署 | T4-05 / M4 关闭后签署 |
 | D-20 | 介质校验记录 | SHA-256 清单 | 未具备 | 归档时生成 |
 | D-21 | 仓库入口说明 | `../../README.md` | 已具备 | 概述状态、构建、测试与文档入口 |

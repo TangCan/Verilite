@@ -1,8 +1,8 @@
 # Verilite 构建、部署、运维与用户手册
 
 - 文档编号：VLT-CO-07
-- 版本：v0.1（初稿）
-- 编制日期：2026-11-28
+- 版本：v0.2（修订稿）
+- 编制日期：2026-11-30
 - 适用范围：Windows 本地桌面部署与内部使用
 - 验证边界：命令与功能已有自动测试依据；物理窗口、DPI、字体和手感仍待人工复核
 
@@ -18,7 +18,7 @@
 | 开发构建 | Rust stable、Cargo、Git；Python 3 用于检查器 |
 | 外部仿真对照 | Icarus Verilog（`iverilog` / `vvp`），仅 golden 与波形对照需要 |
 
-当前仓库没有定义安装器，也没有随包字体或图标等外部资源清单。`Verilite-0.1.0-windows-x86_64-5ac3f81-acceptance-candidate.zip` 是绑定 `5ac3f81` 的内部验收候选包，不是正式发布；包内 `ACCEPTANCE-CANDIDATE.txt` 记录边界，并附参考机代理证据。解压后可用 `sha256sum -c SHA256SUMS.txt` 或 PowerShell `Get-FileHash` 核对，外部 `.sha256` 用于核对压缩包本身。正式分发前应在干净 Windows 环境验证运行库、图形驱动和文件关联需求。
+当前仓库没有定义安装器，也没有图标等外部资源清单；唯一随包外部资源是内嵌进可执行文件的 Noto Sans SC Regular 字体（`verilite-app/assets/fonts/NotoSansSC-Regular.ttf`，SIL OFL-1.1，许可证原文随仓库在 `verilite-app/assets/fonts/OFL.txt`），中文界面不依赖目标机系统字体。`Verilite-0.1.0-windows-x86_64-5ac3f81-acceptance-candidate.zip` 是绑定 `5ac3f81` 的内部验收候选包，不是正式发布；包内 `ACCEPTANCE-CANDIDATE.txt` 记录边界，并附参考机代理证据。解压后可用 `sha256sum -c SHA256SUMS.txt` 或 PowerShell `Get-FileHash` 核对，外部 `.sha256` 用于核对压缩包本身。注意：中文字体修复后发布 EXE 已变更（当前 SHA-256 `9e1cde06…`），B4 窗口可见性补测与该候选包必须按新二进制重测重生。正式分发前应在干净 Windows 环境验证运行库、图形驱动和文件关联需求。
 
 ## 2. 源码构建
 
@@ -176,6 +176,7 @@ python tools/check_waveform.py
 | 现象 | 处理 |
 |---|---|
 | 无法启动 | 检查 Windows 版本、GPU 驱动和 DirectX / Vulkan 支持；记录 stderr |
+| 中文显示为方框 | 确认运行的是含内嵌字体的构建（当前发布 EXE SHA-256 `9e1cde06…`）；更早构建未内嵌中文字体 |
 | 导入失败 | 查看诊断面板，确认 Verilog 子集支持范围；当前工程不会被替换 |
 | 无法加载向量 | 先“应用修改”，确认存在仿真句柄且向量目标匹配 |
 | 无法导出波形 | 切回 root 图，确认已应用修改并填写可写路径 |
@@ -200,7 +201,7 @@ python tools/check_waveform.py
 
 ## 9. 发布前检查
 
-- [ ] 在干净 Windows 环境启动并完成冒烟测试。
+- [ ] 在干净 Windows 环境启动并完成冒烟测试（含中文界面无方框）。
 - [ ] 完成参考机型 B1—B5 测量。
 - [ ] 完成 GUI 物理窗口与人工签收。
 - [ ] 确定发布版本并生成 Tag。
