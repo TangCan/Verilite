@@ -42,7 +42,7 @@ Ubuntu CI `golden` 证据已取得：多轮五作业全绿，代码 / 采集器�
 | 变更记录 / 变更申请 | `../CHANGELOG.md`、Git 提交历史 | 已覆盖技术变更，缺独立 CR 流程记录 |
 | 会议纪要 | 无正式会议纪要 | 缺失，内部项目可申请精简 |
 | 风险台账 & 问题跟踪 | `06-defects-and-risks.md`、`../003_tasks.md` 风险与 OQ 门 | 已覆盖 |
-| 周报 / 月报 | `../blog/2026-11-16-summary.md` 至 `../blog/2026-11-28-summary.md` | 以进展快照替代，非正式周报 |
+| 周报 / 月报 | `../blog/2026-11-16-summary.md` 至 `../blog/2026-11-30-summary.md` | 共 12 份，以进展快照替代，非正式周报 |
 | 结项申请单 | `01-closeout-application.md` | 已编制草稿 |
 | 项目总结报告 | `02-project-summary.md` | 已编制送审稿 |
 
