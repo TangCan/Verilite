@@ -44,7 +44,7 @@ Verilite-<release>/
 3. 执行全量测试、文档检查、Icarus 对照和构建。
 4. 生成源码包，排除 `target/`、临时探针和本机文件。
 5. 生成 release 程序包。
-6. 核对 `evidence/compliance/` 的报告、第三方组件清单与 SHA-256，并归档许可证原文。
+6. 运行 `python tools/check_compliance.py`，核对 `evidence/compliance/` 的报告、第三方组件清单、源输入与 SHA-256，并归档许可证原文。
 7. 对所有归档文件生成 SHA-256 校验值。
 8. 将 CI、性能、测试和签收证据放入对应目录。
 9. 在只读介质或受控存储中保存一份副本。

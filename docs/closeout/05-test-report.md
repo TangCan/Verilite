@@ -69,8 +69,8 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-88/88 PASS
-golden 15 / waveform 58 / doc 15
+99/99 PASS
+golden 15 / waveform 58 / doc 15 / compliance 11
 ```
 
 ### 3.3 本机 Icarus 与波形对照
@@ -131,6 +131,8 @@ git diff --check PASS
 2026-11-30 使用与 CI 相同的 cargo-deny **0.22.2**，按 `--all-features` 执行 licenses / bans / sources / advisories 四项检查，全部通过。先以 `HEAD` 的 `deny.toml` 复现 `CC0-1.0` / `MPL-2.0` 两条未使用许可白名单告警；移除后复查，`license-not-encountered` 告警 **2 → 0**，既有重复版本警告仍按 `multiple-versions = "warn"` 保留。
 
 检查报告、**321** 个包的第三方许可 TSV、元数据与 SHA-256 清单位于 `../../evidence/compliance/`，元数据绑定源提交 `22ec1d6` 和全部输入文件哈希，可随 Git 交付。该结果补齐 cargo-deny 实跑报告和第三方清单，但仓库仍缺许可证原文与权利归属确认，AC-13 保持部分完成，BG-05 不关闭。
+
+新增 `../../tools/check_compliance.py` 自动核对当前输入、声明源提交中的对应文件、报告 / TSV 哈希、321 包 / 15 许可列结构及 SHA-256 清单覆盖。源输入按 manifest 声明的 CRLF→LF 规则归一化；校验清单仍必须为 LF，路径不得越出 `evidence/compliance/`。11 项聚焦回归全部通过，CI `licenses` 作业在 cargo-deny 后执行该校验。
 
 ### 3.6 性能自动代理
 

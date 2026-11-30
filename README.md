@@ -10,13 +10,13 @@ Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化�
 - 设计基线：`docs/002_design.md` v1.12
 - 任务基线：`docs/003_tasks.md` v1.02
 - 约定功能范围：69/69 已交付
-- 自动门禁：Rust 775/775、Python 88/88、Icarus 7/7 + VCD、文档 23/23；公共 CI 连续八轮五作业全绿
+- 自动门禁：Rust 775/775、Python 99/99、Icarus 7/7 + VCD、文档 23/23；公共 CI 连续八轮五作业全绿
 - CI 证据：代码 / 采集器功能验证 Run `46137727799` / `e4f13ef`；结项文档 Run `46139477300` / `2d370c9`
 - 参考机型采集器：已准备，开发机演练 65/65 SHA-256 通过；参考机实测与人工签收待执行
 - 里程碑：M0—M3 已验收，M4 / T4-05 未验收
 - 结项状态：**结项准备中，尚不能正式结项**
 
-正式结项仍缺 B1 / B4 参考机型物理窗口测量、B1—B5 人工签收、开源合规材料以及发布归档。
+正式结项仍缺 B1 / B4 参考机型物理窗口测量、B1—B5 人工签收、许可证原文与权利归属确认以及发布归档。
 
 ## 构建
 
@@ -80,4 +80,4 @@ python tools/check_waveform.py
 
 ## 许可证
 
-Cargo workspace 声明的许可证表达式为 `MIT OR Apache-2.0`。仓库已附 cargo-deny 检查报告与第三方许可清单（`evidence/compliance/`），但尚未附许可证原文，正式分发前必须补齐并确认权利归属。
+Cargo workspace 声明的许可证表达式为 `MIT OR Apache-2.0`。仓库已附 cargo-deny 检查报告与第三方许可清单（`evidence/compliance/`）；运行 `python tools/check_compliance.py` 可校验源输入、证据哈希与清单一致性。仓库尚未附许可证原文，正式分发前必须补齐并确认权利归属。

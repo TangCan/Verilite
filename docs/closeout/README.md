@@ -80,7 +80,7 @@ Ubuntu CI `golden` 证据已取得：多轮五作业全绿，代码 / 采集器�
 | Bug 清单 | `06-defects-and-risks.md` | 已登记已知遗留项 |
 | 回归测试记录 | CI workflow、本机全量测试记录、Ubuntu CI 归档 | 自动回归与 Ubuntu CI 已覆盖，参考机型记录待补 |
 | 性能测试报告 | `../002_design.md` §11.5、`05-test-report.md` | 自动代理已有结果，参考机型物理报告待补 |
-| 安全测试报告 | cargo-deny / licenses workflow、`../../evidence/compliance/` | 部分覆盖：cargo-deny 四项检查已通过，缺许可证原文与独立安全评审 |
+| 安全测试报告 | cargo-deny / licenses workflow、`../../evidence/compliance/`、`../../tools/check_compliance.py` | 部分覆盖：cargo-deny 四项检查与证据一致性门禁已通过，缺许可证原文与独立安全评审 |
 | 测试评审记录 | 本材料包签收页 | 待签收 |
 
 ### 3.5 部署、运维与上线类

@@ -47,7 +47,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 ## 4. 质量结果
 
-以下为 2026-11-28 当前轮次已验证结果：
+以下为 2026-11-30 当前轮次已验证结果：
 
 | 检查项 | 结果 |
 |---|---|
@@ -55,7 +55,8 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | Rust 格式 | `cargo fmt --all --check` 通过 |
 | Rust 静态检查 | 严格 Clippy 通过 |
 | Rust 构建 | workspace build 通过 |
-| Python 检查器回归 | 88/88 通过 |
+| Python 检查器回归 | 99/99 通过（含 compliance 11） |
+| 合规证据完整性 | `tools/check_compliance.py` 与 3 项 SHA-256 校验通过 |
 | 本机 Icarus 文本 golden | 7/7 通过 |
 | 本机 Icarus / Verilite VCD / CSV 三源对照 | 通过 |
 | 文档断言 | 23/23 通过，额外 A5b 通过 |

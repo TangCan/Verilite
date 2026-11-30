@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **合规证据必须自动校验当前源输入与声明源提交，不能只核对证据文件自身的 SHA-256**（`tools/check_compliance.py`、`.github/workflows/ci.yml`、`evidence/compliance/`、closeout 03 / 04 / 05 / 08）。**不改 001**：探针复现修改 `Cargo.toml` 后 `SHA256SUMS.txt` 仍全部通过，因为旧清单不覆盖 manifest 绑定的源输入。现新增标准库校验器，核对 `Cargo.toml` / `Cargo.lock` / `deny.toml` 的当前哈希与源提交 `22ec1d6` 对象、报告与许可 TSV 哈希、321 包 / 15 许可列结构、LF 校验清单及安全相对路径；源输入明确按 CRLF→LF 归一化，避免 Windows 检出换行造成假失败。**11** 项聚焦回归覆盖输入变化、源提交不一致、证据篡改、清单缺项、数量不符、路径穿越、畸形 JSON、非 UTF-8 报告与 CRLF；`licenses` 作业在 cargo-deny 后执行该校验并保留完整 Git 历史。许可证原文与权利归属仍待确认，AC-13 保持部分完成，BG-05 不关闭。
+
 - **合规证据必须进入 Git 交付树，不能只留在会被源码包排除的 `target/`**（`evidence/compliance/`、closeout 03 / 05 / 08）。**不改 001**：探针确认上一轮报告与清单仅位于已忽略的 `target/compliance/`，结项材料引用无法随源码包交付。现把 cargo-deny 0.22.2 报告、**321** 包许可 TSV、`manifest.json` 与 `SHA256SUMS.txt` 固化到 `evidence/compliance/`；元数据绑定源提交 `22ec1d6`、`Cargo.toml` / `Cargo.lock` / `deny.toml` 输入哈希、工具版本与生成平台。证据可随 Git 归档和复制，许可证原文与权利归属仍待确认，BG-05 不关闭。
 
 - **许可证白名单只保留当前依赖实际遇到的许可，合规报告与第三方清单必须绑定工具版本和 SHA-256**（`deny.toml`、closeout 03 / 04 / 05 / 06）。**不改 001**：本机 cargo-deny 0.22.2 复现 `CC0-1.0` / `MPL-2.0` 两条 unmatched allowance 告警；删除后 licenses / bans / sources / advisories 四项通过，无效许可告警 **2 → 0**，其余重复版本警告仍按既有 `warn` 策略保留。已生成 **321** 个包的第三方许可 TSV 与检查报告到 `evidence/compliance/`，附 SHA-256 清单；许可证原文与权利归属仍待确认，BG-05 不关闭。
