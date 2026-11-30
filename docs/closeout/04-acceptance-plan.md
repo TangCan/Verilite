@@ -111,7 +111,7 @@ cargo build --release -p verilite-tests --example runtime_bench
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_reference_acceptance.ps1 -OutputDir target/reference-acceptance
 ```
 
-脚本拒绝覆盖非空输出目录，并在 `summary.json` 中明确标记是否为参考机型；即使环境匹配，`physical_window_measured` 与 `human_signoff_complete` 仍为 `false`。`git rev-parse HEAD`、`git status --porcelain`、`rustc --version` 与 `cargo --version` 均检查退出码，提交和版本信息不得为空；失败时输出点名 `FAIL:`、返回退出码 1，且不生成 `summary.json`。以下分步命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
+脚本拒绝覆盖非空输出目录，并在 `summary.json` 中明确标记是否为参考机型；即使环境匹配，`physical_window_measured` 与 `human_signoff_complete` 仍为 `false`。`git rev-parse HEAD`、`git status --porcelain`、`rustc --version` 与 `cargo --version` 均检查退出码，提交和版本信息不得为空；失败时输出点名 `FAIL:`、返回退出码 1，且不生成 `summary.json`。`commands.txt` 按 `-SkipBuild` / `-SkipB4Proxy` 只记录实际执行命令，并包含 Criterion 复制步骤。以下分步命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
 
 ```powershell
 target/release/examples/runtime_bench.exe b1 target/reference-acceptance/b1-proxy.json

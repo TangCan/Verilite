@@ -59,6 +59,37 @@ function Invoke-CapturedNative {
     return $text
 }
 
+function Get-ExecutedCommands {
+    param(
+        [string]$OutputDir,
+        [switch]$SkipBuild,
+        [switch]$SkipB4Proxy
+    )
+    $commands = @(
+        "git rev-parse HEAD",
+        "git status --porcelain",
+        "rustc --version",
+        "cargo --version"
+    )
+    if (-not $SkipBuild) {
+        $commands += @(
+            "cargo build --release --workspace",
+            "cargo build --release -p verilite-tests --example runtime_bench"
+        )
+    }
+    $commands += @(
+        "target/release/examples/runtime_bench.exe b1 `"$OutputDir/b1-proxy.json`"",
+        "target/release/examples/runtime_bench.exe b3 `"$OutputDir/b3-proxy.json`"",
+        "cargo bench -p verilite-tests --bench b2_b3 -- --measurement-time 5 --warm-up-time 1 --sample-size 10",
+        "Copy-Item -LiteralPath target/criterion -Destination `"$OutputDir/criterion`" -Recurse",
+        "target/release/examples/runtime_bench.exe b5 `"$OutputDir/b5.json`""
+    )
+    if (-not $SkipB4Proxy) {
+        $commands += "VERILITE_STARTUP_OUTPUT=`"$OutputDir/b4-proxy.json`" target/release/verilite.exe"
+    }
+    return $commands
+}
+
 try {
     $output = [System.IO.Path]::GetFullPath($OutputDir)
     if (Test-Path -LiteralPath $output) {
@@ -97,19 +128,7 @@ try {
     $referenceEnvironment.is_reference_machine = $referenceEnvironment.matches_i5_12400 -and $referenceEnvironment.matches_16gb_class -and $referenceEnvironment.matches_1920x1080
     $referenceEnvironment | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output "environment.json") -Encoding utf8
 
-    $commands = @(
-        "git rev-parse HEAD",
-        "git status --porcelain",
-        "rustc --version",
-        "cargo --version",
-        "cargo build --release --workspace",
-        "cargo build --release -p verilite-tests --example runtime_bench",
-        "target/release/examples/runtime_bench.exe b1 b1-proxy.json",
-        "target/release/examples/runtime_bench.exe b3 b3-proxy.json",
-        "cargo bench -p verilite-tests --bench b2_b3 -- --measurement-time 5 --warm-up-time 1 --sample-size 10",
-        "target/release/examples/runtime_bench.exe b5 b5.json",
-        "VERILITE_STARTUP_OUTPUT=b4-proxy.json target/release/verilite.exe"
-    )
+    $commands = Get-ExecutedCommands -OutputDir $output -SkipBuild:$SkipBuild -SkipB4Proxy:$SkipB4Proxy
     $commands | Set-Content -LiteralPath (Join-Path $output "commands.txt") -Encoding ascii
 
     if (-not $SkipBuild) {

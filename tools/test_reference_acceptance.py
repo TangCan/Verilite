@@ -47,8 +47,36 @@ catch {
 }
 """
 
+COMMAND_RUNNER = r"""param(
+    [string]$Collector,
+    [string]$OutputDir,
+    [switch]$SkipBuild,
+    [switch]$SkipB4Proxy
+)
+$ErrorActionPreference = "Stop"
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(
+    $Collector, [ref]$tokens, [ref]$errors
+)
+if ($errors.Count -gt 0) {
+    throw "Collector has PowerShell parse errors: $($errors -join '; ')"
+}
+$function = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq "Get-ExecutedCommands"
+}, $true)
+if ($null -eq $function) {
+    throw "Collector is missing Get-ExecutedCommands"
+}
+Invoke-Expression $function.Extent.Text
+$commands = @(Get-ExecutedCommands -OutputDir $OutputDir -SkipBuild:$SkipBuild -SkipB4Proxy:$SkipB4Proxy)
+[Console]::Out.Write(($commands -join "`n"))
+"""
 
-class ReferenceAcceptancePreflightTests(unittest.TestCase):
+
+class ReferenceAcceptanceCollectorTests(unittest.TestCase):
     def run_helper(self, command_body, allow_empty=False):
         self.assertIsNotNone(POWERSHELL, "PowerShell is required for the collector regression")
         with tempfile.TemporaryDirectory(prefix="verilite-reference-preflight-") as tmp:
@@ -71,6 +99,38 @@ class ReferenceAcceptancePreflightTests(unittest.TestCase):
             ]
             if allow_empty:
                 arguments.append("-AllowEmpty")
+            return subprocess.run(
+                arguments,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+                check=False,
+            )
+
+    def run_command_list(self, skip_build=False, skip_b4_proxy=False):
+        self.assertIsNotNone(POWERSHELL, "PowerShell is required for the collector regression")
+        with tempfile.TemporaryDirectory(prefix="verilite-reference-commands-") as tmp:
+            runner = Path(tmp) / "runner.ps1"
+            runner.write_text(COMMAND_RUNNER, encoding="utf-8")
+            arguments = [
+                POWERSHELL,
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(runner),
+                "-Collector",
+                str(COLLECTOR),
+                "-OutputDir",
+                str(Path(tmp) / "evidence"),
+            ]
+            if skip_build:
+                arguments.append("-SkipBuild")
+            if skip_b4_proxy:
+                arguments.append("-SkipB4Proxy")
             return subprocess.run(
                 arguments,
                 cwd=ROOT,
@@ -130,6 +190,34 @@ class ReferenceAcceptancePreflightTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("VALUE=", result.stdout)
         self.assertNotIn("ERROR=", result.stdout)
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    def test_command_record_matches_all_skip_switch_combinations(self):
+        source = COLLECTOR.read_text(encoding="utf-8")
+        self.assertIn(
+            "$commands = Get-ExecutedCommands -OutputDir $output -SkipBuild:$SkipBuild -SkipB4Proxy:$SkipB4Proxy",
+            source,
+        )
+        for skip_build, skip_b4_proxy in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(skip_build=skip_build, skip_b4_proxy=skip_b4_proxy):
+                result = self.run_command_list(skip_build, skip_b4_proxy)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                commands = result.stdout.splitlines()
+                self.assertEqual(
+                    any(command.startswith("cargo build ") for command in commands),
+                    not skip_build,
+                )
+                self.assertEqual(
+                    any(command.startswith("VERILITE_STARTUP_OUTPUT=") for command in commands),
+                    not skip_b4_proxy,
+                )
+                for required in (
+                    "runtime_bench.exe b1 ",
+                    "runtime_bench.exe b3 ",
+                    "cargo bench -p verilite-tests --bench b2_b3 ",
+                    "Copy-Item -LiteralPath target/criterion ",
+                    "runtime_bench.exe b5 ",
+                ):
+                    self.assertTrue(any(required in command for command in commands), required)
 
 
 if __name__ == "__main__":

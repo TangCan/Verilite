@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **参考机采集器的命令清单必须与实际执行一致，跳过开关不能仍记录为已执行**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、closeout 04 / 05）。**不改 001**：带 `-SkipBuild -SkipB4Proxy` 的真实采集探针确认，旧 `commands.txt` 仍列出两条构建命令和 B4 启动命令，且漏记实际执行的 Criterion 复制。现按开关生成命令清单，保留 B1 / B2 / B3 / B5 与复制步骤，只省略确实跳过的构建或 B4。新增 **1** 项回归覆盖四种开关组合和采集器接线，Python 回归 **119 → 120**。参考机物理测量与人工签收仍待执行，T4-05 / M4 不关闭；本轮未推送。
+
 - **参考机验收采集器必须检查原生命令退出码，不能把失败的 Git / 工具链预检写成有效证据**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、closeout 04 / 05）。**不改 001**：失败夹具让 `git` 输出空白行后以 128 退出，旧采集器仍以 0 完成并生成 `commit=""`、`dirty_worktree=false` 的证据包；真实无 stdout 的 Git 失败则触发未点名的空值异常。现统一检查提交、工作树、Rust 与 Cargo 版本命令的退出码，提交和版本信息必须非空，工作树状态单独允许空输出；顶层失败明确输出 `FAIL:` 并返回 1，不再生成汇总。新增 **5** 项 PowerShell 聚焦回归覆盖接线、空白 stdout 失败、无输出失败、成功输出修剪和空输出许可，Python 回归 **114 → 119**。参考机实测与人工签收仍待执行，T4-05 / M4 不关闭；本轮未提交、未推送。
 
 - **结项材料不得把已进入 Git 交付树的合规证据继续列为待生成或待复制**（closeout 02 / 08、`tools/test_check_doc.py`）。**不改 001**：探针复现项目总结仍要求生成 cargo-deny 报告、签收表仍要求最终归档时复制合规证据，两处均与 `evidence/compliance/` 已归档状态冲突。现统一改为归档时复核已生成的报告与第三方许可清单，并新增 1 项当前状态回归同时核对指引与实际证据文件；Python 回归 **113 → 114**，其中 doc **15 → 16**。许可证原文与权利归属仍待确认，D-18 保持部分具备，BG-05 不关闭；本轮未提交、未推送。

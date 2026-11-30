@@ -69,13 +69,15 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-119/119 PASS
-golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 14 / reference 5
+120/120 PASS
+golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 14 / reference 6
 ```
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
 
 新增 5 项参考机采集器回归，覆盖关键原生命令接线、非零退出码、空白或无输出、成功输出修剪及工作树空输出许可。失败夹具让 `git` 以 128 退出；修复前采集器仍生成 `commit=""`、`dirty_worktree=false` 的证据包，修复后返回 `FAIL:` 与退出码 1，且不生成 `summary.json`。
+
+新增 1 项命令清单回归，覆盖 `-SkipBuild` / `-SkipB4Proxy` 的四种组合：跳过命令不再写入 `commands.txt`，B1 / B2 / B3 / B5 和 Criterion 复制步骤始终保留。
 
 ### 3.3 本机 Icarus 与波形对照
 
