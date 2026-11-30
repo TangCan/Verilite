@@ -2,8 +2,8 @@
 
 - 文档编号：VLT-CO-05
 - 版本：v0.2
-- 测试日期：2026-11-28
-- 测试范围：Rust 全仓、Python 检查器、本机 Icarus、VCD / CSV、文档一致性与性能代理
+- 测试日期：2026-11-30
+- 测试范围：Rust 全仓、Python 检查器、本机 Icarus、VCD / CSV、文档一致性、性能代理与 B4 Windows 窗口可见性补测
 - 报告结论：**本地自动门禁与 Ubuntu CI 通过；参考机型物理测量和人工签收未完成，M4 不能判定通过**
 
 ## 1. 测试对象
@@ -11,10 +11,10 @@
 | 项目 | 内容 |
 |---|---|
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
-| 设计基线 | `docs/002_design.md` v1.12 |
-| 任务基线 | `docs/003_tasks.md` v1.02 |
+| 设计基线 | `docs/002_design.md` v1.13 |
+| 任务基线 | `docs/003_tasks.md` v1.03 |
 | 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；最终五作业 CI 基线 `5ac3f81`，证据归档提交另记录 |
-| 工作树改动 | 本轮修复提交后无代码改动；归档时记录最终提交 SHA |
+| 工作树改动 | 本轮新增 B4 Windows 窗口可见性采集器、12 项回归与归档证据；正式提交时记录最终 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本待确定 |
 
 ## 2. 测试环境
@@ -30,7 +30,7 @@
 | Icarus | Icarus Verilog 14.0，真实执行 |
 | Python | 标准库 unittest 与检查器脚本 |
 
-PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06），作为对 NFR-03 指定 CPU / 内存 / 分辨率的书面偏差接受；001 原文保持不变。本报告现有性能数据仍为自动代理或演练证据，物理窗口测量与人工签收尚未执行。
+PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06），作为对 NFR-03 指定 CPU / 内存 / 分辨率的书面偏差接受；001 原文保持不变。本报告已记录参考机自动代理与 B4 窗口可见性补测，B1 真实呈现、B4 人工双击/录屏与人工签收尚未完成。
 
 ## 3. 测试执行结果
 
@@ -69,8 +69,8 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-131/131 PASS
-golden 15 / waveform 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 10
+143/143 PASS
+golden 15 / waveform 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 10 / windows-startup 12
 ```
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
@@ -90,6 +90,8 @@ golden 15 / waveform 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 10
 新增 1 项 B4 字段完整性回归，覆盖空对象、字符串耗时与缺失阈值结论。真实采集探针确认：`b4-proxy.json` 为 `{}` 时，修复前仍返回 0 并生成两个 B4 字段均为 `null` 的汇总；修复后要求数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`，不完整输入明确失败且不生成汇总，完整测量仍正常通过。
 
 新增 1 项 B4 语义一致性回归，覆盖负耗时、`2000ms` 标为不通过、`2001ms` 标为通过，以及 `0` / `1999.999` / `2000` / `2000.001` 的阈值两侧。隔离真实函数探针先确认两类矛盾输入在修复前均以退出码 0 被接受；修复后要求有限、非负耗时，并拒绝与 `main_to_first_ui_ms <= 2000` 不一致的布尔结论，Python 回归 **130 → 131**，其中 reference **9 → 10**。该检查只加固代理证据，不替代 B4 物理窗口测量。
+
+新增 12 项 Windows 启动可见性回归，覆盖有效样本、至少 5 次、负耗时、非有限耗时、阈值结论矛盾、零面积窗口、错误标题、CSV 保留全部样本与 SHA-256 清单；纯数据与 CSV 测试在 Ubuntu 执行，Win32 采集仅在 Windows 实跑。
 
 ### 3.3 本机 Icarus 与波形对照
 
@@ -181,6 +183,8 @@ git diff --check PASS
 
 2026-11-30 在 PO 批准的当前参考机（DEC-06）与干净 `5ac3f81` 工作树执行正式代理采集，`dirty_worktree=false`、`matches_nfr_03=false`、`po_approved_reference_deviation=true`、`is_reference_machine=true`。结果为 B1 mean / peak **1.253 / 3.652ms**、B2 中位数 **735.757ms**、B3 核心中位数 **6.209ms** / GUI 首帧累计 **78.630ms**、B4 入口到首帧 UI **394.492ms**、B5 RSS **302.200MiB**，五项代理均在阈值内。原始 JSON、Criterion 数据、日志、环境与 65 项 SHA-256 已归档至 `../../evidence/reference/5ac3f81/`；`physical_window_measured=false`、`human_signoff_complete=false`，因此只关闭参考机代理采集缺口，不关闭 B1 / B4 物理测量、B1—B5 人工签收或 T4-05 / M4。
 
+2026-11-30 使用 `tools/measure_windows_startup.py` 对绑定 `7f9a0a3` 代码基线的 release EXE 执行 B4 自动窗口可见性补测。ShellExecute 到 Win32 可见主窗口的 5 次耗时为 **308.090 / 255.592 / 277.563 / 246.809 / 269.295ms**，最坏 **308.090ms**，全部低于 2000ms；JSON、CSV 与 SHA-256 清单归档至 `../../evidence/reference/7f9a0a3/b4-windows/`。该证据不含人工 Explorer 双击、录屏或人工签收，且不证明首帧已绘制或人工可交互，`physical_acceptance_evidence_complete=false`、`recording_included=false`、`human_signoff_complete=false`，因此 B4 正式验收与 T4-05 / M4 仍不关闭。
+
 ## 4. 功能与回归覆盖
 
 | 领域 | 主要覆盖 |
@@ -206,7 +210,7 @@ git diff --check PASS
 
 ## 6. 风险与限制
 
-1. Ubuntu CI 已确认当前提交的跨平台自动回归；物理窗口与参考机型性能仍未确认。
+1. Ubuntu CI 已确认当前提交的跨平台自动回归；B4 自动窗口可见性补测达标，但 B1 真实呈现、B4 人工双击/录屏与参考机型人工签收仍未确认。
 2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
 3. 无头 GUI 未覆盖真实 DPI、字体、GPU 呈现和鼠标手感。
 4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
@@ -214,7 +218,7 @@ git diff --check PASS
 
 ## 7. 测试结论
 
-本地自动门禁与 Ubuntu CI 全部通过，未发现阻断性自动回归失败。项目仍缺少参考机型 B1—B5 测量和人工签收，因此：
+本地自动门禁与 Ubuntu CI 全部通过，未发现阻断性自动回归失败。项目仍缺少 B1 真实呈现、B4 人工双击/录屏以及 B1—B5 人工签收，因此：
 
 - 可以确认当前约定功能范围已完成并通过本地自动验证；
 - 不能确认 T4-05 / M4 已验收；

@@ -9,8 +9,8 @@
 ## 1. 验收依据
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
-2. `../002_design.md` v1.12，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v1.02，特别是 T4-05、TX-03 与 M4。
+2. `../002_design.md` v1.13，特别是 §11.5、§12.5、§13.6。
+3. `../003_tasks.md` v1.03，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
@@ -154,6 +154,14 @@ B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间�
 3. 保存逐次计时表、录屏和最不利样本；判定仍为 ≤2s。
 4. `b4-proxy.json` 只作为入口到首帧 UI 的补充证据，不替代上述真实窗口计时。
 
+自动补测命令：
+
+```powershell
+python tools/measure_windows_startup.py --exe target/release/verilite.exe --output target/reference-physical/b4-windows --samples 5 --limit-ms 2000
+```
+
+该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。
+
 ### 6.5 B1—B5 记录与签收
 
 | 项目 | 阈值 | 原始证据 | 实测值 | 结论 | 测试人 / 日期 |
@@ -161,7 +169,7 @@ B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间�
 | B1 真实呈现 | ≤16ms | 录屏、采帧 CSV、`b1-proxy.json` | 待填 | 待签 | 待填 |
 | B2 仿真 10000 周期 | ≤1s | Criterion 原始估计 | 待填 | 待签 | 待填 |
 | B3 项目加载至可交互 | ≤1s | `b3-proxy.json`、Criterion 原始估计、人工加载记录 | 待填 | 待签 | 待填 |
-| B4 双击到主窗口可见 | ≤2s | 5 次计时表、录屏、`b4-proxy.json` | 待填 | 待签 | 待填 |
+| B4 双击到主窗口可见 | ≤2s | 5 次计时表、录屏、`b4-proxy.json`；自动补测见 `../../evidence/reference/7f9a0a3/b4-windows/` | 自动补测最坏 308.090ms；人工双击待填 | 待签 | 待填 |
 | B5 10000 周期后 RSS | ≤500MB | `b5.json`、任务管理器采样 | 待填 | 待签 | 待填 |
 
 ### 6.6 桌面导出抽验
