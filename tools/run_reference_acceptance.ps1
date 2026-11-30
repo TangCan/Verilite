@@ -29,6 +29,36 @@ function Invoke-Logged {
     }
 }
 
+function Invoke-CapturedNative {
+    param(
+        [string]$FilePath,
+        [string[]]$Arguments,
+        [switch]$AllowEmpty
+    )
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = @(& $FilePath @Arguments 2>&1)
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    $command = "$FilePath $($Arguments -join ' ')".Trim()
+    if ($exitCode -ne 0) {
+        $detail = (($output | ForEach-Object { "$_" }) -join "`n").Trim()
+        if ($detail) {
+            throw "$command exited with code ${exitCode}: $detail"
+        }
+        throw "$command exited with code $exitCode"
+    }
+    $text = (($output | ForEach-Object { "$_" }) -join "`n").Trim()
+    if (-not $AllowEmpty -and -not $text) {
+        throw "$command returned no output"
+    }
+    return $text
+}
+
 try {
     $output = [System.IO.Path]::GetFullPath($OutputDir)
     if (Test-Path -LiteralPath $output) {
@@ -40,8 +70,8 @@ try {
         New-Item -ItemType Directory -Path $output -Force | Out-Null
     }
 
-    $commit = (git rev-parse HEAD).Trim()
-    $dirtyText = ((git status --porcelain) -join "`n").Trim()
+    $commit = Invoke-CapturedNative "git" @("rev-parse", "HEAD")
+    $dirtyText = Invoke-CapturedNative "git" @("status", "--porcelain") -AllowEmpty
     $dirty = [bool]$dirtyText
     $cpu = Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors
     $memory = Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory
@@ -57,8 +87,8 @@ try {
         total_physical_memory_gb = $totalMemoryGb
         gpu = $gpu
         resolution = "$($bounds.Width)x$($bounds.Height)"
-        rustc = (rustc --version)
-        cargo = (cargo --version)
+        rustc = Invoke-CapturedNative "rustc" @("--version")
+        cargo = Invoke-CapturedNative "cargo" @("--version")
         powershell = $PSVersionTable.PSVersion.ToString()
         matches_i5_12400 = [bool]($cpu.Name -match "i5-12400")
         matches_16gb_class = ($totalMemoryGb -ge 15.0 -and $totalMemoryGb -le 17.0)
@@ -157,6 +187,10 @@ try {
 
     Write-Host "Reference acceptance evidence written to $output"
     Write-Host "Reference machine: $($summary.reference_machine); physical sign-off remains required"
+}
+catch {
+    Write-Host "FAIL: reference acceptance collection: $($_.Exception.Message)"
+    exit 1
 }
 finally {
     Pop-Location

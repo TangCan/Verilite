@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **参考机验收采集器必须检查原生命令退出码，不能把失败的 Git / 工具链预检写成有效证据**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、closeout 04 / 05）。**不改 001**：失败夹具让 `git` 输出空白行后以 128 退出，旧采集器仍以 0 完成并生成 `commit=""`、`dirty_worktree=false` 的证据包；真实无 stdout 的 Git 失败则触发未点名的空值异常。现统一检查提交、工作树、Rust 与 Cargo 版本命令的退出码，提交和版本信息必须非空，工作树状态单独允许空输出；顶层失败明确输出 `FAIL:` 并返回 1，不再生成汇总。新增 **5** 项 PowerShell 聚焦回归覆盖接线、空白 stdout 失败、无输出失败、成功输出修剪和空输出许可，Python 回归 **114 → 119**。参考机实测与人工签收仍待执行，T4-05 / M4 不关闭；本轮未提交、未推送。
+
 - **结项材料不得把已进入 Git 交付树的合规证据继续列为待生成或待复制**（closeout 02 / 08、`tools/test_check_doc.py`）。**不改 001**：探针复现项目总结仍要求生成 cargo-deny 报告、签收表仍要求最终归档时复制合规证据，两处均与 `evidence/compliance/` 已归档状态冲突。现统一改为归档时复核已生成的报告与第三方许可清单，并新增 1 项当前状态回归同时核对指引与实际证据文件；Python 回归 **113 → 114**，其中 doc **15 → 16**。许可证原文与权利归属仍待确认，D-18 保持部分具备，BG-05 不关闭；本轮未提交、未推送。
 
 - **Ubuntu CI 证据必须进入 Git 交付树并自动绑定 Run、提交、五作业结论和原始日志，不能只留在被忽略的 `target/`**（`evidence/ci/`、`tools/check_ci_evidence.py`、`.github/workflows/ci.yml`、closeout 02 / 03 / 04 / 05 / 08）。**不改 001**：探针确认八轮有效证据仅位于 `.gitignore` 排除的 `target/ci-evidence/`，`git ls-files evidence/ci` 为空，源码包无法交付。现将八轮原始 `run.json` / `logs.zip` 与统一 `summary.json` 固化到 `evidence/ci/`，根 manifest 绑定 Run ID、完整提交 SHA 和文件哈希，避免重复归档已压缩的提取日志；共 26 个文件、约 1.61MiB，根清单保护其中 25 个文件。新增标准库校验器核对至少八轮保留、两代运行元数据的完成 / 成功状态、五作业成功结论、ZIP CRC / 重复与穿越成员、五份作业日志集合、LF 清单与安全相对路径，并拒绝清单外文件；**14** 项聚焦回归覆盖篡改、缺项、清单外文件、缺作业、失败结论、提交不一致、危险 ZIP 成员、非 UTF-8 与畸形 JSON，Python 回归 **99 → 113**。新增 `.gitattributes` 对 `evidence/ci/**` 与 `evidence/compliance/**` 禁用文本换行转换，避免 Windows 检出改变证据原始字节。`doc-check` 已配置执行该校验；本轮未推送，新增步骤尚无新一轮 Ubuntu 实跑记录。D-14 转为已具备，但 B1—B5 物理测量、人工签收、许可证原文和发布归档仍待完成，T4-05 / M4 不关闭。
