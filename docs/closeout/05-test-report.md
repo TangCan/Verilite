@@ -122,6 +122,7 @@ git diff --check PASS
 | `46137727799` | `e4f13ef` | 采集器 SHA-256 清单 LF 修复提交复跑，五作业全部通过 |
 | `46138774188` | `6294ff0` | 验收证据文档级联提交复跑，五作业全部通过 |
 | `46139117792` | `45d470b` | 结项材料包证据刷新提交复跑，五作业全部通过 |
+| `46139477300` | `2d370c9` | 结项材料证据收口提交复跑，五作业全部通过 |
 
 各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。运行元数据、日志与 SHA-256 已归档至 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
 
