@@ -80,4 +80,4 @@ python tools/check_waveform.py
 
 ## 许可证
 
-Cargo workspace 声明的许可证表达式为 `MIT OR Apache-2.0`。仓库当前尚未附许可证原文和第三方合规报告，正式分发前必须补齐并确认权利归属。
+Cargo workspace 声明的许可证表达式为 `MIT OR Apache-2.0`。仓库已附 cargo-deny 检查报告与第三方许可清单（`evidence/compliance/`），但尚未附许可证原文，正式分发前必须补齐并确认权利归属。

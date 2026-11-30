@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "project": "Verilite",
+  "source_commit": "22ec1d6b07d430df9c80f2a585bc55f93730171f",
+  "generated_date": "2026-11-30",
+  "platform": "Windows x86_64",
+  "tracked_worktree_clean_at_generation": true,
+  "tool": {
+    "name": "cargo-deny",
+    "version": "0.22.2",
+    "release_asset": "cargo-deny-0.22.2-x86_64-pc-windows-msvc.tar.gz",
+    "release_asset_sha256": "da696b3647f5a661d599807cadb13ed120e56fb421ee3ef113082c274194572c"
+  },
+  "command": "cargo-deny --all-features check --hide-inclusion-graph licenses bans sources advisories",
+  "inventory_command": "cargo-deny --all-features list --format tsv",
+  "inputs_sha256": {
+    "Cargo.toml": "38bbcd09052ed11ab637190f60bdfe4283c9eee6cacfc01b26c92bc819f4f6c3",
+    "Cargo.lock": "87eb1f8c8d366e79feef32942715095ed9e6b595209284c36a53287e9bb283dc",
+    "deny.toml": "a7909565e8f1edceb87bad420053d131d2041b5b077fb2f0fcc123c2317aa470"
+  },
+  "outputs_sha256": {
+    "cargo-deny-0.22.2-check.txt": "dbc476d2d7db8d8b174bd558a53baed6548447161e42ad3897ea52e15a347537",
+    "third-party-licenses.tsv": "a0b3830fbe9f6138fca0672874fcb881211bfa2805ddf9248963c5c81426cde5"
+  },
+  "result": {
+    "advisories": "ok",
+    "bans": "ok",
+    "licenses": "ok",
+    "sources": "ok",
+    "unmatched_license_allowances": 0,
+    "third_party_package_count": 321,
+    "license_expression_column_count": 15,
+    "remaining_warning_policy": "duplicate crate versions remain warnings under multiple-versions = warn"
+  },
+  "limitations": [
+    "The inventory identifies package license expressions; it is not a consolidated notice file containing every dependency license text.",
+    "The Verilite license texts and rights-holder confirmation are still missing.",
+    "This evidence does not replace reference-machine B1-B5 measurements or human sign-off."
+  ]
+}

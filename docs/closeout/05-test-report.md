@@ -130,7 +130,7 @@ git diff --check PASS
 
 2026-11-30 使用与 CI 相同的 cargo-deny **0.22.2**，按 `--all-features` 执行 licenses / bans / sources / advisories 四项检查，全部通过。先以 `HEAD` 的 `deny.toml` 复现 `CC0-1.0` / `MPL-2.0` 两条未使用许可白名单告警；移除后复查，`license-not-encountered` 告警 **2 → 0**，既有重复版本警告仍按 `multiple-versions = "warn"` 保留。
 
-检查报告、**321** 个包的第三方许可 TSV 与 SHA-256 清单位于 `target/compliance/`。该结果补齐 cargo-deny 实跑报告和第三方清单，但仓库仍缺许可证原文与权利归属确认，AC-13 保持部分完成，BG-05 不关闭。
+检查报告、**321** 个包的第三方许可 TSV、元数据与 SHA-256 清单位于 `../../evidence/compliance/`，元数据绑定源提交 `22ec1d6` 和全部输入文件哈希，可随 Git 交付。该结果补齐 cargo-deny 实跑报告和第三方清单，但仓库仍缺许可证原文与权利归属确认，AC-13 保持部分完成，BG-05 不关闭。
 
 ### 3.6 性能自动代理
 

@@ -1,0 +1,3 @@
+dbc476d2d7db8d8b174bd558a53baed6548447161e42ad3897ea52e15a347537 *evidence/compliance/cargo-deny-0.22.2-check.txt
+a0b3830fbe9f6138fca0672874fcb881211bfa2805ddf9248963c5c81426cde5 *evidence/compliance/third-party-licenses.tsv
+77da07387f88d1dd2d718baa54ad1073c8bf9405714724cf55097953f9cd6b5b *evidence/compliance/manifest.json

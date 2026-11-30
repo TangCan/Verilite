@@ -1,0 +1,322 @@
+crate	0BSD	Apache-2.0	Apache-2.0 WITH LLVM-exception	BSD-2-Clause	BSD-3-Clause	BSL-1.0	GPL-2.0-only	ISC	LGPL-2.1-or-later	MIT	OFL-1.1	Ubuntu-font-1.0	Unicode-3.0	Unlicense	Zlib
+accesskit@0.24.1		X								X					
+adler2@2.0.1	X	X								X					
+ahash@0.8.12		X								X					
+allocator-api2@0.2.21		X								X					
+android-activity@0.6.1		X								X					
+android-properties@0.2.2										X					
+android_system_properties@0.1.6		X								X					
+anyhow@1.0.104		X								X					
+arboard@3.7.0		X								X					
+arrayvec@0.7.8		X								X					
+as-raw-xcb-connection@1.0.1		X								X					
+ash@0.38.0+1.3.281		X								X					
+atomic-waker@1.1.2		X								X					
+autocfg@1.5.1		X								X					
+bit-set@0.10.0		X								X					
+bit-vec@0.9.1		X								X					
+bitflags@1.3.2		X								X					
+bitflags@2.13.2		X								X					
+block2@0.5.1										X					
+block2@0.6.2										X					
+bumpalo@3.20.3		X								X					
+bytemuck@1.25.2		X								X					X
+bytemuck_derive@1.12.1		X								X					X
+byteorder-lite@0.1.0										X				X	
+bytes@1.12.1										X					
+calloop@0.13.0										X					
+calloop@0.14.5										X					
+calloop-wayland-source@0.3.0										X					
+calloop-wayland-source@0.4.1										X					
+cc@1.11.1		X								X					
+cfg-if@1.0.5		X								X					
+cfg_aliases@0.2.2										X					
+clipboard-win@5.4.3						X									
+codespan-reporting@0.13.1		X													
+color@0.3.3		X								X					
+combine@4.6.9										X					
+concurrent-queue@2.5.0		X								X					
+core-foundation@0.9.4		X								X					
+core-foundation-sys@0.8.7		X								X					
+core-graphics@0.23.2		X								X					
+core-graphics-types@0.1.3		X								X					
+crc32fast@1.5.5		X								X					
+crossbeam-deque@0.8.8		X								X					
+crossbeam-epoch@0.9.21		X								X					
+crossbeam-utils@0.8.23		X								X					
+crunchy@0.2.4										X					
+cursor-icon@1.2.0		X								X					X
+dispatch@0.2.0										X					
+dlib@0.5.3										X					
+document-features@0.2.12		X								X					
+downcast-rs@1.2.1		X								X					
+dpi@0.1.2		X								X					
+ecolor@0.36.2		X								X					
+eframe@0.36.2		X								X					
+egui@0.36.2		X								X					
+egui-scale@0.6.1		X								X					
+egui-snarl@0.12.0		X								X					
+egui-wgpu@0.36.2		X								X					
+egui-winit@0.36.2		X								X					
+egui_plot@0.37.0		X								X					
+either@1.19.0		X								X					
+emath@0.36.2		X								X					
+enumn@0.1.14		X								X					
+epaint@0.36.2		X								X					
+epaint_default_fonts@0.36.2		X								X	X	X			
+equivalent@1.0.3		X								X					
+errno@0.3.15		X								X					
+error-code@3.4.0						X									
+euclid@0.22.14		X								X					
+fax@0.2.7										X					
+fdeflate@0.3.7		X								X					
+fearless_simd@0.4.1		X								X					
+find-msvc-tools@0.1.15		X								X					
+flate2@1.1.11		X								X					
+foldhash@0.2.0															X
+font-types@0.12.7		X								X					
+foreign-types@0.5.0		X								X					
+foreign-types-macros@0.2.4		X								X					
+foreign-types-shared@0.3.1		X								X					
+futures-core@0.3.34		X								X					
+futures-task@0.3.34		X								X					
+futures-util@0.3.34		X								X					
+gethostname@1.1.0		X													
+getrandom@0.3.4		X								X					
+getrandom@0.4.3		X								X					
+gl_generator@0.14.0		X													
+glow@0.17.0		X								X					X
+glutin_wgl_sys@0.6.1		X													
+gpu-allocator@0.28.0		X								X					
+guillotiere@0.7.0		X								X					
+half@2.7.1		X								X					
+harfrust@0.12.0										X					
+hashbrown@0.16.1		X								X					
+hashbrown@0.17.1		X								X					
+hermit-abi@0.5.3		X								X					
+image@0.25.10		X								X					
+indexmap@2.14.2		X								X					
+itertools@0.15.0		X								X					
+itoa@1.0.19		X								X					
+jni@0.22.4		X								X					
+jni-macros@0.22.4		X								X					
+jni-sys@0.3.1		X								X					
+jni-sys@0.4.1		X								X					
+jni-sys-macros@0.4.1		X								X					
+jobserver@0.1.35		X								X					
+js-sys@0.3.107		X								X					
+khronos-egl@6.0.0		X								X					
+khronos_api@3.1.0		X													
+kurbo@0.13.1		X								X					
+libc@0.2.191		X								X					
+libloading@0.8.9								X							
+libm@0.2.16										X					
+libredox@0.1.25										X					
+linebender_resource_handle@0.1.1		X								X					
+linux-raw-sys@0.12.1		X	X							X					
+linux-raw-sys@0.4.15		X	X							X					
+litrs@1.0.1		X								X					
+lock_api@0.4.14		X								X					
+log@0.4.35		X								X					
+memchr@2.8.3										X				X	
+memmap2@0.9.12		X								X					
+miniz_oxide@0.8.9		X								X					X
+miniz_oxide@0.9.1		X								X					X
+moxcms@0.8.1		X			X										
+naga@30.0.1		X								X					
+naga-types@30.0.1		X								X					
+ndk@0.9.0		X								X					
+ndk-context@0.1.1		X								X					
+ndk-sys@0.6.0+11769913		X								X					
+nohash-hasher@0.2.0		X								X					
+ntapi@0.4.3		X								X					
+num-traits@0.2.19		X								X					
+num_enum@0.7.6		X			X					X					
+num_enum_derive@0.7.6		X			X					X					
+objc-sys@0.3.5										X					
+objc2@0.5.3										X					
+objc2@0.6.5										X					
+objc2-app-kit@0.2.2										X					
+objc2-app-kit@0.3.2		X								X					X
+objc2-core-foundation@0.3.2		X								X					X
+objc2-core-graphics@0.3.2		X								X					X
+objc2-encode@4.1.0										X					
+objc2-foundation@0.2.2										X					
+objc2-foundation@0.3.2										X					
+objc2-metal@0.3.2		X								X					X
+objc2-quartz-core@0.3.2		X								X					X
+objc2-ui-kit@0.2.2										X					
+objc2-ui-kit@0.3.2		X								X					X
+once_cell@1.21.4		X								X					
+orbclient@0.3.55										X					
+ordered-float@5.5.1										X					
+parking_lot@0.12.5		X								X					
+parking_lot_core@0.9.12		X								X					
+peniko@0.6.1		X								X					
+percent-encoding@2.3.2		X								X					
+pin-project@1.1.13		X								X					
+pin-project-internal@1.1.13		X								X					
+pin-project-lite@0.2.17		X								X					
+pkg-config@0.3.34		X								X					
+plain@0.2.3		X								X					
+png@0.18.1		X								X					
+polling@3.11.0		X								X					
+pollster@1.0.1		X								X					
+polycool@0.4.0		X								X					
+portable-atomic@1.15.0		X								X					
+portable-atomic-util@0.2.8		X								X					
+presser@0.3.1		X								X					
+proc-macro-crate@3.5.0		X								X					
+proc-macro2@1.0.107		X								X					
+profiling@1.0.18		X								X					
+pxfm@0.1.30		X			X										
+quick-error@2.0.1		X								X					
+quick-xml@0.41.0										X					
+quote@1.0.47		X								X					
+r-efi@5.3.0		X							X	X					
+r-efi@6.0.0		X							X	X					
+range-alloc@0.1.5		X								X					
+raw-window-handle@0.6.2		X								X					X
+raw-window-metal@1.1.0		X								X					
+rayon@1.12.0		X								X					
+rayon-core@1.13.0		X								X					
+read-fonts@0.41.0		X								X					
+redox_syscall@0.4.1										X					
+redox_syscall@0.5.18										X					
+redox_syscall@0.9.5										X					
+renderdoc-sys@1.1.0		X								X					
+rustc-hash@1.1.0		X								X					
+rustc-hash@2.1.3		X								X					
+rustc_version@0.4.1		X								X					
+rustix@0.38.44		X	X							X					
+rustix@1.1.6		X	X							X					
+rustversion@1.0.23		X								X					
+same-file@1.0.6										X				X	
+scoped-tls@1.0.1		X								X					
+scopeguard@1.2.0		X								X					
+self_cell@1.3.0		X					X								
+semver@1.0.28		X								X					
+serde@1.0.229		X								X					
+serde_core@1.0.229		X								X					
+serde_derive@1.0.229		X								X					
+serde_json@1.0.154		X								X					
+shlex@2.0.1		X								X					
+simd-adler32@0.3.10										X					
+simd_cesu8@1.2.0		X								X					
+simdutf8@0.1.5		X								X					
+skrifa@0.44.0		X								X					
+slab@0.4.12										X					
+slotmap@1.1.1															X
+smallvec@1.16.5		X								X					
+smithay-client-toolkit@0.19.2										X					
+smithay-client-toolkit@0.20.0										X					
+smithay-clipboard@0.7.3										X					
+smol_str@0.2.2		X								X					
+spirv@0.4.0+sdk-1.4.341.0		X													
+static_assertions@1.1.0		X								X					
+syn@2.0.119		X								X					
+syn@3.0.10		X								X					
+sysinfo@0.33.1										X					
+thiserror@1.0.69		X								X					
+thiserror@2.0.21		X								X					
+thiserror-impl@1.0.69		X								X					
+thiserror-impl@2.0.21		X								X					
+tiff@0.11.3										X					
+tokio@1.54.1										X					
+toml_datetime@1.1.3+spec-1.1.0		X								X					
+toml_edit@0.25.19+spec-1.1.0		X								X					
+toml_parser@1.1.5+spec-1.1.0		X								X					
+tracing@0.1.44										X					
+tracing-core@0.1.36										X					
+type-map@0.5.1		X								X					
+unicode-general-category@1.1.0		X													
+unicode-ident@1.0.27		X								X			X		
+unicode-segmentation@1.13.3		X								X					
+unicode-width@0.2.3		X								X					
+uuid@1.29.2		X								X					
+vello_common@0.1.0		X								X					
+vello_cpu@0.1.0		X								X					
+verilite-app@0.1.0		X								X					
+verilite-core@0.1.0		X								X					
+verilite-emit@0.1.0		X								X					
+verilite-frontend@0.1.0		X								X					
+verilite-sim@0.1.0		X								X					
+verilite-tests@0.1.0		X								X					
+version_check@0.9.5		X								X					
+walkdir@2.5.0										X				X	
+wasip2@1.0.4+wasi-0.2.12		X	X							X					
+wasm-bindgen@0.2.130		X								X					
+wasm-bindgen-futures@0.4.80		X								X					
+wasm-bindgen-macro@0.2.130		X								X					
+wasm-bindgen-macro-support@0.2.130		X								X					
+wasm-bindgen-shared@0.2.130		X								X					
+wayland-backend@0.3.17										X					
+wayland-client@0.31.15										X					
+wayland-csd-frame@0.3.0										X					
+wayland-cursor@0.31.14										X					
+wayland-protocols@0.32.13										X					
+wayland-protocols-experimental@20250721.0.1										X					
+wayland-protocols-misc@0.3.12										X					
+wayland-protocols-plasma@0.3.12										X					
+wayland-protocols-wlr@0.3.12										X					
+wayland-scanner@0.31.11										X					
+wayland-sys@0.31.11										X					
+web-sys@0.3.107		X								X					
+web-time@1.1.0		X								X					
+weezl@0.1.12		X								X					
+wgpu@30.0.1		X								X					
+wgpu-core@30.0.1		X								X					
+wgpu-core-deps-apple@30.0.1		X								X					
+wgpu-core-deps-emscripten@30.0.1		X								X					
+wgpu-core-deps-wasm@30.0.1		X								X					
+wgpu-core-deps-windows-linux-android@30.0.1		X								X					
+wgpu-hal@30.0.1		X								X					
+wgpu-naga-bridge@30.0.1		X								X					
+wgpu-types@30.0.1		X								X					
+winapi@0.3.9		X								X					
+winapi-i686-pc-windows-gnu@0.4.0		X								X					
+winapi-util@0.1.11										X				X	
+winapi-x86_64-pc-windows-gnu@0.4.0		X								X					
+windows@0.57.0		X								X					
+windows@0.62.2		X								X					
+windows-collections@0.3.2		X								X					
+windows-core@0.57.0		X								X					
+windows-core@0.62.2		X								X					
+windows-future@0.3.2		X								X					
+windows-implement@0.57.0		X								X					
+windows-implement@0.60.2		X								X					
+windows-interface@0.57.0		X								X					
+windows-interface@0.59.3		X								X					
+windows-link@0.2.1		X								X					
+windows-numerics@0.3.1		X								X					
+windows-result@0.1.2		X								X					
+windows-result@0.4.1		X								X					
+windows-strings@0.5.1		X								X					
+windows-sys@0.52.0		X								X					
+windows-sys@0.59.0		X								X					
+windows-sys@0.61.2		X								X					
+windows-targets@0.52.6		X								X					
+windows-threading@0.2.1		X								X					
+windows_aarch64_gnullvm@0.52.6		X								X					
+windows_aarch64_msvc@0.52.6		X								X					
+windows_i686_gnu@0.52.6		X								X					
+windows_i686_gnullvm@0.52.6		X								X					
+windows_i686_msvc@0.52.6		X								X					
+windows_x86_64_gnu@0.52.6		X								X					
+windows_x86_64_gnullvm@0.52.6		X								X					
+windows_x86_64_msvc@0.52.6		X								X					
+winit@0.30.13		X													
+winnow@1.0.5										X					
+wit-bindgen@0.57.1		X	X							X					
+x11-dl@2.21.0										X					
+x11rb@0.13.2		X								X					
+x11rb-protocol@0.13.2		X								X					
+xcursor@0.3.11										X					
+xkbcommon-dl@0.4.2										X					
+xkeysym@0.2.1		X								X					X
+xml-rs@0.8.29										X					
+zerocopy@0.8.63		X		X						X					
+zerocopy-derive@0.8.63		X		X						X					
+zmij@1.0.23										X					
+zune-core@0.5.3		X								X					X
+zune-jpeg@0.5.15		X								X					X
