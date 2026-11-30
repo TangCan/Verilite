@@ -24,6 +24,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 - D-12 的两个不可达 `.v` 形状未覆盖。
 - TX-04 OQ ③ 未结论，不阻塞实现，但阻塞对外工期承诺。
 - 001 侧伴随缺口 1—5 仍按冻结要求保留，未在本轮修改。
+- 以上四项已由 PO 于 2026-11-30 按 DEC-08 书面接受为 v0.1.0 已登记限制。
 - 本项目不包含数据库、云端服务、账号体系或生产运维平台。
 
 ## 3. 交付成果
@@ -51,19 +52,19 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 | 检查项 | 结果 |
 |---|---|
-| Rust 全仓 | 54 个测试二进制 / 46 个非空套件 / 775 passed / 0 failed / 0 ignored |
+| Rust 全仓 | 54 个测试二进制 / 46 个非空套件 / 776 passed / 0 failed / 0 ignored |
 | Rust 格式 | `cargo fmt --all --check` 通过 |
 | Rust 静态检查 | 严格 Clippy 通过 |
 | Rust 构建 | workspace build 通过 |
-| Python 检查器回归 | 143/143 通过（含 golden 15 / 波形 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 10 / windows-startup 12） |
+| Python 检查器回归 | 144/144 通过（含 golden 15 / 波形 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 10 / windows-startup 12） |
 | 合规证据完整性 | `tools/check_compliance.py` 与 3 项 SHA-256 校验通过 |
-| CI 证据完整性 | `tools/check_ci_evidence.py`：十轮五作业结论、日志正文失败命令、ZIP CRC / 安全路径与 31 项 SHA-256 通过 |
+| CI 证据完整性 | `tools/check_ci_evidence.py`：十一轮五作业结论、日志正文失败命令、ZIP CRC / 安全路径与 34 项 SHA-256 通过 |
 | 本机 Icarus 文本 golden | 7/7 通过 |
 | 本机 Icarus / Verilite VCD / CSV 三源对照 | 通过 |
 | 文档断言 | 23/23 通过，额外 A5b 通过 |
 | K7 节号引用 | 509 处（001 99 / 002 296 / 003 114），悬空 / 错指 0 |
 | Git 卫生 | `git diff --check` 通过，001 零改动 |
-| Ubuntu CI | 十轮五作业全绿；最终 B4 证据加固 Run `46403992353` / `5ac3f81`，五作业全部通过，日志已归档 |
+| Ubuntu CI | 十一轮五作业全绿；最新 Run `46427063249` / `7c0a306`，五作业全部通过，日志已归档 |
 
 本机 Icarus 与 Ubuntu CI 证据分别绑定对应提交；无头 GUI 和自动性能代理不替代物理窗口及人工签收。
 
@@ -98,7 +99,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 2. 公共远端 `TangCan/Verilite` 已建立；尚无发布 Tag、正式程序包和校验和。
 3. 许可证策略已确定为 `MIT OR Apache-2.0`，原文已归档；PO 已于 2026-11-30 书面确认选项 A，权利主体为 `Verilite contributors`，授权与权利归属已确认（DEC-07）。cargo-deny 报告与第三方组件清单已生成。
 4. 缺少物理窗口视觉、DPI、拖拽手感和性能签收；GUI 中文标签曾因默认字体不含 CJK 字形显示为方框，现已内嵌 Noto Sans SC（OFL-1.1）修复并由字形回归与物理窗口抓图确认；PO 已批准当前开发机作为正式参考机（DEC-06），干净 `5ac3f81` 基线的 B1—B5 自动代理已全部达标，B4 ShellExecute 到窗口可见 5 次补测最坏 308.090ms；B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收尚未完成。
-5. D-09、D-12、TX-04 OQ ③ 与 001 侧伴随缺口仍需明确接受或延期。
+5. D-09、D-12、TX-04 OQ ③ 与 001 侧伴随缺口已由 PO 书面接受为 v0.1.0 已登记限制（DEC-08，2026-11-30）。
 
 详细登记见 `06-defects-and-risks.md`。
 
@@ -121,7 +122,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 ## 9. 后续建议
 
-1. Run `46369109365` / `e49fd30` 暴露的浅克隆与 Linux `.cmd` 探针问题已修复为 `ac2b330`；后续 B4 证据加固提交 `5ac3f81` 的 Run `46403992353` 五作业全绿，并作为第十轮追加归档。十轮原始证据已固化至 `evidence/ci/`，通过 31 项 SHA-256 与五作业结论校验；最终证据归档提交仍须回填。
+1. Run `46369109365` / `e49fd30` 暴露的浅克隆与 Linux `.cmd` 探针问题已修复为 `ac2b330`；后续 B4 证据加固提交 `5ac3f81` 的 Run `46403992353` 五作业全绿，并作为第十轮追加归档；字体修复与 B4 补测提交 `7c0a306` 的 Run `46427063249` 五作业全绿，作为第十一轮追加归档。十一轮原始证据已固化至 `evidence/ci/`，通过 34 项 SHA-256 与五作业结论校验；最终证据归档提交仍须回填。
 2. 在 PO 批准的当前参考机（DEC-06）上完成 B1 真实呈现、B4 人工双击与录屏、B1—B5 人工签收；已通过的参考机代理与 B4 自动窗口可见性补测分别归档于 `evidence/reference/5ac3f81/` 与 `evidence/reference/7f9a0a3/b4-windows/`。
 3. 生成发布版本、源码包、程序包和 SHA-256 校验值，并复核已归档的 cargo-deny 报告与第三方许可清单。
 4. 完成遗留问题风险接受，更新 002 / 003 / CHANGELOG 后关闭 T4-05 / M4。

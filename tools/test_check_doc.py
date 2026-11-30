@@ -307,6 +307,24 @@ class CloseoutStateTests(unittest.TestCase):
         self.assertIn("已关闭", bg05)
         self.assertIn("已完成", ac13)
 
+    def test_po_accepted_deferred_items_are_registered(self):
+        root = checker.ROOT
+        application = (root / "docs/closeout/01-closeout-application.md").read_text(encoding="utf-8")
+        summary = (root / "docs/closeout/02-project-summary.md").read_text(encoding="utf-8")
+        risks = (root / "docs/closeout/06-defects-and-risks.md").read_text(encoding="utf-8")
+        signoff = (root / "docs/closeout/08-archive-and-signoff.md").read_text(encoding="utf-8")
+
+        self.assertIn("| DEC-08 |", risks)
+        for item in ("D-09", "D-12", "TX-04 OQ ③", "CO-01"):
+            row = next(line for line in risks.splitlines() if line.startswith(f"| {item} |"))
+            self.assertIn("已接受", row)
+            self.assertIn("DEC-08", row)
+            signoff_row = next(line for line in signoff.splitlines() if line.startswith(f"| {item} |"))
+            self.assertIn("2026-11-30", signoff_row)
+        self.assertIn("DEC-08", application)
+        self.assertIn("DEC-08", summary)
+        self.assertIn("已关闭或书面接受（DEC-08", signoff)
+
     def test_archived_compliance_is_rechecked_not_regenerated_or_copied(self):
         root = checker.ROOT
         summary = (root / "docs/closeout/02-project-summary.md").read_text(encoding="utf-8")

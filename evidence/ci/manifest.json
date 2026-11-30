@@ -1,117 +1,127 @@
 {
-  "schema_version": 1,
-  "project": "Verilite",
-  "archived_date": "2026-11-30",
-  "repository": "TangCan/Verilite",
-  "expected_jobs": [
-    "doc-check",
-    "fuzz",
-    "golden",
-    "licenses",
-    "test"
-  ],
-  "run_count": 10,
-  "archive_policy": "Original run metadata, raw logs.zip and normalized gh run view summary; redundant extracted logs are not duplicated.",
-  "runs": [
-    {
-      "run_id": "46135524390",
-      "commit": "745d61e534c70b866a817fa762221f2788b256b7",
-      "directory": "46135524390-745d61e",
-      "sha256": {
-        "run.json": "230f48f1884cd264e0f7129a3356624462f9e9e010c154da76d54967c8424dbb",
-        "logs.zip": "3e874484b9f6941712f580ad8ae8e43f548d1ebf362fd764b473260635b56d91",
-        "summary.json": "f820098c2a929f8c1f1dc1f7e688a28ba6c70ed31ff2a51b56539303d5b835e9"
-      }
-    },
-    {
-      "run_id": "46136169923",
-      "commit": "0155ea7fe2154a670f081ed3f8f6322fddcf6c88",
-      "directory": "46136169923-0155ea7",
-      "sha256": {
-        "run.json": "155a9250f8540f7ae2e007d00e82125f8ecd425fc43e82bc0c38e364cc23e702",
-        "logs.zip": "5c1e309ae1d482db355a8cd8fd46a82e0c32aac2f0a16ddf47dd04b522f70fe8",
-        "summary.json": "f382db4b88f97348b103461908e5b80cc8534a7dd14e2cd4e9168b77a3670472"
-      }
-    },
-    {
-      "run_id": "46137091060",
-      "commit": "801e99db679698f6dc2164238af1d558238910dd",
-      "directory": "46137091060-801e99d",
-      "sha256": {
-        "run.json": "33e474b4c466bc24797f509daf64264ba20ec208d43a0bce83620088a85de04f",
-        "logs.zip": "179dfddeb492ae9d071576bebd46fc5fe89345a6172a99fe369cca720931372a",
-        "summary.json": "33e474b4c466bc24797f509daf64264ba20ec208d43a0bce83620088a85de04f"
-      }
-    },
-    {
-      "run_id": "46137512634",
-      "commit": "fc205793077bc4ca418163be78ae44d958529a78",
-      "directory": "46137512634-fc20579",
-      "sha256": {
-        "run.json": "03eca444410468fbb953e7f1c2dcbe8da06a3c943084f6557ff8325fb6a1d506",
-        "logs.zip": "e523d41dcb59ab9a1607b3794d0097c3b4cd9922f12d3c31957321bc42fb65b2",
-        "summary.json": "03eca444410468fbb953e7f1c2dcbe8da06a3c943084f6557ff8325fb6a1d506"
-      }
-    },
-    {
-      "run_id": "46137727799",
-      "commit": "e4f13ef29470eaa8c58f03460ec0c91901419ca5",
-      "directory": "46137727799-e4f13ef",
-      "sha256": {
-        "run.json": "392a782c8a3188af5ae89b190e23275829d9806fa54cf662aba3400d844cf88d",
-        "logs.zip": "36b3f53b12b38d3cfb910746fcd04e7ba191546f2c15312bec519564076fa855",
-        "summary.json": "8780fd34d007f5ce849bf979b1ca5b54588a8d411dba4ae09c78c9ca21721b67"
-      }
-    },
-    {
-      "run_id": "46138774188",
-      "commit": "6294ff041693c00acef99f4a1b08f620e89592d4",
-      "directory": "46138774188-6294ff0",
-      "sha256": {
-        "run.json": "ee4b9b443cfb9a4e2513b6e5a7da8750261c5c52db72fbf9c752835dfee7df0e",
-        "logs.zip": "8f13bc8e1d4f84d0658b86a3e64ba5d95d5a90924b0ad72be67810add4dd4d41",
-        "summary.json": "1535bc92b8ea1e5e15ea1de8cba7afaa11c0f1b1917424f078e4b0cd264e3927"
-      }
-    },
-    {
-      "run_id": "46139117792",
-      "commit": "45d470b12737e27db1b4c20da7f4cd6199099a89",
-      "directory": "46139117792-45d470b",
-      "sha256": {
-        "run.json": "56c0f6e0e8c4d41748982f4ff27777edaf5d14db095d8baee1b2d1e468dfa665",
-        "logs.zip": "48dbec9b42af89631267e60cff116d755f03295b4dd295a9e55fac580e64817b",
-        "summary.json": "5f7a650f1d9f0b7b30308347f03dd1cf1dc0705b74573e7cd2bd014fd1606818"
-      }
-    },
-    {
-      "run_id": "46139477300",
-      "commit": "2d370c9bfe431b7fdcb664ebe08870fd5daa37e6",
-      "directory": "46139477300-2d370c9",
-      "sha256": {
-        "run.json": "e6970d5a435acc2d3bfdb0a8bc9e376743c096835b5be659cca85b1ce79d8f35",
-        "logs.zip": "0b17fc918770dd5dc429fb03ef0de5428d5cdeb0fa7efee0f9fa54836e9d5f71",
-        "summary.json": "54525baffdfc2f5c5473c65c924bf802a3304bce4520e17a3f67e49e6b83a47c"
-      }
-    },
-    {
-      "run_id": "46371212059",
-      "commit": "ac2b330a79d174c3c7a0718a70c492f162a8ef92",
-      "directory": "46371212059-ac2b330",
-      "sha256": {
-        "run.json": "9db18f06d72f825c06f56b0bdf88d00cefc0c3ab9e5736c049e755070a07e45d",
-        "logs.zip": "bb15a3c6d736818e622f798c2b603bf20028474ceafadd5c98e220bd989cdc55",
-        "summary.json": "dd4fb224e0cf08831d03ed92e973512e87cdb75c10668cade4d5a83b26a3a76c"
-      }
-    },
-    {
-      "run_id": "46403992353",
-      "commit": "5ac3f81752c4e459a8db0dd889dc8c5b17eafc4d",
-      "directory": "46403992353-5ac3f81",
-      "sha256": {
-        "run.json": "c11b43798c01df934857109be7c8adb9b4b00980ad8e2054483d8b5128ec5a55",
-        "logs.zip": "9de012a8749fa1ab68627efc8eae2075c619824f44f68b64272c6c28aa82de4e",
-        "summary.json": "9610f4e5e9111a359799adafed3d38666dbd9807bde92abeb7c4c71a85943012"
-      }
-    }
-  ]
+ "schema_version": 1,
+ "project": "Verilite",
+ "archived_date": "2026-11-30",
+ "repository": "TangCan/Verilite",
+ "expected_jobs": [
+  "doc-check",
+  "fuzz",
+  "golden",
+  "licenses",
+  "test"
+ ],
+ "run_count": 11,
+ "archive_policy": "Original run metadata, raw logs.zip and normalized gh run view summary; redundant extracted logs are not duplicated.",
+ "runs": [
+  {
+   "run_id": "46135524390",
+   "commit": "745d61e534c70b866a817fa762221f2788b256b7",
+   "directory": "46135524390-745d61e",
+   "sha256": {
+    "run.json": "230f48f1884cd264e0f7129a3356624462f9e9e010c154da76d54967c8424dbb",
+    "logs.zip": "3e874484b9f6941712f580ad8ae8e43f548d1ebf362fd764b473260635b56d91",
+    "summary.json": "f820098c2a929f8c1f1dc1f7e688a28ba6c70ed31ff2a51b56539303d5b835e9"
+   }
+  },
+  {
+   "run_id": "46136169923",
+   "commit": "0155ea7fe2154a670f081ed3f8f6322fddcf6c88",
+   "directory": "46136169923-0155ea7",
+   "sha256": {
+    "run.json": "155a9250f8540f7ae2e007d00e82125f8ecd425fc43e82bc0c38e364cc23e702",
+    "logs.zip": "5c1e309ae1d482db355a8cd8fd46a82e0c32aac2f0a16ddf47dd04b522f70fe8",
+    "summary.json": "f382db4b88f97348b103461908e5b80cc8534a7dd14e2cd4e9168b77a3670472"
+   }
+  },
+  {
+   "run_id": "46137091060",
+   "commit": "801e99db679698f6dc2164238af1d558238910dd",
+   "directory": "46137091060-801e99d",
+   "sha256": {
+    "run.json": "33e474b4c466bc24797f509daf64264ba20ec208d43a0bce83620088a85de04f",
+    "logs.zip": "179dfddeb492ae9d071576bebd46fc5fe89345a6172a99fe369cca720931372a",
+    "summary.json": "33e474b4c466bc24797f509daf64264ba20ec208d43a0bce83620088a85de04f"
+   }
+  },
+  {
+   "run_id": "46137512634",
+   "commit": "fc205793077bc4ca418163be78ae44d958529a78",
+   "directory": "46137512634-fc20579",
+   "sha256": {
+    "run.json": "03eca444410468fbb953e7f1c2dcbe8da06a3c943084f6557ff8325fb6a1d506",
+    "logs.zip": "e523d41dcb59ab9a1607b3794d0097c3b4cd9922f12d3c31957321bc42fb65b2",
+    "summary.json": "03eca444410468fbb953e7f1c2dcbe8da06a3c943084f6557ff8325fb6a1d506"
+   }
+  },
+  {
+   "run_id": "46137727799",
+   "commit": "e4f13ef29470eaa8c58f03460ec0c91901419ca5",
+   "directory": "46137727799-e4f13ef",
+   "sha256": {
+    "run.json": "392a782c8a3188af5ae89b190e23275829d9806fa54cf662aba3400d844cf88d",
+    "logs.zip": "36b3f53b12b38d3cfb910746fcd04e7ba191546f2c15312bec519564076fa855",
+    "summary.json": "8780fd34d007f5ce849bf979b1ca5b54588a8d411dba4ae09c78c9ca21721b67"
+   }
+  },
+  {
+   "run_id": "46138774188",
+   "commit": "6294ff041693c00acef99f4a1b08f620e89592d4",
+   "directory": "46138774188-6294ff0",
+   "sha256": {
+    "run.json": "ee4b9b443cfb9a4e2513b6e5a7da8750261c5c52db72fbf9c752835dfee7df0e",
+    "logs.zip": "8f13bc8e1d4f84d0658b86a3e64ba5d95d5a90924b0ad72be67810add4dd4d41",
+    "summary.json": "1535bc92b8ea1e5e15ea1de8cba7afaa11c0f1b1917424f078e4b0cd264e3927"
+   }
+  },
+  {
+   "run_id": "46139117792",
+   "commit": "45d470b12737e27db1b4c20da7f4cd6199099a89",
+   "directory": "46139117792-45d470b",
+   "sha256": {
+    "run.json": "56c0f6e0e8c4d41748982f4ff27777edaf5d14db095d8baee1b2d1e468dfa665",
+    "logs.zip": "48dbec9b42af89631267e60cff116d755f03295b4dd295a9e55fac580e64817b",
+    "summary.json": "5f7a650f1d9f0b7b30308347f03dd1cf1dc0705b74573e7cd2bd014fd1606818"
+   }
+  },
+  {
+   "run_id": "46139477300",
+   "commit": "2d370c9bfe431b7fdcb664ebe08870fd5daa37e6",
+   "directory": "46139477300-2d370c9",
+   "sha256": {
+    "run.json": "e6970d5a435acc2d3bfdb0a8bc9e376743c096835b5be659cca85b1ce79d8f35",
+    "logs.zip": "0b17fc918770dd5dc429fb03ef0de5428d5cdeb0fa7efee0f9fa54836e9d5f71",
+    "summary.json": "54525baffdfc2f5c5473c65c924bf802a3304bce4520e17a3f67e49e6b83a47c"
+   }
+  },
+  {
+   "run_id": "46371212059",
+   "commit": "ac2b330a79d174c3c7a0718a70c492f162a8ef92",
+   "directory": "46371212059-ac2b330",
+   "sha256": {
+    "run.json": "9db18f06d72f825c06f56b0bdf88d00cefc0c3ab9e5736c049e755070a07e45d",
+    "logs.zip": "bb15a3c6d736818e622f798c2b603bf20028474ceafadd5c98e220bd989cdc55",
+    "summary.json": "dd4fb224e0cf08831d03ed92e973512e87cdb75c10668cade4d5a83b26a3a76c"
+   }
+  },
+  {
+   "run_id": "46403992353",
+   "commit": "5ac3f81752c4e459a8db0dd889dc8c5b17eafc4d",
+   "directory": "46403992353-5ac3f81",
+   "sha256": {
+    "run.json": "c11b43798c01df934857109be7c8adb9b4b00980ad8e2054483d8b5128ec5a55",
+    "logs.zip": "9de012a8749fa1ab68627efc8eae2075c619824f44f68b64272c6c28aa82de4e",
+    "summary.json": "9610f4e5e9111a359799adafed3d38666dbd9807bde92abeb7c4c71a85943012"
+   }
+  },
+  {
+   "run_id": "46427063249",
+   "commit": "7c0a306cb1a85d276ba93480be60f892c0d10f99",
+   "directory": "46427063249-7c0a306",
+   "sha256": {
+    "run.json": "85e9edeff2f30d3e75127952c18324c320a5656b9fbc6bb38fae9b8364e9ad7f",
+    "logs.zip": "46987953988f092491d918651f6d521b1bec2c3dae3418b6ed614c150bd8cd41",
+    "summary.json": "c05b85cd23e761e39be746a68cc312d0bddfc20ac9bf2ce7789cb7912514b352"
+   }
+  }
+ ]
 }

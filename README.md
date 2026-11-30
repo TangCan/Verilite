@@ -7,13 +7,13 @@ Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化�
 ## 当前状态
 
 - 需求基线：`docs/001_requirement.md` v0.5.13（冻结）
-- 设计基线：`docs/002_design.md` v1.14
-- 任务基线：`docs/003_tasks.md` v1.04
+- 设计基线：`docs/002_design.md` v1.15
+- 任务基线：`docs/003_tasks.md` v1.05
 - 约定功能范围：69/69 已交付
-- 自动门禁：Rust 776/776（本机；公共 CI 最近基线 `5ac3f81` 为 775/775）、Python 143/143、Icarus 7/7 + VCD、文档 23/23；最新公共 CI Run `46403992353` / `5ac3f81` 五作业全绿
-- CI 证据：十轮成功运行的原始证据已归档至 `evidence/ci/`，manifest 与 31 项 SHA-256 已校验
+- 自动门禁：Rust 776/776（本机与公共 CI `7c0a306` 一致）、Python 144/144、Icarus 7/7 + VCD、文档 23/23；最新公共 CI Run `46427063249` / `7c0a306` 五作业全绿
+- CI 证据：十一轮成功运行的原始证据已归档至 `evidence/ci/`，manifest 与 34 项 SHA-256 已校验
 - 参考机代理：DEC-06 当前机器在干净 `5ac3f81` 基线上 B1—B5 代理全部达标；B4 ShellExecute 到窗口可见 5 次补测最坏 308.090ms
-- GUI 中文显示：内嵌 Noto Sans SC（OFL-1.1，许可证随仓库在 `verilite-app/assets/fonts/OFL.txt`）作为回退字体，物理窗口抓图已确认中文标签正常；发布 EXE 新 SHA-256 `9e1cde06…`；B4 窗口可见性补测已按新二进制重测（5 次最坏 388.947ms，证据 `evidence/reference/466c399/b4-windows/`），验收候选包待新提交 CI 后重生
+- GUI 中文显示：内嵌 Noto Sans SC（OFL-1.1，许可证随仓库在 `verilite-app/assets/fonts/OFL.txt`）作为回退字体，物理窗口抓图已确认中文标签正常；发布 EXE 新 SHA-256 `9e1cde06…`；B4 窗口可见性补测已按新二进制重测（5 次最坏 388.947ms，证据 `evidence/reference/466c399/b4-windows/`），验收候选包已按 `7c0a306` 重生
 - 参考机：PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）；B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收仍待执行
 - 里程碑：M0—M3 已验收，M4 / T4-05 未验收
 - 结项状态：**结项准备中，尚不能正式结项**
