@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 多轮五作业全绿；代码 / 采集器功能验证为 Run `46137727799` / `e4f13ef`，后续文档提交亦已取得五作业全绿记录 |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 九轮五作业全绿；最终跨平台修复为 Run `46371212059` / `ac2b330` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -46,9 +46,9 @@
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46137727799` / `e4f13ef` |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46137727799` / `e4f13ef` |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46137727799` / `e4f13ef` |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46371212059` / `ac2b330` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46371212059` / `ac2b330` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46371212059` / `ac2b330` |
 | AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 775/775，五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
 | AC-06 | B1 渲染 | 参考机型真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
@@ -65,9 +65,9 @@
 
 ### 5.1 已取得证据
 
-- Run `46137727799` / `e4f13ef`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**。
-- 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46138774188` 与 `46139117792` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 八轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 25 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- Run `46371212059` / `ac2b330`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**。
+- 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792` 与 `46139477300` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
+- 九轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最终跨平台修复为 Run `46371212059` / `ac2b330`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 28 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 
@@ -84,6 +84,19 @@
 6. 如失败，修复后产生新的提交并重新取得全绿记录，不覆盖旧证据。
 
 ## 6. 物理窗口与 B1—B5 验收步骤
+
+### 6.0 参考机执行清单
+
+- [ ] 取得正式归档提交 SHA，并在参考机上检出同一提交；`git status --porcelain` 必须为空。
+- [ ] 核对 CPU 为 i5-12400、内存为 16GB 级别、主屏为 1920×1080，记录 GPU、驱动、Windows 版本、DPI 和电源模式。
+- [ ] 核对 v0.1.0 Windows 验收候选包的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；该包仅供交互验收，不含 Cargo 构建输入。
+- [ ] 在与候选包代码提交一致的干净源码树上安装 Rust stable、Git 和 Python 3；Cargo 命令逐条执行并使用 `-j 1`。
+- [ ] 在空目录中运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
+- [ ] 完成 B1 真实呈现录屏与逐帧 CSV、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。
+- [ ] 完成 BRAM / DSP、小地图、激励序列、波形导出和桌面 Verilog 导出抽验，记录截图与诊断。
+- [ ] 由测试人填写 §6.5 的实测值、结论、日期和签字；未达标项登记缺陷并在同一基线复测。
+- [ ] 将证据包、录屏、截图和签收表复制到 `evidence/reference/`，生成 SHA-256 后绑定最终归档提交。
+- [ ] 许可证原文与权利归属由项目负责人另行确认；不得由测试人或采集脚本代填。
 
 ### 6.1 环境与构建固定
 

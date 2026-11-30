@@ -57,13 +57,13 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | Rust 构建 | workspace build 通过 |
 | Python 检查器回归 | 126/126 通过（含 doc 16 / compliance 11 / ci-evidence 18 / reference 8） |
 | 合规证据完整性 | `tools/check_compliance.py` 与 3 项 SHA-256 校验通过 |
-| CI 证据完整性 | `tools/check_ci_evidence.py`：八轮五作业结论、日志正文失败命令、ZIP CRC / 安全路径与 25 项 SHA-256 通过 |
+| CI 证据完整性 | `tools/check_ci_evidence.py`：九轮五作业结论、日志正文失败命令、ZIP CRC / 安全路径与 28 项 SHA-256 通过 |
 | 本机 Icarus 文本 golden | 7/7 通过 |
 | 本机 Icarus / Verilite VCD / CSV 三源对照 | 通过 |
 | 文档断言 | 23/23 通过，额外 A5b 通过 |
 | K7 节号引用 | 509 处（001 99 / 002 296 / 003 114），悬空 / 错指 0 |
 | Git 卫生 | `git diff --check` 通过，001 零改动 |
-| Ubuntu CI | 历史八轮五作业全绿；最新 Run `46369109365` / `e49fd30` 暴露两项跨平台配置缺口，已修复并完成本机全量门禁，待重新取得五作业全绿 |
+| Ubuntu CI | 九轮五作业全绿；最终跨平台修复 Run `46371212059` / `ac2b330`，五作业全部通过，日志已归档 |
 
 本机 Icarus 与 Ubuntu CI 证据分别绑定对应提交；无头 GUI 和自动性能代理不替代物理窗口及人工签收。
 
@@ -121,7 +121,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 
 ## 9. 后续建议
 
-1. 最新公共 CI Run `46369109365` / `e49fd30` 的 `golden` 因浅克隆与 Linux 执行 `.cmd` 探针失败；现已补齐完整历史检出并限制 Windows 专属回归，本机全量门禁通过，待重新取得修复提交的五作业全绿。历史八轮原始证据已固化至 `evidence/ci/` 并通过 25 项 SHA-256 与五作业结论校验；最终绿色运行须追加归档后绑定最终 SHA。
+1. Run `46369109365` / `e49fd30` 暴露的浅克隆与 Linux `.cmd` 探针问题已修复为 `ac2b330`；Run `46371212059` 五作业全绿，并作为第九轮追加归档。九轮原始证据已固化至 `evidence/ci/`，通过 28 项 SHA-256 与五作业结论校验；最终证据归档提交仍须回填。
 2. 在参考机型完成 B1—B5 测量与阶段 4 人工签收。
 3. 生成发布版本、源码包、程序包和 SHA-256 校验值，并复核已归档的 cargo-deny 报告与第三方许可清单。
 4. 完成遗留问题风险接受，更新 002 / 003 / CHANGELOG 后关闭 T4-05 / M4。

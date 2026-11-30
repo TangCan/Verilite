@@ -14,17 +14,17 @@
 | D-03 | 项目任务与里程碑计划 | `../003_tasks.md` v1.02 | 已具备 | T4-05 / M4 仍开放 |
 | D-04 | 变更与决策记录 | `../CHANGELOG.md` | 已具备 | 不含正式发布说明 |
 | D-05 | 项目进展快照 | `../blog/` | 已具备 | 2026-11-16 至 2026-11-30，共 12 份 |
-| D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite`；CI / 采集器验证基线 `e4f13ef`，归档时记录最终 SHA |
+| D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite`；最终 CI 基线 `ac2b330`，证据归档提交另记录 |
 | D-07 | 构建与依赖描述 | `../../Cargo.toml`、`../../Cargo.lock`、各 crate `Cargo.toml` | 已具备 | workspace 版本 0.1.0，发布版本待确定 |
-| D-08 | CI 配置 | `../../.github/workflows/ci.yml` 等 | 已具备 | cargo-deny action 参数已修正；`golden` 已补完整历史，Windows `.cmd` 回归按平台门禁；最终修复提交的五作业复跑待归档 |
+| D-08 | CI 配置 | `../../.github/workflows/ci.yml` 等 | 已具备 | cargo-deny action 参数已修正；`golden` 已补完整历史，Windows `.cmd` 回归按平台门禁；Run `46371212059` / `ac2b330` 五作业全绿 |
 | D-09 | 自动化测试与夹具 | `verilite-tests/`、`verilite-app/tests/`、`tools/` | 已具备 | 含参考机型采集脚本 `tools/run_reference_acceptance.ps1`；本机结果见测试报告 |
 | D-10 | 结项材料包 | `docs/closeout/` | 已具备 | 当前为准备稿 |
 | D-11 | 构建部署与用户手册 | `07-build-deploy-user-guide.md` | 初稿 | 待物理窗口复核 |
 | D-12 | 测试报告 | `05-test-report.md` | 部分具备 | Ubuntu CI 已记录；物理验收待补 |
 | D-13 | 缺陷与风险清单 | `06-defects-and-risks.md` | 已具备 | 遗留项待接受或关闭 |
-| D-14 | Ubuntu CI 证据 | `../../evidence/ci/`：运行元数据、日志包、摘要与校验清单 | 已具备 | 八轮五作业全绿；原始 `run.json` / `logs.zip` 与统一 `summary.json` 已固化，`manifest.json` 绑定 Run / 提交 / 文件哈希，25 项 SHA-256、五作业结论与日志正文失败命令由 `tools/check_ci_evidence.py` 校验 |
+| D-14 | Ubuntu CI 证据 | `../../evidence/ci/`：运行元数据、日志包、摘要与校验清单 | 已具备 | 九轮五作业全绿；最终 Run `46371212059` / `ac2b330`，原始 `run.json` / `logs.zip` 与统一 `summary.json` 已固化，`manifest.json` 绑定 Run / 提交 / 文件哈希，28 项 SHA-256、五作业结论与日志正文失败命令由 `tools/check_ci_evidence.py` 校验 |
 | D-15 | B1—B5 参考机型报告 | 原始 JSON、视频 / 截图、签收表 | 未具备 | 阻塞 T4-05 / M4 |
-| D-16 | 发布程序包 | Windows 安装包或压缩包 | 未具备 | 需确定发布版本与打包方式 |
+| D-16 | 发布程序包 | Windows 安装包或压缩包 | 部分具备 | v0.1.0 Windows 验收候选包已生成；仍非正式发布，待发布版本、Tag 与物理验收 |
 | D-17 | 源码归档包 | Git bundle 或源码压缩包 | 未具备 | 需在正式提交 / Tag 后生成 |
 | D-18 | 开源合规报告 | cargo-deny 报告、许可证原文 | 部分具备 | `../../evidence/compliance/` 已归档报告与 321 包清单；`tools/check_compliance.py` 自动校验源输入与证据一致性；许可证原文与权利归属待补 |
 | D-19 | 验收报告 / 确认单 | `08-archive-and-signoff.md` | 不得签署 | T4-05 / M4 关闭后签署 |
