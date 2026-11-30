@@ -69,8 +69,8 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-121/121 PASS
-golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 14 / reference 7
+122/122 PASS
+golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 14 / reference 8
 ```
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
@@ -80,6 +80,8 @@ golden 15 / waveform 58 / doc 16 / compliance 11 / ci-evidence 14 / reference 7
 新增 1 项命令清单回归，覆盖 `-SkipBuild` / `-SkipB4Proxy` 的四种组合：跳过命令不再写入 `commands.txt`，B1 / B2 / B3 / B5 和 Criterion 复制步骤始终保留。
 
 新增 1 项 B4 测量文件回归，覆盖缺失文件明确失败、显式跳过与有效 JSON 三条路径。隔离假工具链运行真实采集器确认：B4 进程以 0 退出但未写 `b4-proxy.json` 时，修复前仍生成 `b4_proxy_ms=null` 的汇总；修复后返回 `FAIL:` 与退出码 1，且不生成 `summary.json`。有效 B4 输出仍正常完成采集并记录测量值。
+
+新增 1 项 B4 字段完整性回归，覆盖空对象、字符串耗时与缺失阈值结论。真实采集探针确认：`b4-proxy.json` 为 `{}` 时，修复前仍返回 0 并生成两个 B4 字段均为 `null` 的汇总；修复后要求数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`，不完整输入明确失败且不生成汇总，完整测量仍正常通过。
 
 ### 3.3 本机 Icarus 与波形对照
 

@@ -177,14 +177,18 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
                 check=False,
             )
 
-    def run_b4_proxy(self, create_output=False, skip_b4_proxy=False):
+    def run_b4_proxy(self, create_output=False, skip_b4_proxy=False, payload=None):
         self.assertIsNotNone(POWERSHELL, "PowerShell is required for the collector regression")
         with tempfile.TemporaryDirectory(prefix="verilite-reference-b4-") as tmp:
             output = Path(tmp) / "evidence"
             output.mkdir()
             if create_output:
+                measurement = payload if payload is not None else {
+                    "main_to_first_ui_ms": 12.5,
+                    "proxy_within_budget": True,
+                }
                 (output / "b4-proxy.json").write_text(
-                    json.dumps({"main_to_first_ui_ms": 12.5}), encoding="utf-8"
+                    json.dumps(measurement), encoding="utf-8"
                 )
             runner = Path(tmp) / "runner.ps1"
             runner.write_text(B4_RUNNER, encoding="utf-8")
@@ -284,6 +288,25 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("VALUE=12.5", result.stdout)
         self.assertNotIn("ERROR=", result.stdout)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    def test_b4_proxy_requires_measurement_and_budget_fields(self):
+        result = self.run_b4_proxy(create_output=True, payload={})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("must contain numeric main_to_first_ui_ms", result.stdout)
+        self.assertNotIn("VALUE=", result.stdout)
+
+        result = self.run_b4_proxy(
+            create_output=True, payload={"main_to_first_ui_ms": "12.5"}
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("must contain numeric main_to_first_ui_ms", result.stdout)
+
+        result = self.run_b4_proxy(
+            create_output=True, payload={"main_to_first_ui_ms": 12.5}
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("must contain boolean proxy_within_budget", result.stdout)
 
     @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
     def test_command_record_matches_all_skip_switch_combinations(self):

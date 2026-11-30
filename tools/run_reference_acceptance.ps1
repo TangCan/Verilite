@@ -102,7 +102,15 @@ function Get-B4Proxy {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "B4 proxy exited successfully without producing $path"
     }
-    return Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $b4 = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $elapsed = $b4.main_to_first_ui_ms
+    if (-not ($elapsed -is [int] -or $elapsed -is [long] -or $elapsed -is [double] -or $elapsed -is [decimal])) {
+        throw "B4 proxy measurement must contain numeric main_to_first_ui_ms: $path"
+    }
+    if ($b4.proxy_within_budget -isnot [bool]) {
+        throw "B4 proxy measurement must contain boolean proxy_within_budget: $path"
+    }
+    return $b4
 }
 
 try {
