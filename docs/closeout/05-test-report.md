@@ -69,8 +69,8 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-130/130 PASS
-golden 15 / waveform 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 9
+131/131 PASS
+golden 15 / waveform 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 10
 ```
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
@@ -88,6 +88,8 @@ golden 15 / waveform 58 / doc 19 / compliance 11 / ci-evidence 18 / reference 9
 新增 1 项 B4 测量文件回归，覆盖缺失文件明确失败、显式跳过与有效 JSON 三条路径。隔离假工具链运行真实采集器确认：B4 进程以 0 退出但未写 `b4-proxy.json` 时，修复前仍生成 `b4_proxy_ms=null` 的汇总；修复后返回 `FAIL:` 与退出码 1，且不生成 `summary.json`。有效 B4 输出仍正常完成采集并记录测量值。
 
 新增 1 项 B4 字段完整性回归，覆盖空对象、字符串耗时与缺失阈值结论。真实采集探针确认：`b4-proxy.json` 为 `{}` 时，修复前仍返回 0 并生成两个 B4 字段均为 `null` 的汇总；修复后要求数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`，不完整输入明确失败且不生成汇总，完整测量仍正常通过。
+
+新增 1 项 B4 语义一致性回归，覆盖负耗时、`2000ms` 标为不通过、`2001ms` 标为通过，以及 `0` / `1999.999` / `2000` / `2000.001` 的阈值两侧。隔离真实函数探针先确认两类矛盾输入在修复前均以退出码 0 被接受；修复后要求有限、非负耗时，并拒绝与 `main_to_first_ui_ms <= 2000` 不一致的布尔结论，Python 回归 **130 → 131**，其中 reference **9 → 10**。该检查只加固代理证据，不替代 B4 物理窗口测量。
 
 ### 3.3 本机 Icarus 与波形对照
 

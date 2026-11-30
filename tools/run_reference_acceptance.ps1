@@ -134,7 +134,18 @@ function Get-B4Proxy {
     if ($b4.proxy_within_budget -isnot [bool]) {
         throw "B4 proxy measurement must contain boolean proxy_within_budget: $path"
     }
-    return $b4
+    $elapsedMs = [double]$elapsed
+    if ([double]::IsNaN($elapsedMs) -or [double]::IsInfinity($elapsedMs) -or $elapsedMs -lt 0.0) {
+        throw "B4 proxy measurement main_to_first_ui_ms must be finite and nonnegative: $path"
+    }
+    $withinBudget = $elapsedMs -le 2000.0
+    if ([bool]$b4.proxy_within_budget -ne $withinBudget) {
+        throw "B4 proxy measurement proxy_within_budget contradicts the 2000 ms threshold: $path"
+    }
+    return [pscustomobject]@{
+        main_to_first_ui_ms = $elapsedMs
+        proxy_within_budget = $withinBudget
+    }
 }
 
 try {

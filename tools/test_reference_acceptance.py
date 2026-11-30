@@ -380,6 +380,45 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
         self.assertIn("must contain boolean proxy_within_budget", result.stdout)
 
     @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    def test_b4_proxy_rejects_invalid_values_and_threshold_contradictions(self):
+        for elapsed, within_budget, message in (
+            (-1.0, True, "must be finite and nonnegative"),
+            (2000.0, False, "contradicts the 2000 ms threshold"),
+            (2001.0, True, "contradicts the 2000 ms threshold"),
+        ):
+            with self.subTest(elapsed=elapsed, within_budget=within_budget):
+                result = self.run_b4_proxy(
+                    create_output=True,
+                    payload={
+                        "main_to_first_ui_ms": elapsed,
+                        "proxy_within_budget": within_budget,
+                    },
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout)
+                self.assertIn("b4-proxy.json", result.stdout)
+                self.assertNotIn("VALUE=", result.stdout)
+
+        for elapsed, within_budget in (
+            (0.0, True),
+            (1999.999, True),
+            (2000.0, True),
+            (2000.001, False),
+        ):
+            with self.subTest(elapsed=elapsed, within_budget=within_budget):
+                result = self.run_b4_proxy(
+                    create_output=True,
+                    payload={
+                        "main_to_first_ui_ms": elapsed,
+                        "proxy_within_budget": within_budget,
+                    },
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                measured = result.stdout.strip().removeprefix("VALUE=")
+                self.assertEqual(float(measured), elapsed)
+                self.assertNotIn("ERROR=", result.stdout)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
     def test_po_approved_reference_deviation_is_recorded_without_claiming_nfr03_match(self):
         source = COLLECTOR.read_text(encoding="utf-8")
         self.assertIn("[switch]$PoApprovedReferenceDeviation", source)

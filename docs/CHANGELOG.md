@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **B4 代理证据必须拒绝负耗时与阈值结论矛盾**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、README、closeout 02 / 04 / 05）。**不改 001**：隔离真实函数探针确认，`{"main_to_first_ui_ms":2001.0,"proxy_within_budget":true}` 与 `{"main_to_first_ui_ms":-1.0,"proxy_within_budget":true}` 均以退出码 0 被接受，旧采集器会把矛盾数据写入 `summary.json` 并生成 SHA-256 清单。现要求耗时有限且非负，`proxy_within_budget` 必须与 `main_to_first_ui_ms <= 2000` 一致，汇总只记录校验后的数值和派生结论。新增 **1** 项回归覆盖负值、两种阈值矛盾及 `0` / `1999.999` / `2000` / `2000.001` 两侧边界，Python **130 → 131**，其中 reference **9 → 10**。前一许可证与 PO 决策轮已提交为 `72cf782`；B1—B5 物理测量、人工签收与发布归档仍开放，T4-05 / M4 不关闭；本轮未提交、未推送。
+
 - **PO 已书面确认选项 A 的权利归属与双许可证授权**（README、closeout 01—08、`tools/test_check_doc.py`）。**不改 001**：PO 于 2026-11-30 确认权利主体为 `Verilite contributors`，已取得全部必要授权，不存在未处理的雇主、公司或第三方权利主张，并同意按 `MIT OR Apache-2.0` 分发及使用 `LICENSE-MIT` 现有版权行。现登记为 DEC-07，关闭 BG-05 并将 AC-13 更新为已完成；合规报告生成时的历史“许可证原文缺失”记录保留，不篡改旧证据。新增 **1** 项回归核对 PO 确认、MIT 版权行、BG-05 关闭与 AC-13 完成状态，Python **129 → 130**，其中 doc **18 → 19**。B1—B5 物理测量、人工签收与发布归档仍开放，T4-05 / M4 不关闭；本轮未提交、未推送。
 
 - **PO 已批准当前开发机作为正式参考机，作为 001 NFR-03 的书面规格偏差**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、`tools/test_check_doc.py`、README、closeout 01—08）。**不改 001**：PO 于 2026-11-30 明确批准使用当前 Ryzen 7 9700X / 约 31.1GiB / 2560×1440 机器执行正式 B1—B5 验收。采集器新增 `-PoApprovedReferenceDeviation`，同时记录 `matches_nfr_03=false`、`po_approved_reference_deviation=true`、`is_reference_machine=true` 与批准依据，不伪造 i5-12400 / 16GB / 1920×1080 匹配；物理窗口与人工签收标记仍为 false。新增 **2** 项回归覆盖批准偏差证据与结项状态，Python **127 → 129**，其中 doc **17 → 18**、reference **8 → 9**。BG-02 / BG-03、T4-05 / M4 保持开放；权利归属仍待 PO 确认；本轮未提交、未推送。
