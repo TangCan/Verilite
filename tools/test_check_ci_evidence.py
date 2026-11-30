@@ -18,12 +18,17 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def log_zip(extra=None, omitted=None):
+def log_zip(extra=None, omitted=None, contents=None):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for index, job in enumerate(checker.EXPECTED_JOBS):
             if job != omitted:
-                archive.writestr(f"{index}_{job}.txt", f"{job} completed successfully\n")
+                text = (
+                    contents[job]
+                    if contents is not None and job in contents
+                    else f"{job} completed successfully\n"
+                )
+                archive.writestr(f"{index}_{job}.txt", text)
         if extra:
             archive.writestr(extra, "unexpected\n")
     return buffer.getvalue()
@@ -101,6 +106,26 @@ class CIEvidenceCheckerTests(unittest.TestCase):
         self.assertIn(text, str(context.exception))
 
     def test_valid_fixture_passes(self):
+        checker.validate(self.root)
+
+    def test_failed_log_content_fails(self):
+        path = self.fixture.run_root / "logs.zip"
+        path.write_bytes(log_zip(contents={
+            "golden": "##[error]Process completed with exit code 101.\ntest result: FAILED. 1 passed; 1 failed\n",
+        }))
+        self.fixture.refresh()
+        self.assert_failure("failure annotation in log member 2_golden.txt")
+
+    def test_empty_job_log_fails(self):
+        path = self.fixture.run_root / "logs.zip"
+        path.write_bytes(log_zip(contents={"test": " \n\t"}))
+        self.fixture.refresh()
+        self.assert_failure("empty job log 4_test.txt")
+
+    def test_warning_log_content_passes(self):
+        path = self.fixture.run_root / "logs.zip"
+        path.write_bytes(log_zip(contents={"test": "##[warning]Non-blocking diagnostic\n"}))
+        self.fixture.refresh()
         checker.validate(self.root)
 
     def test_tampered_log_fails(self):

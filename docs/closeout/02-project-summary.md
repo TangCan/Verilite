@@ -55,9 +55,9 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | Rust 格式 | `cargo fmt --all --check` 通过 |
 | Rust 静态检查 | 严格 Clippy 通过 |
 | Rust 构建 | workspace build 通过 |
-| Python 检查器回归 | 122/122 通过（含 doc 16 / compliance 11 / ci-evidence 14 / reference 8） |
+| Python 检查器回归 | 125/125 通过（含 doc 16 / compliance 11 / ci-evidence 17 / reference 8） |
 | 合规证据完整性 | `tools/check_compliance.py` 与 3 项 SHA-256 校验通过 |
-| CI 证据完整性 | `tools/check_ci_evidence.py`：八轮五作业结论、ZIP CRC / 安全路径与 25 项 SHA-256 通过 |
+| CI 证据完整性 | `tools/check_ci_evidence.py`：八轮五作业结论、日志正文失败标记、ZIP CRC / 安全路径与 25 项 SHA-256 通过 |
 | 本机 Icarus 文本 golden | 7/7 通过 |
 | 本机 Icarus / Verilite VCD / CSV 三源对照 | 通过 |
 | 文档断言 | 23/23 通过，额外 A5b 通过 |

@@ -89,11 +89,21 @@ def check_logs(path, expected_jobs):
                     not member.is_absolute() and ".." not in member.parts and "\\" not in name,
                     f"{path}: unsafe log member {name}",
                 )
+            for info in archive.infolist():
+                content = archive.read(info)
+                require(
+                    not any(
+                        line.lstrip().lower().startswith(b"##[error]")
+                        for line in content.splitlines()
+                    ),
+                    f"{path}: failure annotation in log member {info.filename}",
+                )
             summaries = [PurePosixPath(name) for name in names if "/" not in name]
             jobs = []
             for summary in summaries:
                 match = LOG_SUMMARY.fullmatch(summary.name)
                 require(match is not None, f"{path}: unexpected top-level log {summary}")
+                require(archive.read(summary.as_posix()).strip(), f"{path}: empty job log {summary}")
                 jobs.append(match.group(1))
             require(
                 len(jobs) == len(set(jobs)) and set(jobs) == set(expected_jobs),
