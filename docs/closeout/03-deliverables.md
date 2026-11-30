@@ -10,13 +10,13 @@
 | 编号 | 交付物 | 位置 / 形态 | 状态 | 备注 |
 |---|---|---|---|---|
 | D-01 | 需求规格说明书 | `../001_requirement.md` v0.5.13 | 已具备 | 冻结基线，零改动 |
-| D-02 | 设计说明书 | `../002_design.md` v1.14 | 已具备 | 含架构、详细设计、测试与性能设计 |
-| D-03 | 项目任务与里程碑计划 | `../003_tasks.md` v1.04 | 已具备 | T4-05 / M4 仍开放 |
+| D-02 | 设计说明书 | `../002_design.md` v1.15 | 已具备 | 含架构、详细设计、测试与性能设计 |
+| D-03 | 项目任务与里程碑计划 | `../003_tasks.md` v1.05 | 已具备 | T4-05 / M4 仍开放 |
 | D-04 | 变更与决策记录 | `../CHANGELOG.md` | 已具备 | 不含正式发布说明 |
 | D-05 | 项目进展快照 | `../blog/` | 已具备 | 2026-11-16 至 2026-11-30，共 12 份 |
-| D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite`；最终 CI 基线 `5ac3f81`，证据归档提交另记录 |
+| D-06 | 源代码 | Git 工作树 / 六个 Rust crate | 已具备 | 公共仓库 `TangCan/Verilite`；最新 CI 基线 `7c0a306`，证据归档提交另记录 |
 | D-07 | 构建与依赖描述 | `../../Cargo.toml`、`../../Cargo.lock`、各 crate `Cargo.toml` | 已具备 | workspace 版本 0.1.0，发布版本待确定 |
-| D-08 | CI 配置 | `../../.github/workflows/ci.yml` 等 | 已具备 | cargo-deny action 参数已修正；`golden` 已补完整历史，Windows `.cmd` 回归按平台门禁；Run `46403992353` / `5ac3f81` 五作业全绿 |
+| D-08 | CI 配置 | `../../.github/workflows/ci.yml` 等 | 已具备 | cargo-deny action 参数已修正；`golden` 已补完整历史，Windows `.cmd` 回归按平台门禁；最新 Run `46427063249` / `7c0a306` 五作业全绿 |
 | D-09 | 自动化测试与夹具 | `verilite-tests/`、`verilite-app/tests/`、`tools/` | 已具备 | 含参考机型采集脚本 `tools/run_reference_acceptance.ps1` 与 B4 窗口可见性采集器 `tools/measure_windows_startup.py`；本机结果见测试报告 |
 | D-10 | 结项材料包 | `docs/closeout/` | 已具备 | 当前为准备稿 |
 | D-11 | 构建部署与用户手册 | `07-build-deploy-user-guide.md` | 初稿 | 待物理窗口复核 |

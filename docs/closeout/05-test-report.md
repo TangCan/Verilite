@@ -11,8 +11,8 @@
 | 项目 | 内容 |
 |---|---|
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
-| 设计基线 | `docs/002_design.md` v1.14 |
-| 任务基线 | `docs/003_tasks.md` v1.04 |
+| 设计基线 | `docs/002_design.md` v1.15 |
+| 任务基线 | `docs/003_tasks.md` v1.05 |
 | 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；最终五作业 CI 基线 `5ac3f81`，证据归档提交另记录 |
 | 工作树改动 | B4 Windows 窗口可见性采集器与 12 项回归已提交为 `2ace436`；内嵌中文字体修复已提交为 `466c399`，其 B4 新二进制补测证据随归档提交记录 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本待确定 |

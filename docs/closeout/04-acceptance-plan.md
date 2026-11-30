@@ -9,8 +9,8 @@
 ## 1. 验收依据
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
-2. `../002_design.md` v1.14，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v1.04，特别是 T4-05、TX-03 与 M4。
+2. `../002_design.md` v1.15，特别是 §11.5、§12.5、§13.6。
+3. `../003_tasks.md` v1.05，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
