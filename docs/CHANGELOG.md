@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **参考机采集器不能把 B4 进程成功退出等同于已取得测量结果**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、closeout 04 / 05）。**不改 001**：隔离假工具链运行真实采集器确认，B4 假进程以 0 退出但未写 `b4-proxy.json` 时，旧采集器仍返回 0 并生成 `b4_proxy_ms=null` 的汇总。现请求 B4 时强制要求测量文件存在，缺失则输出点名 `FAIL:`、返回 1 且不生成 `summary.json`；显式 `-SkipB4Proxy` 仍允许 B4 字段为空。新增 **1** 项回归覆盖缺失失败、显式跳过与有效 JSON 三条路径，Python 回归 **120 → 121**。真实采集探针复现修复前成功、修复后失败，有效 B4 输出仍正常完成；参考机物理测量与人工签收仍待执行，T4-05 / M4 不关闭；本轮未推送。
+
 - **参考机采集器的命令清单必须与实际执行一致，跳过开关不能仍记录为已执行**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、closeout 04 / 05）。**不改 001**：带 `-SkipBuild -SkipB4Proxy` 的真实采集探针确认，旧 `commands.txt` 仍列出两条构建命令和 B4 启动命令，且漏记实际执行的 Criterion 复制。现按开关生成命令清单，保留 B1 / B2 / B3 / B5 与复制步骤，只省略确实跳过的构建或 B4。新增 **1** 项回归覆盖四种开关组合和采集器接线，Python 回归 **119 → 120**。参考机物理测量与人工签收仍待执行，T4-05 / M4 不关闭；本轮未推送。
 
 - **参考机验收采集器必须检查原生命令退出码，不能把失败的 Git / 工具链预检写成有效证据**（`tools/run_reference_acceptance.ps1`、`tools/test_reference_acceptance.py`、closeout 04 / 05）。**不改 001**：失败夹具让 `git` 输出空白行后以 128 退出，旧采集器仍以 0 完成并生成 `commit=""`、`dirty_worktree=false` 的证据包；真实无 stdout 的 Git 失败则触发未点名的空值异常。现统一检查提交、工作树、Rust 与 Cargo 版本命令的退出码，提交和版本信息必须非空，工作树状态单独允许空输出；顶层失败明确输出 `FAIL:` 并返回 1，不再生成汇总。新增 **5** 项 PowerShell 聚焦回归覆盖接线、空白 stdout 失败、无输出失败、成功输出修剪和空输出许可，Python 回归 **114 → 119**。参考机实测与人工签收仍待执行，T4-05 / M4 不关闭；本轮未提交、未推送。

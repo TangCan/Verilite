@@ -90,6 +90,21 @@ function Get-ExecutedCommands {
     return $commands
 }
 
+function Get-B4Proxy {
+    param(
+        [string]$OutputDir,
+        [switch]$SkipB4Proxy
+    )
+    if ($SkipB4Proxy) {
+        return $null
+    }
+    $path = Join-Path $OutputDir "b4-proxy.json"
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "B4 proxy exited successfully without producing $path"
+    }
+    return Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+}
+
 try {
     $output = [System.IO.Path]::GetFullPath($OutputDir)
     if (Test-Path -LiteralPath $output) {
@@ -168,10 +183,7 @@ try {
     $b1 = Get-Content -LiteralPath (Join-Path $output "b1-proxy.json") -Raw | ConvertFrom-Json
     $b3 = Get-Content -LiteralPath (Join-Path $output "b3-proxy.json") -Raw | ConvertFrom-Json
     $b5 = Get-Content -LiteralPath (Join-Path $output "b5.json") -Raw | ConvertFrom-Json
-    $b4 = if (Test-Path -LiteralPath (Join-Path $output "b4-proxy.json")) {
-        Get-Content -LiteralPath (Join-Path $output "b4-proxy.json") -Raw | ConvertFrom-Json
-    }
-    else { $null }
+    $b4 = Get-B4Proxy -OutputDir $output -SkipB4Proxy:$SkipB4Proxy
 
     $summary = [ordered]@{
         commit = $commit

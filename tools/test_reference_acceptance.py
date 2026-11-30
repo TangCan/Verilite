@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the reference-acceptance collector's native preflight."""
 
+import json
 import shutil
 import subprocess
 import tempfile
@@ -75,6 +76,40 @@ $commands = @(Get-ExecutedCommands -OutputDir $OutputDir -SkipBuild:$SkipBuild -
 [Console]::Out.Write(($commands -join "`n"))
 """
 
+B4_RUNNER = r"""param(
+    [string]$Collector,
+    [string]$OutputDir,
+    [switch]$SkipB4Proxy
+)
+$ErrorActionPreference = "Stop"
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(
+    $Collector, [ref]$tokens, [ref]$errors
+)
+if ($errors.Count -gt 0) {
+    throw "Collector has PowerShell parse errors: $($errors -join '; ')"
+}
+$function = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq "Get-B4Proxy"
+}, $true)
+if ($null -eq $function) {
+    throw "Collector is missing Get-B4Proxy"
+}
+Invoke-Expression $function.Extent.Text
+try {
+    $value = Get-B4Proxy -OutputDir $OutputDir -SkipB4Proxy:$SkipB4Proxy
+    [Console]::Out.Write("VALUE=$($value.main_to_first_ui_ms)")
+    exit 0
+}
+catch {
+    [Console]::Out.Write("ERROR=$($_.Exception.Message)")
+    exit 1
+}
+"""
+
 
 class ReferenceAcceptanceCollectorTests(unittest.TestCase):
     def run_helper(self, command_body, allow_empty=False):
@@ -142,6 +177,42 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
                 check=False,
             )
 
+    def run_b4_proxy(self, create_output=False, skip_b4_proxy=False):
+        self.assertIsNotNone(POWERSHELL, "PowerShell is required for the collector regression")
+        with tempfile.TemporaryDirectory(prefix="verilite-reference-b4-") as tmp:
+            output = Path(tmp) / "evidence"
+            output.mkdir()
+            if create_output:
+                (output / "b4-proxy.json").write_text(
+                    json.dumps({"main_to_first_ui_ms": 12.5}), encoding="utf-8"
+                )
+            runner = Path(tmp) / "runner.ps1"
+            runner.write_text(B4_RUNNER, encoding="utf-8")
+            arguments = [
+                POWERSHELL,
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(runner),
+                "-Collector",
+                str(COLLECTOR),
+                "-OutputDir",
+                str(output),
+            ]
+            if skip_b4_proxy:
+                arguments.append("-SkipB4Proxy")
+            return subprocess.run(
+                arguments,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+                check=False,
+            )
+
     @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
     def test_collector_uses_checked_native_preflight_commands(self):
         source = COLLECTOR.read_text(encoding="utf-8")
@@ -190,6 +261,30 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("VALUE=", result.stdout)
         self.assertNotIn("ERROR=", result.stdout)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    def test_requested_b4_proxy_must_produce_a_measurement_file(self):
+        source = COLLECTOR.read_text(encoding="utf-8")
+        self.assertIn(
+            "$b4 = Get-B4Proxy -OutputDir $output -SkipB4Proxy:$SkipB4Proxy",
+            source,
+        )
+        result = self.run_b4_proxy()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("B4 proxy exited successfully without producing", result.stdout)
+        self.assertIn("b4-proxy.json", result.stdout)
+        self.assertNotIn("VALUE=", result.stdout)
+
+        result = self.run_b4_proxy(skip_b4_proxy=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("VALUE=", result.stdout)
+        self.assertNotIn("ERROR=", result.stdout)
+
+        result = self.run_b4_proxy(create_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("VALUE=12.5", result.stdout)
+        self.assertNotIn("ERROR=", result.stdout)
+
     @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
     def test_command_record_matches_all_skip_switch_combinations(self):
         source = COLLECTOR.read_text(encoding="utf-8")
