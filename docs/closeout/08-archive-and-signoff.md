@@ -93,7 +93,7 @@ Verilite-<release>/
 | 功能范围 | 约定范围已交付 | 待绑定最终提交 |
 | 自动测试 | 本机通过 | VLT-CO-05 |
 | Ubuntu CI | 十轮五作业全绿，最终 Run `46403992353` / `5ac3f81`，日志已归档 | `../../evidence/ci/` |
-| B1—B5 | DEC-06 参考机代理全部达标；B4 自动窗口可见性 5 次最坏 308.090ms；正式物理测量与人工签收待补。中文显示缺陷修复（内嵌 Noto Sans SC）后发布 EXE 已变更，B4 自动补测与验收候选包需按新二进制重测重生 | `../../evidence/reference/5ac3f81/`、`../../evidence/reference/7f9a0a3/b4-windows/` |
+| B1—B5 | DEC-06 参考机代理全部达标；B4 自动窗口可见性 5 次最坏 308.090ms；正式物理测量与人工签收待补。中文显示缺陷修复（内嵌 Noto Sans SC）后发布 EXE 已变更，B4 自动补测已按 `466c399` 新二进制重测（5 次最坏 388.947ms，证据 `../../evidence/reference/466c399/b4-windows/`）；验收候选包待新提交 CI 后重生 | `../../evidence/reference/5ac3f81/`、`../../evidence/reference/7f9a0a3/b4-windows/`、`../../evidence/reference/466c399/b4-windows/` |
 | 物理窗口与人工签收 | 未完成：B4 自动补测不含人工双击、录屏或签收；B1 真实呈现未测 | 待补 |
 | 开源合规 | 已完成：报告、321 包清单与 `LICENSE-MIT` / `LICENSE-APACHE` 已归档；PO 已书面确认选项 A 与双许可证授权（DEC-07） | `../../evidence/compliance/`、`../../LICENSE-MIT`、`../../LICENSE-APACHE`，归档时复核 |
 | 交付归档 | 未完成 | 待补 |

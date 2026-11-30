@@ -2,7 +2,7 @@
 
 **版本**：v1.14（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
-**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；第十轮公共 CI Run `46403992353` / `5ac3f81` 五作业全绿，Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**，Ubuntu `golden` 独立完成 Icarus 文本与 VCD 三源对照。PO 已批准当前机器作为正式参考机（DEC-06），干净 `5ac3f81` 基线的 B1—B5 自动代理全部达标；B4 新增 ShellExecute 到 Win32 主窗口可见补测，5 次最坏 **308.090ms**。Python 回归 **143/143**。B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收仍未取得，T4-05 / M4 保持开放。v1.14 另修复 GUI 中文显示：应用入口注册内嵌 Noto Sans SC（OFL-1.1）作为回退字体，新增 1 条字形覆盖回归；本机 Rust **776/776**，物理窗口抓图确认中文标签正常，发布 EXE 新 SHA-256 `9e1cde06…`，B4 补测与验收候选包须按新二进制重测重生。
+**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；第十轮公共 CI Run `46403992353` / `5ac3f81` 五作业全绿，Windows 54 个测试套件 **775 passed / 0 failed / 0 ignored**，Ubuntu `golden` 独立完成 Icarus 文本与 VCD 三源对照。PO 已批准当前机器作为正式参考机（DEC-06），干净 `5ac3f81` 基线的 B1—B5 自动代理全部达标；B4 新增 ShellExecute 到 Win32 主窗口可见补测，5 次最坏 **308.090ms**。Python 回归 **143/143**。B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收仍未取得，T4-05 / M4 保持开放。v1.14 另修复 GUI 中文显示：应用入口注册内嵌 Noto Sans SC（OFL-1.1）作为回退字体，新增 1 条字形覆盖回归；本机 Rust **776/776**，物理窗口抓图确认中文标签正常，发布 EXE 新 SHA-256 `9e1cde06…`。B4 补测已按新二进制重测：5 次最坏 **388.947ms**、均值 287.714ms，证据归档至 `evidence/reference/466c399/b4-windows/`；新验收候选包须待新提交取得公共 CI 后重生。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
 
 ---

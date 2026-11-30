@@ -14,7 +14,7 @@
 | 设计基线 | `docs/002_design.md` v1.14 |
 | 任务基线 | `docs/003_tasks.md` v1.04 |
 | 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；最终五作业 CI 基线 `5ac3f81`，证据归档提交另记录 |
-| 工作树改动 | 本轮新增 B4 Windows 窗口可见性采集器、12 项回归与归档证据，以及内嵌中文字体修复；正式提交时记录最终 SHA |
+| 工作树改动 | B4 Windows 窗口可见性采集器与 12 项回归已提交为 `2ace436`；内嵌中文字体修复已提交为 `466c399`，其 B4 新二进制补测证据随归档提交记录 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本待确定 |
 
 ## 2. 测试环境
@@ -188,6 +188,8 @@ git diff --check PASS
 2026-11-30 在 PO 批准的当前参考机（DEC-06）与干净 `5ac3f81` 工作树执行正式代理采集，`dirty_worktree=false`、`matches_nfr_03=false`、`po_approved_reference_deviation=true`、`is_reference_machine=true`。结果为 B1 mean / peak **1.253 / 3.652ms**、B2 中位数 **735.757ms**、B3 核心中位数 **6.209ms** / GUI 首帧累计 **78.630ms**、B4 入口到首帧 UI **394.492ms**、B5 RSS **302.200MiB**，五项代理均在阈值内。原始 JSON、Criterion 数据、日志、环境与 65 项 SHA-256 已归档至 `../../evidence/reference/5ac3f81/`；`physical_window_measured=false`、`human_signoff_complete=false`，因此只关闭参考机代理采集缺口，不关闭 B1 / B4 物理测量、B1—B5 人工签收或 T4-05 / M4。
 
 2026-11-30 使用 `tools/measure_windows_startup.py` 对绑定 `7f9a0a3` 代码基线的 release EXE 执行 B4 自动窗口可见性补测。ShellExecute 到 Win32 可见主窗口的 5 次耗时为 **308.090 / 255.592 / 277.563 / 246.809 / 269.295ms**，最坏 **308.090ms**，全部低于 2000ms；JSON、CSV 与 SHA-256 清单归档至 `../../evidence/reference/7f9a0a3/b4-windows/`。该证据不含人工 Explorer 双击、录屏或人工签收，且不证明首帧已绘制或人工可交互，`physical_acceptance_evidence_complete=false`、`recording_included=false`、`human_signoff_complete=false`，因此 B4 正式验收与 T4-05 / M4 仍不关闭。
+
+2026-11-30 中文字体修复（`466c399`）后，对新的 release EXE（SHA-256 `9e1cde06…`）以同一命令重测 B4 自动窗口可见性：5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，全部低于 2000ms；JSON 记录 `code_commit=466c399…`、`tracked_worktree_clean=true`，证据归档至 `../../evidence/reference/466c399/b4-windows/`。该证据同样不含人工双击、录屏或签收，B4 正式验收与 T4-05 / M4 仍不关闭。
 
 ## 4. 功能与回归覆盖
 

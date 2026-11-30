@@ -91,7 +91,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 - [ ] 取得正式归档提交 SHA，并在 PO 批准的当前参考机上检出同一提交；`git status --porcelain` 必须为空。
 - [ ] 记录当前机器实际 CPU、内存、GPU、驱动、Windows 版本、DPI、分辨率与电源模式，并在证据中注明 DEC-06 规格偏差。
-- [ ] 核对 `Verilite-0.1.0-windows-x86_64-5ac3f81-acceptance-candidate.zip` 的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；该包仅供交互验收，不含 Cargo 构建输入。
+- [ ] 在字体修复后的新验收候选包重生后，核对它的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；已归档的 `5ac3f81` 包含中文方框缺陷，仅作历史参考，不得用于 AC-12 视觉验收。该包仅供交互验收，不含 Cargo 构建输入。
 - [ ] 在与候选包代码提交一致的干净源码树上安装 Rust stable、Git 和 Python 3；Cargo 命令逐条执行并使用 `-j 1`。
 - [ ] 在空目录中带 `-PoApprovedReferenceDeviation` 运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
 - [ ] 完成 B1 真实呈现录屏与逐帧 CSV、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。
@@ -160,7 +160,7 @@ B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间�
 python tools/measure_windows_startup.py --exe target/release/verilite.exe --output target/reference-physical/b4-windows --samples 5 --limit-ms 2000
 ```
 
-该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。字体修复后发布 EXE 已变更（SHA-256 `9e1cde06…`），该补测与验收候选包必须按新二进制重测重生。
+该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。字体修复后发布 EXE 已变更（SHA-256 `9e1cde06…`），该补测已按新二进制重测：2026-11-30 的 5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，证据归档至 `../../evidence/reference/466c399/b4-windows/`；仍不含人工 Explorer 双击、录屏或人工签收。新验收候选包待新提交取得公共 CI 后重生。
 
 ### 6.5 B1—B5 记录与签收
 
