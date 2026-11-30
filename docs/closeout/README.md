@@ -9,7 +9,7 @@
 
 本项目可以进入**结项准备与材料编制阶段**，但不能签署正式结项报告。以下事项必须完成并取得证据后，才能将状态改为“具备结项条件”：
 
-Ubuntu CI `golden` 证据已取得：十一轮五作业全绿，最新 Run `46427063249` / `7c0a306`；十一轮原始元数据、日志包、统一摘要与 34 项 SHA-256 已固化到 `../../evidence/ci/`，并由 `tools/check_ci_evidence.py` 自动校验。PO 已于 2026-11-30 书面确认选项 A 的权利归属与双许可证授权（DEC-07）。剩余事项为：
+Ubuntu CI `golden` 证据已取得：十二轮五作业全绿，最新 Run `46432356795` / `218a268`；十二轮原始元数据、日志包、统一摘要与 37 项 SHA-256 已固化到 `../../evidence/ci/`，并由 `tools/check_ci_evidence.py` 自动校验。PO 已于 2026-11-30 书面确认选项 A 的权利归属与双许可证授权（DEC-07）。剩余事项为：
 
 1. 在 PO 批准的当前开发机（DEC-06）上完成 B1 真实呈现与 B4 人工双击物理窗口测量；实际环境为 Ryzen 7 9700X / 约 31.1GiB / 2560×1440，不声称匹配 001 的 i5-12400 / 16GB / 1920×1080。B1—B5 自动代理已达标，B4 ShellExecute/Win32 窗口可见性补测 5 次最坏 308.090ms，但该补测不含人工双击、录屏或签收，不能关闭 BG-02。GUI 中文显示缺陷已通过内嵌 Noto Sans SC（OFL-1.1）修复并新增字形回归（2026-11-30）；该修复变更了发布 EXE；B4 自动补测已按新二进制重测（5 次最坏 388.947ms），验收候选包已按 `7c0a306` 重生。
 2. 完成 B1—B5 人工签收，形成测试人、日期、原始记录和结论。
@@ -77,7 +77,7 @@ Ubuntu CI `golden` 证据已取得：十一轮五作业全绿，最新 Run `4642
 | 测试用例 | Rust 单元 / 集成 / GUI 测试、Python 检查器测试、fixture | 已覆盖 |
 | 测试报告 | `05-test-report.md` | 已编制，物理验收待补 |
 | Bug 清单 | `06-defects-and-risks.md` | 已登记已知遗留项 |
-| 回归测试记录 | CI workflow、本机全量测试记录、`../../evidence/ci/`、`../../evidence/reference/` | 自动回归与十一轮 Ubuntu CI 已覆盖；参考机代理与 B4 自动可见性补测已归档，正式物理记录待补 |
+| 回归测试记录 | CI workflow、本机全量测试记录、`../../evidence/ci/`、`../../evidence/reference/` | 自动回归与十二轮 Ubuntu CI 已覆盖；参考机代理与 B4 自动可见性补测已归档，正式物理记录待补 |
 | 性能测试报告 | `../002_design.md` §11.5、`05-test-report.md`、`../../evidence/reference/` | 自动代理与 B4 自动可见性补测已有结果，B1/B4 正式物理报告待补 |
 | 安全测试报告 | cargo-deny / licenses workflow、`../../evidence/compliance/`、`../../tools/check_compliance.py` | 部分覆盖：cargo-deny 四项检查与证据一致性门禁已通过，双许可证原文与 PO 权利归属确认已归档；缺独立安全评审 |
 | 测试评审记录 | 本材料包签收页 | 待签收 |

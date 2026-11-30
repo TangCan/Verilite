@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十一轮五作业全绿；最新 Run `46427063249` / `7c0a306` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十二轮五作业全绿；最新 Run `46432356795` / `218a268` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -48,9 +48,9 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46427063249` / `7c0a306` |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46427063249` / `7c0a306` |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46427063249` / `7c0a306` |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46432356795` / `218a268` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46432356795` / `218a268` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46432356795` / `218a268` |
 | AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 776/776，五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
 | AC-06 | B1 渲染 | PO 批准参考机真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
@@ -67,9 +67,9 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 ### 5.1 已取得证据
 
-- Run `46427063249` / `7c0a306`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**，Ubuntu `golden` 的 Python 回归为 **143/143**。
+- Run `46432356795` / `218a268`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**（代码基线 `7c0a306`），Ubuntu `golden` 的 Python 回归为 **144/144**。
 - 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792`、`46139477300` 与 `46371212059` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 十一轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46427063249` / `7c0a306`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 31 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- 十二轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46432356795` / `218a268`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 37 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 
@@ -177,6 +177,48 @@ python tools/measure_windows_startup.py --exe target/release/verilite.exe --outp
 1. 在桌面顶栏填写导出路径并点击「导出 Verilog」，确认当前 root / 子图目标正确；空路径、不可写路径与 emit 拒收均有诊断且不改工程与仿真状态。
 2. 由测试人逐项填写实测值、阈值、结论、日期和签字。
 3. 未达标时登记缺陷，修复后回归；不得通过修改阈值规避。
+
+### 6.7 物理验收执行卡（`7c0a306` 候选包单次会话）
+
+> 本卡供一次上机会话使用。未实际产生的数值一律留空；禁止补填、推测或把代理数据改写为物理测量。
+
+**0. 准备（约 5 分钟）**
+
+1. 解压 `Verilite-0.1.0-windows-x86_64-7c0a306-acceptance-candidate.zip` 到无中文的短路径（建议 `D:\verilite-acceptance\7c0a306\`），先核对包外 `.sha256`，再在包根执行 `sha256sum -c SHA256SUMS.txt`。
+2. 建立证据目录 `evidence/reference/7c0a306/physical/`，本次会话所有原始文件只写入这里。
+3. 显示缩放固定 100%，关闭无关后台程序，把分辨率、缩放、后台负载记录到 `environment.txt`。
+4. 录屏使用 Xbox Game Bar（Win+Alt+R）或 OBS，固定 60fps；文件名约定：`ac12.mp4`、`b4-run1.mp4`…`b4-run5.mp4`、`b1-100.mp4`、`b1-50.mp4`、`b1-scroll.mp4`。
+
+**1. AC-12 中文与视觉（约 5 分钟）**
+
+1. 启动包内 `target/release/verilite.exe`，截屏 `ac12-startup.png`。
+2. 逐项检查顶栏「保存工程 / 打开工程 / 导入 Verilog / 导出 Verilog」、面板标题、诊断与波形区域：中文无方框、无截断；100% 与 150% 缩放各看一次（看完恢复 100%），录屏 `ac12.mp4`。
+3. 结论与截图路径登记到 `08-archive-and-signoff.md` 的 AC 表。
+
+**2. B4 人工双击（约 15 分钟）**
+
+1. 完全退出应用并在任务管理器确认无残留进程；用资源管理器双击 `target/release/verilite.exe`，从双击释放起表到主窗口可见止表，同时录屏；重复 5 次。
+2. 逐次写入 `b4-human.csv`（`sample,elapsed_ms,video`），最坏值与均值写入 `b4-human.json`，阈值 ≤2000ms。
+3. 人工录屏与计时表是本项正式证据；`evidence/reference/466c399/b4-windows/` 的自动补测只作补充，不替代。
+
+**3. B1 真实呈现（约 20 分钟）**
+
+1. 将仓库 `verilite-tests/benches/data/b1.json` 复制进证据目录并记录 SHA-256；启动包内 EXE，在「project path」填入该路径，点「打开工程」。
+2. 确认 1000 节点 / 2000 连线及 root / 子图导航正常；分段录屏：100% 缩放平移 5 秒、50% 缩放 5 秒、垂直滚动 5 秒，每段独立文件，不删不利样本。
+3. 用固定版本 `ffprobe -show_frames -select_streams v` 把每段 `pts_time` 导出为 `b1-frames-*.csv`，按相邻帧差计算帧时间；`ffprobe -version` 与完整命令写入 `commands.txt`。记录 mean / peak / 超过 16ms 的帧数与软件版本。
+4. 本机目前无 `ffprobe`：可临时使用预编译 ffmpeg 便携版（把来源 URL、`ffmpeg -version` 与可执行文件 SHA-256 记入 `commands.txt`），或改为逐帧人工回放读数；两种方式都必须在 `commands.txt` 如实注明方法与限制，不得以代理数据替代。
+
+**4. B2 / B3 / B5（约 20 分钟）**
+
+1. B2：在 GUI 对 b1 工程运行 10000 周期，秒表记录墙钟时间（≤1s），并附 `evidence/reference/5ac3f81/criterion/` 的原始估计作为补充。
+2. B3：从点「打开工程」到界面可交互（平移有响应）计时（≤1s），保留 `b3-proxy.json` 作补充。
+3. B5：任务管理器采样 10000 周期后 `verilite.exe` 常驻内存（≤500MB），截图 `b5-taskmgr.png`。
+4. 以上与 B1、B4 一并填入 6.5 签收表，测试人与日期不得留空。
+
+**5. 收口**
+
+1. 证据目录生成 `SHA256SUMS.txt` 并打包；6.5 表签字；`08-archive-and-signoff.md` 与 `05-test-report.md` 回填实测值。
+2. 任一阈值未达标或方法不合规时，结论只记「未通过 / 未验收」并登记缺陷，不得修改阈值或补填数据。
 
 ## 7. 缺陷与结论规则
 
