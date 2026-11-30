@@ -126,6 +126,12 @@ git diff --check PASS
 
 各轮 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**；Ubuntu `golden` 完成 Python 检查器自测、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。运行元数据、日志与 SHA-256 已归档至 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
 
+#### 3.5.1 本机开源合规检查
+
+2026-11-30 使用与 CI 相同的 cargo-deny **0.22.2**，按 `--all-features` 执行 licenses / bans / sources / advisories 四项检查，全部通过。先以 `HEAD` 的 `deny.toml` 复现 `CC0-1.0` / `MPL-2.0` 两条未使用许可白名单告警；移除后复查，`license-not-encountered` 告警 **2 → 0**，既有重复版本警告仍按 `multiple-versions = "warn"` 保留。
+
+检查报告、**321** 个包的第三方许可 TSV 与 SHA-256 清单位于 `target/compliance/`。该结果补齐 cargo-deny 实跑报告和第三方清单，但仓库仍缺许可证原文与权利归属确认，AC-13 保持部分完成，BG-05 不关闭。
+
 ### 3.6 性能自动代理
 
 以下数据来自 2026-11-24 固定夹具测量，记录于 `../002_design.md` §11.5：

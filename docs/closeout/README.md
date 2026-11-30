@@ -13,7 +13,7 @@ Ubuntu CI `golden` 证据已取得：多轮五作业全绿，代码 / 采集器�
 
 1. 在 i5-12400 / 16GB / 1920×1080 参考机型上完成 B1、B4 真实物理窗口测量。
 2. 完成 B1—B5 人工签收，形成测试人、日期、原始记录和结论。
-3. 补齐许可证原文、第三方组件清单与 cargo-deny 正式报告。
+3. 补齐许可证原文与权利归属确认，并将已生成的 cargo-deny 报告、第三方组件清单纳入正式归档。
 4. 完成源码归档、发布版本号、程序包、校验和及交付双方签收。
 
 ## 2. 材料包目录
@@ -66,7 +66,7 @@ Ubuntu CI `golden` 证据已取得：多轮五作业全绿，代码 / 采集器�
 | 源代码、分支、Tag、打包脚本 | Git 仓库、Cargo workspace、CI workflow | 源码已推送公共远端；无发布 Tag、无正式程序包 |
 | 代码规范 | Rustfmt、严格 Clippy、CI 门禁 | 部分覆盖，缺独立规范文档 |
 | 代码评审记录 | Git 提交历史、回归测试 | 部分覆盖，无正式 CR 记录 |
-| 第三方组件与许可证清单 | `Cargo.lock`、`deny.toml`、`licenses` CI 作业 | 部分覆盖，缺 cargo-deny 实跑报告与许可证原文 |
+| 第三方组件与许可证清单 | `Cargo.lock`、`deny.toml`、`licenses` CI 作业、`target/compliance/` | 部分覆盖：cargo-deny 报告与 321 包清单已生成，缺许可证原文 |
 | 编译构建说明、环境依赖 | `07-build-deploy-user-guide.md` | 已编制初稿 |
 | 版本发布说明 | `../CHANGELOG.md` | 已覆盖技术变更，缺面向用户的 Release Note |
 
@@ -80,7 +80,7 @@ Ubuntu CI `golden` 证据已取得：多轮五作业全绿，代码 / 采集器�
 | Bug 清单 | `06-defects-and-risks.md` | 已登记已知遗留项 |
 | 回归测试记录 | CI workflow、本机全量测试记录、Ubuntu CI 归档 | 自动回归与 Ubuntu CI 已覆盖，参考机型记录待补 |
 | 性能测试报告 | `../002_design.md` §11.5、`05-test-report.md` | 自动代理已有结果，参考机型物理报告待补 |
-| 安全测试报告 | cargo-deny / licenses workflow | 部分覆盖，缺正式报告与安全评审 |
+| 安全测试报告 | cargo-deny / licenses workflow、`target/compliance/` | 部分覆盖：cargo-deny 四项检查已通过，缺许可证原文与独立安全评审 |
 | 测试评审记录 | 本材料包签收页 | 待签收 |
 
 ### 3.5 部署、运维与上线类
