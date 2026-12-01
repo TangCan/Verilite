@@ -1,0 +1,48 @@
+{
+  "acceptance": "proxy only; B1 requires physical-window human sign-off",
+  "at_100": {
+    "dropped_over_10ms": 0,
+    "ema_ms": 1.042532205581665,
+    "frames": 300,
+    "mean_ms": 0.9510869383811951,
+    "peak_ms": 1.7396999597549438
+  },
+  "at_50": {
+    "dropped_over_10ms": 1,
+    "ema_ms": 2.8302299976348877,
+    "frames": 300,
+    "mean_ms": 2.653714656829834,
+    "peak_ms": 10.159799575805664
+  },
+  "benchmark": "B1",
+  "excludes": [
+    "tessellation",
+    "GPU presentation",
+    "physical window input"
+  ],
+  "frame_budget_ms": 16.0,
+  "frames_per_phase": 300,
+  "lod_at_100": "Mid",
+  "lod_at_50": "Mid",
+  "mode": "headless_egui_ui_pass_cpu_proxy",
+  "nodes": 1000,
+  "overall": {
+    "dropped_over_10ms": 1,
+    "ema_ms": 0.6086177229881287,
+    "frames": 900,
+    "mean_ms": 1.4720592498779297,
+    "peak_ms": 10.159799575805664
+  },
+  "proxy_within_budget": true,
+  "scale_100": 1.0,
+  "scale_50": 0.5,
+  "vertical_scroll": {
+    "dropped_over_10ms": 0,
+    "ema_ms": 0.6086177229881287,
+    "frames": 300,
+    "mean_ms": 0.8113767504692078,
+    "peak_ms": 1.8177000284194946
+  },
+  "virtual_seconds_per_phase": 5.0,
+  "wires": 2000
+}

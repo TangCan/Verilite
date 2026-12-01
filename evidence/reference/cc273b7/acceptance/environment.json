@@ -1,0 +1,26 @@
+﻿{
+    "commit":  "6962f4cee31b7c3504eb53eb3cc5227e549e9e7b",
+    "dirty_worktree":  true,
+    "os":  "Microsoft Windows NT 10.0.26200.0",
+    "cpu":  {
+                "Name":  "AMD Ryzen 7 9700X 8-Core Processor             ",
+                "NumberOfCores":  8,
+                "NumberOfLogicalProcessors":  16
+            },
+    "total_physical_memory_gb":  31.1,
+    "gpu":  {
+                "Name":  "AMD Radeon(TM) Graphics",
+                "DriverVersion":  "32.0.13018.6"
+            },
+    "resolution":  "2560x1440",
+    "rustc":  "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+    "cargo":  "cargo 1.98.0 (797e8a9bc 2026-08-05)",
+    "powershell":  "5.1.26100.9818",
+    "matches_i5_12400":  false,
+    "matches_16gb_class":  false,
+    "matches_1920x1080":  false,
+    "matches_nfr_03":  false,
+    "po_approved_reference_deviation":  true,
+    "is_reference_machine":  true,
+    "reference_basis":  "PO-approved deviation: current development machine accepted as formal reference on 2026-11-30"
+}

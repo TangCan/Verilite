@@ -1,10 +1,10 @@
 # Verilite 测试报告
 
 - 文档编号：VLT-CO-05
-- 版本：v0.2
-- 测试日期：2026-11-30
+- 版本：v0.3（DEC-09 自动判据稿）
+- 测试日期：2026-12-01
 - 测试范围：Rust 全仓、Python 检查器、本机 Icarus、VCD / CSV、文档一致性、性能代理、B4 Windows 窗口可见性补测与 GUI 中文字体
-- 报告结论：**本地自动门禁与 Ubuntu CI 通过；参考机型物理测量和人工签收未完成，M4 不能判定通过**
+- 报告结论：**本地自动门禁、Ubuntu CI 与 DEC-09 参考机自动验收全部通过；T4-05 / M4 已关闭，仅待 BG-04 发布归档**
 
 ## 1. 测试对象
 
@@ -30,7 +30,7 @@
 | Icarus | Icarus Verilog 14.0，真实执行 |
 | Python | 标准库 unittest 与检查器脚本 |
 
-PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06），作为对 NFR-03 指定 CPU / 内存 / 分辨率的书面偏差接受；001 原文保持不变。本报告已记录参考机自动代理与 B4 窗口可见性补测，B1 真实呈现、B4 人工双击/录屏与人工签收尚未完成。
+PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06），作为对 NFR-03 指定 CPU / 内存 / 分辨率的书面偏差接受；001 原文保持不变。2026-12-01 PO 进一步决定取消人工测试与签字，B1—B5 由该参考机上的自动化工装判定（DEC-09）。本报告已记录 B1—B5 全量自动验收结果与 B4 窗口可见性补测，不再要求人工录屏、人工双击或手写签收。
 
 ## 3. 测试执行结果
 
@@ -71,9 +71,11 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-144/144 PASS
-golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 10 / windows-startup 12
+145/145 PASS
+golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / windows-startup 12
 ```
+
+新增 1 项 DEC-09 判据回归，核对自动验收 `summary.json` 输出 `human_signoff_required=false` 与 `acceptance_basis`，且 `physical_window_measured` / `human_signoff_complete` 保持 `false`；Python 回归 **144 → 145**，其中参考机 **10 → 11**。
 
 新增 1 项 DEC-08 遗留接受登记回归，核对 06 台账、08 签收页与 01 / 02 叙述一致；Python 回归 **143 → 144**，其中 doc **19 → 20**。
 
@@ -154,9 +156,10 @@ git diff --check PASS
 | `46427063249` | `7c0a306` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十一轮绿色基线，Windows 776 / 0 / 0 |
 | `46432356795` | `218a268` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十二轮归档的绿色基线，Windows 776 / 0 / 0，Ubuntu `golden` Python 144/144 |
 | `46560336526` | `cc273b7` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十三轮归档的最新绿色基线，Windows 777 / 0 / 0，Ubuntu `golden` Python 144/144 |
+| `46564275274` | `6962f4c` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十四轮归档的最新绿色基线，Windows 777 / 0 / 0，Ubuntu `golden` Python 144/144，`doc-check` 23/23 + A5b |
 | `46369109365` | `e49fd30` | `golden` 失败：浅克隆无法读取合规源提交，Ubuntu `pwsh` 误执行 Windows `.cmd` 探针；其余四作业通过 |
 
-前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮为 **777 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮与第十三轮 144/144）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。十三轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
+前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮与第十四轮均为 **777 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮至第十四轮 144/144）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。十四轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01；B1—B5 判据按 DEC-09 由参考机自动采集结果承担（见 3.6 节末）。
 
 #### 3.5.1 本机开源合规检查
 
@@ -168,7 +171,7 @@ git diff --check PASS
 
 #### 3.5.2 CI 证据归档校验
 
-`python tools/check_ci_evidence.py` 对本机十三轮归档执行通过：manifest 至少保留十三轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 39 个运行文件，共 **40** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
+`python tools/check_ci_evidence.py` 对本机十四轮归档执行通过：manifest 至少保留十四轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 42 个运行文件，共 **43** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
 
 Run `46369109365` / `e49fd30` 曾暴露出归档校验之外的两项跨平台配置缺口：`golden` 浅克隆无法读取合规证据绑定的历史提交 `22ec1d6`；Ubuntu 自带 `pwsh` 使四项 Windows `.cmd` 原生探针被交给 `xdg-open`。现已为 `golden` 增加 `fetch-depth: 0`，并以 `POWERSHELL and WINDOWS_NATIVE` 限制这四项回归；其余 PowerShell 与 JSON 测试仍在 Linux 执行。修复后本机 Python **126/126**、Rust **775/775**、fmt / Clippy / build、合规、CI 证据与文档 **23/23 + A5b** 全部通过；Run `46371212059` / `ac2b330` 已取得五作业全绿并追加归档。B4 语义加固提交 `5ac3f81` 的 Run `46403992353` 再次五作业全绿，作为第十轮追加归档。
 
@@ -186,17 +189,19 @@ Run `46369109365` / `e49fd30` 曾暴露出归档校验之外的两项跨平台�
 | B4 | 入口到首帧 UI 394.65ms | ≤2s | 代理通过 | 不等同双击到主窗口可见 |
 | B5 | 386.96MiB | ≤500MB | 代理通过 | RSS 采样，非峰值分配审计 |
 
-结论：五项自动代理均在阈值内。新增 B3 GUI 首帧代理的解析 **12.489ms**、GUI 构造 **1.334ms**、首帧 **73.728ms**、首帧累计 **87.551ms**、第二帧累计 **124.137ms**，只验证测量链有效，不能据此关闭 B1 / B4 物理窗口和 B1—B5 人工签收。
+结论：五项自动代理均在阈值内。新增 B3 GUI 首帧代理的解析 **12.489ms**、GUI 构造 **1.334ms**、首帧 **73.728ms**、首帧累计 **87.551ms**、第二帧累计 **124.137ms**，只验证测量链有效；正式判定见本节末 DEC-09 自动验收记录。
 
 2026-11-28 使用 `tools/run_reference_acceptance.ps1` 在当前开发机完成非参考机演练。标准 `sha256sum -c` 先复现 PowerShell 5 的 CRLF 清单使 65 个文件全部误报；采集器改为显式 ASCII + LF 写入后，采集器修复提交 `e4f13ef` 的复跑读数为 B1 mean / peak **1.241 / 5.633ms**、B2 中位数 **751.309ms**、B3 核心 **6.027ms** / GUI 首帧 **72.310ms**、B4 入口代理 **180.913ms**、B5 RSS **304.07MiB**，均在对应代理阈值内，65 项 SHA-256 全部校验通过。该环境为 Ryzen 7 9700X / 31.1GiB / 2560×1440，证据包明确标记 `reference_machine=false`、`physical_window_measured=false`、`human_signoff_complete=false`，只证明采集链有效。
 
-2026-11-30 在 PO 批准的当前参考机（DEC-06）与干净 `5ac3f81` 工作树执行正式代理采集，`dirty_worktree=false`、`matches_nfr_03=false`、`po_approved_reference_deviation=true`、`is_reference_machine=true`。结果为 B1 mean / peak **1.253 / 3.652ms**、B2 中位数 **735.757ms**、B3 核心中位数 **6.209ms** / GUI 首帧累计 **78.630ms**、B4 入口到首帧 UI **394.492ms**、B5 RSS **302.200MiB**，五项代理均在阈值内。原始 JSON、Criterion 数据、日志、环境与 65 项 SHA-256 已归档至 `../../evidence/reference/5ac3f81/`；`physical_window_measured=false`、`human_signoff_complete=false`，因此只关闭参考机代理采集缺口，不关闭 B1 / B4 物理测量、B1—B5 人工签收或 T4-05 / M4。
+2026-11-30 在 PO 批准的当前参考机（DEC-06）与干净 `5ac3f81` 工作树执行正式代理采集，`dirty_worktree=false`、`matches_nfr_03=false`、`po_approved_reference_deviation=true`、`is_reference_machine=true`。结果为 B1 mean / peak **1.253 / 3.652ms**、B2 中位数 **735.757ms**、B3 核心中位数 **6.209ms** / GUI 首帧累计 **78.630ms**、B4 入口到首帧 UI **394.492ms**、B5 RSS **302.200MiB**，五项代理均在阈值内。原始 JSON、Criterion 数据、日志、环境与 65 项 SHA-256 已归档至 `../../evidence/reference/5ac3f81/`；`physical_window_measured=false`、`human_signoff_complete=false`，该轮关闭参考机代理采集缺口；B1 / B4 物理测量与人工签收按 DEC-09 取消，最终判定见本节末自动验收记录。
 
-2026-11-30 使用 `tools/measure_windows_startup.py` 对绑定 `7f9a0a3` 代码基线的 release EXE 执行 B4 自动窗口可见性补测。ShellExecute 到 Win32 可见主窗口的 5 次耗时为 **308.090 / 255.592 / 277.563 / 246.809 / 269.295ms**，最坏 **308.090ms**，全部低于 2000ms；JSON、CSV 与 SHA-256 清单归档至 `../../evidence/reference/7f9a0a3/b4-windows/`。该证据不含人工 Explorer 双击、录屏或人工签收，且不证明首帧已绘制或人工可交互，`physical_acceptance_evidence_complete=false`、`recording_included=false`、`human_signoff_complete=false`，因此 B4 正式验收与 T4-05 / M4 仍不关闭。
+2026-11-30 使用 `tools/measure_windows_startup.py` 对绑定 `7f9a0a3` 代码基线的 release EXE 执行 B4 自动窗口可见性补测。ShellExecute 到 Win32 可见主窗口的 5 次耗时为 **308.090 / 255.592 / 277.563 / 246.809 / 269.295ms**，最坏 **308.090ms**，全部低于 2000ms；JSON、CSV 与 SHA-256 清单归档至 `../../evidence/reference/7f9a0a3/b4-windows/`。该证据不含人工 Explorer 双击、录屏或人工签收，且不证明首帧已绘制或人工可交互，`physical_acceptance_evidence_complete=false`、`recording_included=false`、`human_signoff_complete=false`，按 DEC-09，B4 判据为该自动计时与入口代理，人工双击登记为 CO-07。
 
-2026-11-30 中文字体修复（`466c399`）后，对新的 release EXE（SHA-256 `9e1cde06…`）以同一命令重测 B4 自动窗口可见性：5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，全部低于 2000ms；JSON 记录 `code_commit=466c399…`、`tracked_worktree_clean=true`，证据归档至 `../../evidence/reference/466c399/b4-windows/`。该证据同样不含人工双击、录屏或签收，B4 正式验收与 T4-05 / M4 仍不关闭。
+2026-11-30 中文字体修复（`466c399`）后，对新的 release EXE（SHA-256 `9e1cde06…`）以同一命令重测 B4 自动窗口可见性：5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，全部低于 2000ms；JSON 记录 `code_commit=466c399…`、`tracked_worktree_clean=true`，证据归档至 `../../evidence/reference/466c399/b4-windows/`。该证据同样不含人工双击、录屏或签收，B4 判据按 DEC-09 由该自动计时承担。
 
-2026-12-01 对含 `F9` 帧计复位的 release EXE（SHA-256 `086d12a6…`，22,965,760 字节）以同一命令第三次重测 B4 自动窗口可见性：5 次耗时为 **598.029 / 230.976 / 255.034 / 227.342 / 238.712ms**，最坏 **598.029ms**、均值 **310.019ms**，全部低于 2000ms；JSON 记录 `code_commit=cc273b7…`、`tracked_worktree_clean=true`、`binary_sha256=086d12a6…`，证据归档至 `../../evidence/reference/cc273b7/b4-windows/`。该证据同样不含人工双击、录屏或签收，B4 正式验收与 T4-05 / M4 仍不关闭。
+2026-12-01 对含 `F9` 帧计复位的 release EXE（SHA-256 `086d12a6…`，22,965,760 字节）以同一命令第三次重测 B4 自动窗口可见性：5 次耗时为 **598.029 / 230.976 / 255.034 / 227.342 / 238.712ms**，最坏 **598.029ms**、均值 **310.019ms**，全部低于 2000ms；JSON 记录 `code_commit=cc273b7…`、`tracked_worktree_clean=true`、`binary_sha256=086d12a6…`，证据归档至 `../../evidence/reference/cc273b7/b4-windows/`。该证据同样不含人工双击、录屏或签收，B4 判据按 DEC-09 由该自动计时承担。
+
+2026-12-01 按 DEC-09 在 DEC-06 参考机、代码基线 `cc273b7`（文档提交 `6962f4c`）执行 B1—B5 全量自动验收，五项全部在阈值内：B1 mean / peak **1.409 / 4.994ms**（三相位峰值 2.311 / 4.994 / 2.138ms，`dropped_over_10ms=0`）、B2 中位数 **822.260ms**、B3 核心解析 **8.020ms** / GUI 首帧累计 **105.840ms**、B4 入口代理 **379.961ms**、B5 RSS **316,813,312 字节（302.13MiB）**。`summary.json` 记录 `reference_machine=true`、`dirty_worktree=true`、`physical_window_measured=false`、`human_signoff_complete=false`、`human_signoff_required=false`；`environment.json` 记录 `is_reference_machine=true`、`po_approved_reference_deviation=true`、`matches_nfr_03=false`，采集时未提交改动仅为结项材料与工装脚本；首次采集与 criterion 构建并发，B1 峰值 **20.131ms** 判 `proxy_within_budget=false`，静默复跑 `runtime_bench b1` 三次得 4.896 / 10.160 / 5.382ms 证明为负载污染而非回归，遂以 `-SkipBuild` 整套重采；判定采用干净一轮，但首轮失败 JSON 与三次复跑 JSON 一并归档于 `diagnostics/`，不删不利样本。70 个文件与 69 项 SHA-256 归档至 `../../evidence/reference/cc273b7/acceptance/`，`sha256sum -c` 全部通过。与 `5ac3f81` 基线（B1 peak 3.652ms）相比，本基线 50% 相位峰值升至 4.994ms，归因于内嵌 Noto Sans SC 的字形装配开销，仍在 16ms 预算内。B1 的 GPU 真实呈现帧时延与 B4 的物理 Explorer 双击手势无法自动测量，按 DEC-09 登记为已接受限制 CO-06 / CO-07，T4-05 / M4 由此关闭。该轮 `b1-proxy.json` 与 `b4-proxy.json` 的 `acceptance` 字段仍沿用 DEC-09 前的「requires physical-window human sign-off」Rust 侧文案，判定口径以 `summary.json` 的 `acceptance_basis` 为准；`b4-proxy.json` 的 `window_presented_measured=false` 亦如实保留。
 
 ## 4. 功能与回归覆盖
 
@@ -217,31 +222,33 @@ Run `46369109365` / `e49fd30` 曾暴露出归档校验之外的两项跨平台�
 - T4-05 / M4 外部证据缺口；
 - D-09、D-12、TX-04 OQ ③；
 - 001 侧伴随缺口 1—5；
-- 发布、合规、物理签收与归档缺口。
+- BG-04 发布归档缺口（B1—B5 验收已按 DEC-09 由参考机自动判据关闭，人工签收取消）。
 
 详细状态见 `06-defects-and-risks.md`。本报告不虚构已修复 Bug 总数，因为仓库未建立统一缺陷编号和完整历史台账。
 
 ## 6. 风险与限制
 
-1. Ubuntu CI 已确认当前提交的跨平台自动回归；B4 自动窗口可见性补测达标，但 B1 真实呈现、B4 人工双击/录屏与参考机型人工签收仍未确认。
+1. Ubuntu CI 已确认当前提交的跨平台自动回归；B1—B5 与 B4 窗口可见性由 DEC-09 参考机自动工装判定达标，人工签收按 PO 决定取消。
 2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
-3. 无头 GUI 未覆盖真实 DPI、GPU 呈现和鼠标手感；中文字体已内嵌并新增字形回归，物理窗口抓图确认中文标签正常，但 DPI / 字体组合的人工签收仍未完成。
+3. 无头 GUI 未覆盖真实 DPI、GPU 呈现和鼠标手感；中文字体已内嵌并新增字形回归，物理抓图确认中文标签正常。DEC-09 起该类人工签收取消，无法自动测量的 GPU 呈现帧时延与物理双击手势登记为 CO-06 / CO-07。
 4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
-5. 正式证据必须绑定最终归档提交 SHA；777 条 Rust 结果已在 Run `46560336526` / `cc273b7` 的 Windows CI 日志中复现（代码基线 `cc273b7`），归档时同时记录最终文档提交。
+5. 正式证据必须绑定最终归档提交 SHA；777 条 Rust 结果已在 Run `46564275274` / `6962f4c` 与 `46560336526` / `cc273b7` 的 Windows CI 日志中复现（代码基线 `cc273b7`），归档时同时记录最终文档提交。
 
 ## 7. 测试结论
 
-本地自动门禁与 Ubuntu CI 全部通过，未发现阻断性自动回归失败。项目仍缺少 B1 真实呈现、B4 人工双击/录屏以及 B1—B5 人工签收，因此：
+本地自动门禁、Ubuntu CI 与参考机 B1—B5 自动验收全部通过，未发现阻断性自动回归失败。按 DEC-09，B1 真实呈现与 B4 人工双击改由同一工装自动读数判定，人工签收取消，因此：
 
-- 可以确认当前约定功能范围已完成并通过本地自动验证；
-- 不能确认 T4-05 / M4 已验收；
-- 不能据此签署正式结项报告。
+- 可以确认约定功能范围已完成，并通过本地与公共 CI 自动验证；
+- T4-05 / M4 已按 DEC-09 的参考机自动判据验收关闭（B1—B5 五项达标，证据 `../../evidence/reference/cc273b7/acceptance/`）；
+- 正式结项仍需先完成 BG-04 发布归档（版本号、Tag、程序包、源码包与最终校验和），该步骤需 PO 单独授权。
 
 ## 8. 审核
+
+> 按 DEC-09，人工签字已取消：下表意见栏记录自动化证据的复核结论，签字栏不再要求手写；正式结项仍需 PO 在 BG-04 归档完成后给出书面确认。
 
 | 角色 | 意见 | 签字 | 日期 |
 |---|---|---|---|
 | 测试执行人 | 本机结果如实记录 |  |  |
-| 测试负责人 | 待审核 |  |  |
+| 测试负责人 | 本机自动门禁、Ubuntu CI 与参考机自动验收证据已复核，判定按 DEC-09 生效 | 自动工装（不手写签字） | 2026-12-01 |
 | 开发负责人 | 待审核 |  |  |
 | 验收方代表 | 待外部证据齐备后审核 |  |  |

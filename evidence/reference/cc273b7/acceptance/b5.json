@@ -1,0 +1,19 @@
+{
+  "baseline_rss_bytes": 26628096,
+  "benchmark": "B5",
+  "connected_signals": 1011,
+  "cycles": 10000,
+  "final_cycle": 10000,
+  "history_capacity_per_signal": 10000,
+  "includes_applied_snapshot": true,
+  "max_changes_on_a_signal": 10000,
+  "mode": "app_rss_sampler_sysinfo_process_rss",
+  "peak_sampled_rss_bytes": 316813312,
+  "rss_after_run_bytes": 316813312,
+  "rss_after_vector_load_bytes": 45166592,
+  "rss_limit_bytes": 524288000,
+  "signals_at_capacity": 1,
+  "simulation_ms": 983.0415,
+  "total_change_points": 912179,
+  "within_rss_budget": true
+}

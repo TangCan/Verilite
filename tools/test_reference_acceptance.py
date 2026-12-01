@@ -140,6 +140,43 @@ $value = Resolve-ReferenceMachineStatus -MatchesNfr03 ([bool]::Parse($MatchesNfr
 """
 
 
+SUMMARY_RUNNER = r"""param(
+    [string]$Collector
+)
+$ErrorActionPreference = "Stop"
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(
+    $Collector, [ref]$tokens, [ref]$errors
+)
+if ($errors.Count -gt 0) {
+    throw "Collector has PowerShell parse errors: $($errors -join '; ')"
+}
+$assignment = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+        $node.Left.VariablePath.UserPath -eq "summary"
+}, $true)
+if ($null -eq $assignment) {
+    throw "Collector is missing the `$summary assignment"
+}
+$commit = "0123456789abcdef"
+$dirty = $false
+$referenceEnvironment = [pscustomobject]@{ is_reference_machine = $true }
+$b1 = [pscustomobject]@{
+    overall = [pscustomobject]@{ mean_ms = 1.5; peak_ms = 2.5 }
+    proxy_within_budget = $true
+}
+$b3 = [pscustomobject]@{ time_to_first_frame_ms = 3.5; proxy_within_budget = $true }
+$b5 = [pscustomobject]@{ rss_after_run_bytes = 1048576; within_rss_budget = $true }
+$b4 = [pscustomobject]@{ main_to_first_ui_ms = 4.5; proxy_within_budget = $true }
+$b2MedianMs = 5.5
+$b3CoreMedianMs = 6.5
+Invoke-Expression $assignment.Extent.Text
+[Console]::Out.Write(($summary | ConvertTo-Json -Compress -Depth 5))
+"""
+
+
 class ReferenceAcceptanceCollectorTests(unittest.TestCase):
     def run_helper(self, command_body, allow_empty=False):
         self.assertIsNotNone(POWERSHELL, "PowerShell is required for the collector regression")
@@ -267,6 +304,31 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
                 arguments.append("-PoApprovedReferenceDeviation")
             return subprocess.run(
                 arguments,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+                check=False,
+            )
+
+    def run_summary(self):
+        self.assertIsNotNone(POWERSHELL, "PowerShell is required for the collector regression")
+        with tempfile.TemporaryDirectory(prefix="verilite-reference-summary-") as tmp:
+            runner = Path(tmp) / "runner.ps1"
+            runner.write_text(SUMMARY_RUNNER, encoding="utf-8")
+            return subprocess.run(
+                [
+                    POWERSHELL,
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(runner),
+                    "-Collector",
+                    str(COLLECTOR),
+                ],
                 cwd=ROOT,
                 capture_output=True,
                 text=True,
@@ -446,6 +508,22 @@ class ReferenceAcceptanceCollectorTests(unittest.TestCase):
         self.assertTrue(status["po_approved_reference_deviation"])
         self.assertTrue(status["is_reference_machine"])
         self.assertIn("PO-approved deviation", status["reference_basis"])
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
+    def test_summary_reports_dec09_automated_criteria_without_claiming_physical_proof(self):
+        result = self.run_summary()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertFalse(summary["physical_window_measured"])
+        self.assertFalse(summary["human_signoff_complete"])
+        self.assertFalse(summary["human_signoff_required"])
+        self.assertIn("DEC-09", summary["acceptance_basis"])
+        self.assertIn("001", summary["acceptance_basis"])
+        for unmeasured in ("GPU present-frame latency", "double-click gesture"):
+            self.assertIn(unmeasured, summary["acceptance"])
+        self.assertNotIn("remain required", json.dumps(summary))
+        self.assertEqual(summary["b1_proxy_peak_ms"], 2.5)
+        self.assertEqual(summary["b4_proxy_ms"], 4.5)
 
     @unittest.skipUnless(POWERSHELL, "PowerShell is required for the collector regression")
     def test_command_record_matches_all_skip_switch_combinations(self):

@@ -1,0 +1,22 @@
+﻿{
+    "commit":  "6962f4cee31b7c3504eb53eb3cc5227e549e9e7b",
+    "dirty_worktree":  true,
+    "reference_machine":  true,
+    "b1_proxy_mean_ms":  1.4086110591888428,
+    "b1_proxy_peak_ms":  4.99399995803833,
+    "b1_proxy_within_budget":  true,
+    "b2_median_ms":  822.2598,
+    "b2_within_budget":  true,
+    "b3_core_median_ms":  8.020181111111111,
+    "b3_gui_first_frame_ms":  105.8402,
+    "b3_proxy_within_budget":  true,
+    "b4_proxy_ms":  379.9611,
+    "b4_proxy_within_budget":  true,
+    "b5_rss_bytes":  316813312,
+    "b5_within_budget":  true,
+    "physical_window_measured":  false,
+    "human_signoff_complete":  false,
+    "human_signoff_required":  false,
+    "acceptance_basis":  "DEC-09 (PO 2026-12-01): automated reference-machine measurement is the acceptance criteria; human sign-off cancelled; deviates from 001 v0.5.13 section 10 OQ-97 stage-4 human acceptance wording",
+    "acceptance":  "automated criteria only; GPU present-frame latency for B1 and the physical Explorer double-click gesture for B4 remain unmeasured and are registered as accepted v0.1.0 limitations"
+}

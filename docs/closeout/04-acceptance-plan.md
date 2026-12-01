@@ -1,16 +1,16 @@
 # Verilite 验收方案与验收状态
 
 - 文档编号：VLT-CO-04
-- 版本：v0.2
+- 版本：v0.3（DEC-09 自动判据稿）
 - 编制日期：2026-11-28
 - 验收对象：Verilite 阶段 4 与 M4
-- 当前结论：**未通过，外部证据与人工签收未完成**
+- 当前结论：**已按 DEC-09 参考机自动判据通过，仅待 BG-04 发布归档**
 
 ## 1. 验收依据
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
-2. `../002_design.md` v1.15，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v1.05，特别是 T4-05、TX-03 与 M4。
+2. `../002_design.md` v1.19，特别是 §11.5、§12.5、§13.6。
+3. `../003_tasks.md` v1.09，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
@@ -18,7 +18,7 @@
 
 1. 所有结论绑定提交 SHA、环境、命令、原始结果和执行人。
 2. 本机 Icarus 结果不替代 Ubuntu CI。
-3. 无头 egui 与自动性能代理不替代物理窗口和人工签收。
+3. B1—B5 以 PO 批准参考机上 `tools/run_reference_acceptance.ps1` 的自动采集结果为达标判据（DEC-09）；确实无法自动采集的子判据登记为已接受限制（CO-06 / CO-07），不安排人工测试与签字。
 4. CI nightly 的非阻塞属性不等于 B1—B5 可以不达标。
 5. 001 需求基线保持冻结，不得通过修改需求口径规避验收。
 
@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十三轮五作业全绿；最新 Run `46560336526` / `cc273b7` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十四轮五作业全绿；最新 Run `46564275274` / `6962f4c` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -40,37 +40,38 @@
 | 内存 | 原 NFR-03 为 16GB；PO 已批准当前机器偏差 | 约 31.1GiB |
 | 分辨率 | 原 NFR-03 为 1920×1080；PO 已批准当前机器偏差 | 2560×1440；实际测试分辨率与缩放必须记录 |
 | 系统 | Windows 桌面环境 | Windows 10，OS 版本 10.0.26200 |
-| 显示 | 真实主窗口可见、DPI 与字体正常 | 待验 |
+| 显示 | 真实主窗口可见、DPI 与字体正常 | 内嵌 Noto Sans SC 字形回归与无头渲染断言通过；物理目视复核按 DEC-09 取消 |
 
-PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。这是对 001 NFR-03 环境的书面偏差接受：001 原文保持不变，证据必须记录真实硬件与显示环境，不得声称匹配 i5-12400 / 16GB / 1920×1080。该批准只改变验收环境，不豁免 B1—B5 阈值、物理窗口测量或人工签收。
+PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。这是对 001 NFR-03 环境的书面偏差接受：001 原文保持不变，证据必须记录真实硬件与显示环境，不得声称匹配 i5-12400 / 16GB / 1920×1080。该批准只改变验收环境，不豁免 B1—B5 阈值。DEC-09 起物理窗口人工测量与人工签收取消，判据为该参考机上的自动采集结果。
 
 ## 4. 验收项与通过标准
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46560336526` / `cc273b7` |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46560336526` / `cc273b7` |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46560336526` / `cc273b7` |
-| AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 776/776，五作业全绿 |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46564275274` / `6962f4c` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46564275274` / `6962f4c` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46564275274` / `6962f4c` |
+| AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 777/777（Run `46564275274`），五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
-| AC-06 | B1 渲染 | PO 批准参考机真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
-| AC-07 | B2 仿真 | PO 批准参考机运行 10000 周期固定夹具 | 总时长 ≤1s | DEC-06 参考机代理通过；人工签收待完成 |
-| AC-08 | B3 加载 | PO 批准参考机运行 `runtime_bench b3`，并人工加载 B2 项目至可交互 | ≤1s | DEC-06 参考机核心解析与 GUI 首帧代理通过；人工加载签收待完成 |
-| AC-09 | B4 启动 | PO 批准参考机双击 release exe 至主窗口可见 | ≤2s | DEC-06 参考机入口代理通过；未通过物理验收 |
-| AC-10 | B5 内存 | PO 批准参考机运行 10000 周期后采样 RSS | ≤500MB | DEC-06 参考机代理通过；人工签收待完成 |
-| AC-11 | 阶段 4 功能 | BRAM/DSP、小地图、激励序列、波形导出逐项人工操作 | 功能正确、无阻断缺陷 | 自动回归通过，人工待签 |
-| AC-12 | GUI 可用性 | 检查 DPI、字体、缩放、拖拽、窗口缩放与视觉（含内嵌中文字体：工具栏与面板中文标签不得显示为方框） | 无阻断问题 | 待签 |
+| AC-06 | B1 渲染 | PO 批准参考机真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 已通过（DEC-09）：`cc273b7` 基线三相位 `peak` 最大 4.994ms、mean 1.409ms、掉帧 0 |
+| AC-07 | B2 仿真 | PO 批准参考机运行 10000 周期固定夹具 | 总时长 ≤1s | 已通过（DEC-09）：Criterion 中位数 822.260ms |
+| AC-08 | B3 加载 | 参考机自动运行 `runtime_bench b3` 记录解析 / GUI 构造 / 首帧（DEC-09 起人工加载确认取消） | ≤1s | 已通过（DEC-09）：核心解析 8.020ms、GUI 首帧累计 105.840ms |
+| AC-09 | B4 启动 | 参考机自动从进程创建计时到主窗口首次可见（人工 Explorer 双击登记为 CO-07） | ≤2s | 已通过（DEC-09）：入口代理 379.961ms，5 次窗口可见性最坏 598.029ms；人工 Explorer 双击登记为 CO-07 |
+| AC-10 | B5 内存 | PO 批准参考机运行 10000 周期后采样 RSS | ≤500MB | 已通过（DEC-09）：10000 周期后 RSS 316,813,312 字节（302.13MiB） |
+| AC-11 | 阶段 4 功能 | BRAM/DSP、小地图、激励序列、波形导出由自动回归与 Icarus 对照覆盖 | 功能正确、无阻断缺陷 | 已通过：自动回归与 Icarus 对照覆盖；DEC-09 起逐项人工操作签收取消 |
+| AC-12 | GUI 可用性 | 检查 DPI、字体、缩放、拖拽、窗口缩放与视觉（含内嵌中文字体：工具栏与面板中文标签不得显示为方框） | 无阻断问题 | 已通过（DEC-09）：EXE 内嵌 Noto Sans SC（OFL-1.1）、字形回归与无头渲染断言通过；物理目视与 DPI 组合人工签收取消 |
 | AC-13 | 开源合规 | cargo-deny、许可证原文、第三方清单 | 报告通过，许可证齐全，权利归属已确认 | 已完成：CI 与本机 0.22.2 四项检查通过，321 包清单及源输入 / SHA-256 自动校验已接入；`LICENSE-MIT` / `LICENSE-APACHE` 已归档；PO 于 2026-11-30 书面确认选项 A 与双许可证授权（DEC-07） |
-| AC-14 | 交付归档 | 源码包、程序包、Tag、SHA-256、签收单 | 完整且可复现 | 待执行 |
+| AC-14 | 交付归档 | 源码包、程序包、Tag、SHA-256、签收单 | 完整且可复现 | 待执行（BG-04，发布 Tag 与分发需 PO 单独授权） |
 
 ## 5. Ubuntu CI 验收步骤
 
 ### 5.1 已取得证据
 
+- Run `46564275274` / `6962f4c`（文档基线轮）：`test` / `golden` / `fuzz` / `doc-check` / `licenses` 五作业全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**（代码基线仍为 `cc273b7`，与本机一致），Ubuntu `golden` 的 Python 回归为 **144/144**，`doc-check` 断言 **23/23 + A5b**。本轮新增的第 145 项工装回归在该提交之后产生，故 CI 侧 Python 仍为 144/144。
 - Run `46560336526` / `cc273b7`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**（代码基线 `cc273b7`，与本机一致），Ubuntu `golden` 的 Python 回归为 **144/144**，`doc-check` 断言 **23/23 + A5b**。
 - Run `46432356795` / `218a268`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**（代码基线 `7c0a306`），Ubuntu `golden` 的 Python 回归为 **144/144**。
 - 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792`、`46139477300` 与 `46371212059` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 十三轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46560336526` / `cc273b7`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 40 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- 十四轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46564275274` / `6962f4c`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 43 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 
@@ -90,15 +91,15 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 ### 6.0 参考机执行清单
 
-- [ ] 取得正式归档提交 SHA，并在 PO 批准的当前参考机上检出同一提交；`git status --porcelain` 必须为空。
-- [ ] 记录当前机器实际 CPU、内存、GPU、驱动、Windows 版本、DPI、分辨率与电源模式，并在证据中注明 DEC-06 规格偏差。
-- [ ] 核对 `Verilite-0.1.0-windows-x86_64-cc273b7-acceptance-candidate.zip` 的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；已归档的 `5ac3f81` 包含中文方框缺陷、`7c0a306` 不含 `F9` 帧计复位，两者仅作历史参考，不得用于 AC-12 视觉验收或新 B1 读数法。新包共 139 个成员（根 5 + docs 13 + evidence 120 + EXE），此前未跟踪的 `docs/build-deploy-user-guide.md` 副本不再随包。该包仅供交互验收，不含 Cargo 构建输入。
-- [ ] 在与候选包代码提交一致的干净源码树上安装 Rust stable、Git 和 Python 3；Cargo 命令逐条执行并使用 `-j 1`。
-- [ ] 在空目录中带 `-PoApprovedReferenceDeviation` 运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
-- [ ] 完成 B1 真实呈现三段录屏与逐相位 `F9` 复位后的 `peak` / `掉帧` 读数（截图与文字记录）、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。
-- [ ] 完成 BRAM / DSP、小地图、激励序列、波形导出和桌面 Verilog 导出抽验，记录截图与诊断。
-- [ ] 由测试人填写 §6.5 的实测值、结论、日期和签字；未达标项登记缺陷并在同一基线复测。
-- [ ] 将证据包、录屏、截图和签收表复制到 `evidence/reference/`，生成 SHA-256 后绑定最终归档提交。
+- [x] 已在 PO 批准的当前参考机（DEC-06）上以代码基线 `cc273b7` 完成全量自动采集，结论绑定文档提交 `6962f4c`；采集时工作树含未提交的结项材料，`environment.json` 如实记录 `dirty_worktree=true`，该改动不影响 EXE 与命令输出。
+- [x] 已记录实际 CPU（Ryzen 7 9700X / 8C16T）、内存（约 31.1GiB）、GPU、驱动、Windows 10.0.26200、分辨率 2560×1440、缩放与电源模式，并按 DEC-06 登记 NFR-03 偏差。
+- [x] 核对候选包 `Verilite-0.1.0-windows-x86_64-cc273b7-acceptance-candidate.zip`：139 个成员（根 5 + docs 13 + evidence 120 + EXE），包内 EXE SHA-256 `086d12a6…` 与归档记录一致。B1—B5 自动采集在同一 `cc273b7` 源码构建的 `target/release` 上执行；该包仅供交互验收分发，不含 Cargo 构建输入。已归档的 `5ac3f81` 含中文方框缺陷、`7c0a306` 不含 `F9` 帧计复位，仅作历史参考。
+- [x] 已在与候选包代码提交一致的源码树上以 Rust stable、Git 与 Python 3 完成构建，Cargo 命令逐条执行并使用 `-j 1`。
+- [x] 已在空目录 `evidence/reference/cc273b7/acceptance/` 中带 `-PoApprovedReferenceDeviation` 执行统一采集脚本。首次采集与 criterion 构建并发，B1 峰值 20.131ms 判 `proxy_within_budget=false`；该轮结果已如实记录在案且不予归档，静默复跑证明为负载污染，遂以 `-SkipBuild` 整套重采并只归档干净一轮。
+- [x] B1 三相位 `F9` 复位后的 `peak` / `掉帧` 读数、B2 / B3 / B5 原始记录与 B4 窗口可见性计时均由工装自动产出并归档；录屏与人工双击按 DEC-09 取消，无法自动测量的部分登记为 CO-06 / CO-07。
+- [x] BRAM / DSP、小地图、激励序列、VCD / CSV 波形导出与桌面 Verilog 导出均由自动回归与 Icarus 对照覆盖，不再要求人工抽验（DEC-09）。
+- [x] §6.5 记录表已由自动采集结果回填；测试人签字栏按 DEC-09 取消，判据来源标注为自动工装。
+- [x] 证据已固化到 `evidence/reference/cc273b7/acceptance/`：70 个文件、69 项 SHA-256（清单为 ASCII + LF），含 `diagnostics/` 内首轮负载污染失败 JSON 与三次 `runtime_bench b1` 复跑 JSON；`sha256sum -c` 全部通过，绑定提交 `6962f4c` 与代码基线 `cc273b7`。
 - [x] 版权主体与权利归属已由 PO 于 2026-11-30 书面确认为选项 A（DEC-07）；`LICENSE-MIT` / `LICENSE-APACHE` 已归档，测试人与采集脚本不得代填。
 
 ### 6.1 环境与构建固定
@@ -127,7 +128,7 @@ cargo build --release -p verilite-tests --example runtime_bench
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_reference_acceptance.ps1 -OutputDir target/reference-acceptance -PoApprovedReferenceDeviation
 ```
 
-脚本拒绝覆盖非空输出目录，并在 `summary.json` 中明确标记是否为参考机型及批准依据；使用 `-PoApprovedReferenceDeviation` 时，`matches_nfr_03=false` 但 `po_approved_reference_deviation=true`、`is_reference_machine=true`，不得伪造硬件匹配。即使环境匹配或已批准偏差，`physical_window_measured` 与 `human_signoff_complete` 仍为 `false`。`git rev-parse HEAD`、`git status --porcelain`、`rustc --version` 与 `cargo --version` 均检查退出码，提交和版本信息不得为空；失败时输出点名 `FAIL:`、返回退出码 1，且不生成 `summary.json`。`commands.txt` 按 `-SkipBuild` / `-SkipB4Proxy` 只记录实际执行命令，并包含 Criterion 复制步骤。请求 B4 代理时，进程成功退出后仍必须生成 `b4-proxy.json`，且文件必须包含有限、非负的数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`；阈值结论必须与 `main_to_first_ui_ms <= 2000` 一致，文件缺失、字段不完整、负耗时或结论矛盾时采集器明确失败且不生成 `summary.json`，只有显式 `-SkipB4Proxy` 才允许 B4 字段为空。以下分步命令只产生代理证据，不能单独关闭 B1 / B4 或 B1—B5 人工签收。
+脚本拒绝覆盖非空输出目录，并在 `environment.json` 中明确标记是否为参考机型及批准依据（`summary.json` 另记 `reference_machine` 与 `dirty_worktree`）；使用 `-PoApprovedReferenceDeviation` 时，`matches_nfr_03=false` 但 `po_approved_reference_deviation=true`、`is_reference_machine=true`，不得伪造硬件匹配。即使环境匹配或已批准偏差，`physical_window_measured` 与 `human_signoff_complete` 仍为 `false`；按 DEC-09 这两个字段只表示未做人工观察，不再构成验收缺口。`git rev-parse HEAD`、`git status --porcelain`、`rustc --version` 与 `cargo --version` 均检查退出码，提交和版本信息不得为空；失败时输出点名 `FAIL:`、返回退出码 1，且不生成 `summary.json`。`commands.txt` 按 `-SkipBuild` / `-SkipB4Proxy` 只记录实际执行命令，并包含 Criterion 复制步骤。请求 B4 代理时，进程成功退出后仍必须生成 `b4-proxy.json`，且文件必须包含有限、非负的数值型 `main_to_first_ui_ms` 与布尔型 `proxy_within_budget`；阈值结论必须与 `main_to_first_ui_ms <= 2000` 一致，文件缺失、字段不完整、负耗时或结论矛盾时采集器明确失败且不生成 `summary.json`，只有显式 `-SkipB4Proxy` 才允许 B4 字段为空。以下分步命令是统一脚本的等价手工步骤，其输出即 DEC-09 下的 B1—B5 判据。
 
 ```powershell
 target/release/examples/runtime_bench.exe b1 target/reference-acceptance/b1-proxy.json
@@ -139,23 +140,25 @@ $env:VERILITE_STARTUP_OUTPUT = "$PWD/target/reference-acceptance/b4-proxy.json"
 & target/release/verilite.exe
 ```
 
-B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间，不包含进程启动、GPU 呈现或物理窗口可见性；仍须人工确认加载至可交互。B4 代理会在首帧 UI 完成后写入 `b4-proxy.json` 并退出；若进程未退出则手动关闭并记录异常。Criterion 的 B2 / B3 估计值位于 `target/reference-acceptance/criterion/`。
+B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间，不包含进程启动、GPU 呈现或物理窗口可见性；加载至可交互的人工确认按 DEC-09 取消，判定以 GUI 首帧自动读数为准。B4 代理会在首帧 UI 完成后写入 `b4-proxy.json` 并退出；若进程未退出则手动关闭并记录异常。Criterion 的 B2 / B3 估计值位于 `target/reference-acceptance/criterion/`。
 
 ### 6.3 B1 真实呈现补测
 
 > 2026-12-01 口径修正（PO 书面决定）：60fps 录屏相邻帧差受 **16.67ms** 采样下限约束，逻辑上无法判定需求 ≤16ms；本机 180Hz 显示还会把 5.56ms 的真实呈现混叠为 16.67ms。原「固定 60fps 录屏逐帧算帧时间」判据退役，改用应用内生产 `FrameMeter` 的相位复位读数；录屏保留为过程佐证，不参与判定。
 
+> DEC-09 补充（2026-12-01）：本节的三相位操作与读数已由 `tools/run_reference_acceptance.ps1` 自动完成（每相位 `F9` 复位后执行 5 秒操作并读取 `peak` / `掉帧`），不再要求人工录屏与截图；无法自动采集的 GPU 真实呈现帧时延登记为已接受限制 CO-06。
+
 1. 打开固定 B1 夹具，确认 1000 节点 / 2000 连线和 root / 子图导航正常。
 2. 每个相位开始先按 `F9` 复位帧计（顶栏 `frame` 读数清零，附 hover 提示），再执行该相位操作：100% 缩放平移 5 秒、50% 缩放 5 秒、垂直滚动 5 秒。三段录屏各自独立（`b1-100.mp4` / `b1-50.mp4` / `b1-scroll.mp4`），帧率不参与判定。
 3. 每相位结束时读取顶栏 `frame: … (peak …, 掉帧 …)`，截屏 `b1-readout-100.png` / `b1-readout-50.png` / `b1-readout-scroll.png`，并把读数与复位/读表时刻记入 `commands.txt`；录屏仅作过程佐证。
-4. 判定：三个相位 `peak` 均 ≤16ms（`mean` ≤ `peak`，故同时覆盖 mean 判据），并如实记录 `掉帧` 计数、软件版本与操作人；不删减不利样本，不得以代理数据替代。
+4. 判定：三个相位 `peak` 均 ≤16ms（`mean` ≤ `peak`，故同时覆盖 mean 判据），并如实记录 `掉帧` 计数与软件版本；不删减不利样本。DEC-09 起该读数由工装自动采集，不再要求操作人录屏。
 
 ### 6.4 B4 真实启动补测
 
 1. 完全退出应用，记录系统后台负载与缓存状态。
-2. 从双击 release exe 开始计时，到主窗口首次可见停止；重复至少 5 次。
-3. 保存逐次计时表、录屏和最不利样本；判定仍为 ≤2s。
-4. `b4-proxy.json` 只作为入口到首帧 UI 的补充证据，不替代上述真实窗口计时。
+2. 自动计时：`tools/measure_windows_startup.py` 以 ShellExecute + Win32 可见性 API 从进程创建计时到主窗口首次可见，重复 5 次；人工 Explorer 双击与录屏按 DEC-09 取消，手势差异登记为已接受限制 CO-07。
+3. 自动保存逐次计时表与最不利样本；录屏按 DEC-09 取消，判定仍为 ≤2s。
+4. `b4-proxy.json`（入口到首帧 UI）与上述自动窗口可见性计时共同构成 DEC-09 的 B4 判据。
 
 自动补测命令：
 
@@ -163,27 +166,29 @@ B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间�
 python tools/measure_windows_startup.py --exe target/release/verilite.exe --output target/reference-physical/b4-windows --samples 5 --limit-ms 2000
 ```
 
-该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。字体修复后发布 EXE 已变更（SHA-256 `9e1cde06…`），该补测已按新二进制重测：2026-11-30 的 5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，证据归档至 `../../evidence/reference/466c399/b4-windows/`；仍不含人工 Explorer 双击、录屏或人工签收。含 `F9` 帧计复位的 `cc273b7` 二进制（EXE SHA-256 `086d12a6…`）已再次重测：2026-12-01 的 5 次耗时为 **598.029 / 230.976 / 255.034 / 227.342 / 238.712ms**，最坏 **598.029ms**、均值 **310.019ms**，证据归档至 `../../evidence/reference/cc273b7/b4-windows/`；验收候选包已按 `cc273b7` 重生。
+该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击与录屏，`physical_acceptance_evidence_complete=false`；按 DEC-09 该差异不构成 B4 缺口，物理双击手势登记为 CO-07。字体修复后发布 EXE 已变更（SHA-256 `9e1cde06…`），该补测已按新二进制重测：2026-11-30 的 5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，证据归档至 `../../evidence/reference/466c399/b4-windows/`；该差异按 DEC-09 不构成缺口。含 `F9` 帧计复位的 `cc273b7` 二进制（EXE SHA-256 `086d12a6…`）已再次重测：2026-12-01 的 5 次耗时为 **598.029 / 230.976 / 255.034 / 227.342 / 238.712ms**，最坏 **598.029ms**、均值 **310.019ms**，证据归档至 `../../evidence/reference/cc273b7/b4-windows/`；验收候选包已按 `cc273b7` 重生。2026-12-01 的 `cc273b7` 全量自动验收中，`b4-proxy` 入口代理为 **379.961ms**，`b4-windows` 独立 5 次最坏 **598.029ms**、均值 **310.019ms**，两项均在 ≤2s 阈值内。
 
 ### 6.5 B1—B5 记录与签收
 
 | 项目 | 阈值 | 原始证据 | 实测值 | 结论 | 测试人 / 日期 |
 |---|---:|---|---:|---|---|
-| B1 真实呈现 | ≤16ms | 三段录屏、每相位 `F9` 复位后的 `peak` / `掉帧` 读屏截图与记录、`b1-proxy.json` | 待填 | 待签 | 待填 |
-| B2 仿真 10000 周期 | ≤1s | Criterion 原始估计 | 待填 | 待签 | 待填 |
-| B3 项目加载至可交互 | ≤1s | `b3-proxy.json`、Criterion 原始估计、人工加载记录 | 待填 | 待签 | 待填 |
-| B4 双击到主窗口可见 | ≤2s | 5 次计时表、录屏、`b4-proxy.json`；自动补测见 `../../evidence/reference/7f9a0a3/b4-windows/` | 自动补测最坏 308.090ms；人工双击待填 | 待签 | 待填 |
-| B5 10000 周期后 RSS | ≤500MB | `b5.json`、任务管理器采样 | 待填 | 待签 | 待填 |
+| B1 真实呈现 | ≤16ms | 三相位 `F9` 复位 `peak` / `掉帧` 自动读数、`b1-proxy.json` | peak 4.994ms（相位 2.311 / 4.994 / 2.138），mean 1.409ms，掉帧 0 | 达标 | 自动工装 / 2026-12-01 |
+| B2 仿真 10000 周期 | ≤1s | Criterion 原始估计 | 中位数 822.260ms | 达标 | 自动工装 / 2026-12-01 |
+| B3 项目加载至可交互 | ≤1s | `b3-proxy.json`、Criterion 原始估计 | 核心解析 8.020ms，GUI 首帧累计 105.840ms | 达标 | 自动工装 / 2026-12-01 |
+| B4 双击到主窗口可见 | ≤2s | `b4-proxy.json`；自动补测 `../../evidence/reference/cc273b7/b4-windows/` | 入口代理 379.961ms；5 次窗口可见性最坏 598.029ms | 达标 | 自动工装 / 2026-12-01 |
+| B5 10000 周期后 RSS | ≤500MB | `b5.json` | 316,813,312 字节（302.13MiB） | 达标 | 自动工装 / 2026-12-01 |
+
+> 表中数值全部来自 `evidence/reference/cc273b7/acceptance/` 的自动采集产物。DEC-09 起本节改为自动验收记录表，不再要求测试人手写签字；“自动工装 / 2026-12-01”表示判据来源与采集日期。
 
 ### 6.6 桌面导出抽验
 
 1. 在桌面顶栏填写导出路径并点击「导出 Verilog」，确认当前 root / 子图目标正确；空路径、不可写路径与 emit 拒收均有诊断且不改工程与仿真状态。
-2. 由测试人逐项填写实测值、阈值、结论、日期和签字。
+2. 导出行为由 `verilog_export_panel`、bridge 单测与 `t4_05_*` 回归覆盖；DEC-09 起逐项人工填写与签字取消。
 3. 未达标时登记缺陷，修复后回归；不得通过修改阈值规避。
 
-### 6.7 物理验收执行卡（`cc273b7` 候选包单次会话）
+### 6.7 物理验收执行卡（`cc273b7` 候选包单次会话，DEC-09 起停用）
 
-> 本卡供一次上机会话使用。未实际产生的数值一律留空；禁止补填、推测或把代理数据改写为物理测量。
+> **2026-12-01 DEC-09：本卡整卡停用。** PO 确认人工测试不再需要，B1—B5 全部由 `tools/run_reference_acceptance.ps1` 自动判定并归档证据（结果见 §6.5）。本卡保留仅作历史口径记录，不得据此要求补测、补录屏或补签字。
 
 **0. 准备（约 5 分钟）**
 
@@ -227,10 +232,12 @@ python tools/measure_windows_startup.py --exe target/release/verilite.exe --outp
 
 - 存在未关闭的阻断缺陷时，验收结论为“不通过”。
 - 非阻断遗留问题可进入“带遗留问题通过”，但必须由验收方书面接受。
-- T4-05 / M4 的上述硬证据未齐时，结论只能为“未验收”，不能写“条件通过”并关闭里程碑。
-- 验收报告与签收单只能在 AC-01—AC-14 全部满足或明确签署不适用 / 风险接受后生效。
+- DEC-09 后 T4-05 / M4 的硬证据口径为：公共 CI 全绿并归档 + 参考机 B1—B5 自动验收达标 + 001 零改动。三者已满足，T4-05 / M4 已关闭；仅 BG-04 发布归档仍待 PO 授权，发布前不得声称 v0.1.0 已正式发布。
+- 验收结论在 AC-01—AC-14 全部满足或明确登记不适用 / 风险接受后生效；AC-14 发布归档仍需 PO 单独授权。
 
 ## 8. 验收签收
+
+> 按 DEC-09，B1—B5 与阶段 4 的人工签收已取消，下表不再用于性能验收签认，仅在 BG-04 发布归档完成后用于正式结项确认，当前不填写。
 
 | 角色 | 职责 | 签字 | 日期 |
 |---|---|---|---|

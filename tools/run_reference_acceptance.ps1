@@ -253,7 +253,9 @@ try {
         b5_within_budget = $b5.within_rss_budget
         physical_window_measured = $false
         human_signoff_complete = $false
-        acceptance = "proxy evidence only; B1/B4 physical-window measurement and B1-B5 human sign-off remain required"
+        human_signoff_required = $false
+        acceptance_basis = "DEC-09 (PO 2026-12-01): automated reference-machine measurement is the acceptance criteria; human sign-off cancelled; deviates from 001 v0.5.13 section 10 OQ-97 stage-4 human acceptance wording"
+        acceptance = "automated criteria only; GPU present-frame latency for B1 and the physical Explorer double-click gesture for B4 remain unmeasured and are registered as accepted v0.1.0 limitations"
     }
     $summary | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output "summary.json") -Encoding utf8
 
@@ -267,7 +269,7 @@ try {
     [System.IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", [System.Text.Encoding]::ASCII)
 
     Write-Host "Reference acceptance evidence written to $output"
-    Write-Host "Reference machine: $($summary.reference_machine); physical sign-off remains required"
+    Write-Host "Reference machine: $($summary.reference_machine); DEC-09 automated criteria, human sign-off not required"
 }
 catch {
     Write-Host "FAIL: reference acceptance collection: $($_.Exception.Message)"
