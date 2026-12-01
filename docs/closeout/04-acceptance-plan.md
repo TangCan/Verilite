@@ -94,7 +94,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 - [ ] 核对 `Verilite-0.1.0-windows-x86_64-7c0a306-acceptance-candidate.zip` 的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；已归档的 `5ac3f81` 包含中文方框缺陷，仅作历史参考，不得用于 AC-12 视觉验收。该包仅供交互验收，不含 Cargo 构建输入。
 - [ ] 在与候选包代码提交一致的干净源码树上安装 Rust stable、Git 和 Python 3；Cargo 命令逐条执行并使用 `-j 1`。
 - [ ] 在空目录中带 `-PoApprovedReferenceDeviation` 运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
-- [ ] 完成 B1 真实呈现录屏与逐帧 CSV、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。
+- [ ] 完成 B1 真实呈现三段录屏与逐相位 `F9` 复位后的 `peak` / `掉帧` 读数（截图与文字记录）、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。
 - [ ] 完成 BRAM / DSP、小地图、激励序列、波形导出和桌面 Verilog 导出抽验，记录截图与诊断。
 - [ ] 由测试人填写 §6.5 的实测值、结论、日期和签字；未达标项登记缺陷并在同一基线复测。
 - [ ] 将证据包、录屏、截图和签收表复制到 `evidence/reference/`，生成 SHA-256 后绑定最终归档提交。
@@ -142,10 +142,12 @@ B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间�
 
 ### 6.3 B1 真实呈现补测
 
+> 2026-12-01 口径修正（PO 书面决定）：60fps 录屏相邻帧差受 **16.67ms** 采样下限约束，逻辑上无法判定需求 ≤16ms；本机 180Hz 显示还会把 5.56ms 的真实呈现混叠为 16.67ms。原「固定 60fps 录屏逐帧算帧时间」判据退役，改用应用内生产 `FrameMeter` 的相位复位读数；录屏保留为过程佐证，不参与判定。
+
 1. 打开固定 B1 夹具，确认 1000 节点 / 2000 连线和 root / 子图导航正常。
-2. 使用帧采集或高帧率录屏，执行 100% 缩放 5 秒、50% 缩放 5 秒、垂直滚动 5 秒。
-3. 从录屏逐帧计算实际呈现帧时间，保存录屏、采帧脚本和原始 CSV。
-4. 记录 mean、peak 与掉帧情况；判定仍为帧时间 ≤16ms，不删减不利样本。
+2. 每个相位开始先按 `F9` 复位帧计（顶栏 `frame` 读数清零，附 hover 提示），再执行该相位操作：100% 缩放平移 5 秒、50% 缩放 5 秒、垂直滚动 5 秒。三段录屏各自独立（`b1-100.mp4` / `b1-50.mp4` / `b1-scroll.mp4`），帧率不参与判定。
+3. 每相位结束时读取顶栏 `frame: … (peak …, 掉帧 …)`，截屏 `b1-readout-100.png` / `b1-readout-50.png` / `b1-readout-scroll.png`，并把读数与复位/读表时刻记入 `commands.txt`；录屏仅作过程佐证。
+4. 判定：三个相位 `peak` 均 ≤16ms（`mean` ≤ `peak`，故同时覆盖 mean 判据），并如实记录 `掉帧` 计数、软件版本与操作人；不删减不利样本，不得以代理数据替代。
 
 ### 6.4 B4 真实启动补测
 
@@ -166,7 +168,7 @@ python tools/measure_windows_startup.py --exe target/release/verilite.exe --outp
 
 | 项目 | 阈值 | 原始证据 | 实测值 | 结论 | 测试人 / 日期 |
 |---|---:|---|---:|---|---|
-| B1 真实呈现 | ≤16ms | 录屏、采帧 CSV、`b1-proxy.json` | 待填 | 待签 | 待填 |
+| B1 真实呈现 | ≤16ms | 三段录屏、每相位 `F9` 复位后的 `peak` / `掉帧` 读屏截图与记录、`b1-proxy.json` | 待填 | 待签 | 待填 |
 | B2 仿真 10000 周期 | ≤1s | Criterion 原始估计 | 待填 | 待签 | 待填 |
 | B3 项目加载至可交互 | ≤1s | `b3-proxy.json`、Criterion 原始估计、人工加载记录 | 待填 | 待签 | 待填 |
 | B4 双击到主窗口可见 | ≤2s | 5 次计时表、录屏、`b4-proxy.json`；自动补测见 `../../evidence/reference/7f9a0a3/b4-windows/` | 自动补测最坏 308.090ms；人工双击待填 | 待签 | 待填 |
@@ -187,7 +189,7 @@ python tools/measure_windows_startup.py --exe target/release/verilite.exe --outp
 1. 解压 `Verilite-0.1.0-windows-x86_64-7c0a306-acceptance-candidate.zip` 到无中文的短路径（建议 `D:\verilite-acceptance\7c0a306\`），先核对包外 `.sha256`，再在包根执行 `sha256sum -c SHA256SUMS.txt`。
 2. 建立证据目录 `evidence/reference/7c0a306/physical/`，本次会话所有原始文件只写入这里。
 3. 显示缩放固定 100%，关闭无关后台程序，把分辨率、缩放、后台负载记录到 `environment.txt`。
-4. 录屏使用 Xbox Game Bar（Win+Alt+R）或 OBS，固定 60fps；文件名约定：`ac12.mp4`、`b4-run1.mp4`…`b4-run5.mp4`、`b1-100.mp4`、`b1-50.mp4`、`b1-scroll.mp4`。
+4. 录屏使用 Xbox Game Bar（Win+Alt+R）或 OBS；帧率不参与 B1 判定，但须在 `environment.txt` 如实记录。文件名约定：`ac12.mp4`、`b4-run1.mp4`…`b4-run5.mp4`、`b1-100.mp4`、`b1-50.mp4`、`b1-scroll.mp4`。
 
 **1. AC-12 中文与视觉（约 5 分钟）**
 
@@ -204,9 +206,9 @@ python tools/measure_windows_startup.py --exe target/release/verilite.exe --outp
 **3. B1 真实呈现（约 20 分钟）**
 
 1. 将仓库 `verilite-tests/benches/data/b1.json` 复制进证据目录并记录 SHA-256；启动包内 EXE，在「project path」填入该路径，点「打开工程」。
-2. 确认 1000 节点 / 2000 连线及 root / 子图导航正常；分段录屏：100% 缩放平移 5 秒、50% 缩放 5 秒、垂直滚动 5 秒，每段独立文件，不删不利样本。
-3. 用固定版本 `ffprobe -show_frames -select_streams v` 把每段 `pts_time` 导出为 `b1-frames-*.csv`，按相邻帧差计算帧时间；`ffprobe -version` 与完整命令写入 `commands.txt`。记录 mean / peak / 超过 16ms 的帧数与软件版本。
-4. 本机目前无 `ffprobe`：可临时使用预编译 ffmpeg 便携版（把来源 URL、`ffmpeg -version` 与可执行文件 SHA-256 记入 `commands.txt`），或改为逐帧人工回放读数；两种方式都必须在 `commands.txt` 如实注明方法与限制，不得以代理数据替代。
+2. 确认 1000 节点 / 2000 连线及 root / 子图导航正常；分段录屏：100% 缩放平移 5 秒、50% 缩放 5 秒、垂直滚动 5 秒，每段独立文件，不删不利样本；帧率不参与判定。
+3. 每相位开始按 `F9` 复位帧计，执行该相位 5 秒操作后读取顶栏 `peak` / `掉帧` 并截屏 `b1-readout-*.png`；读数、复位与读表时刻、软件版本写入 `commands.txt`。
+4. 判定：三个相位 `peak` 均 ≤16ms；60fps 录屏相邻帧差在本机不可判定（采样下限 16.67ms，180Hz 另有混叠），已退役，不再导出 `pts_time` 或帧表。
 
 **4. B2 / B3 / B5（约 20 分钟）**
 

@@ -1,8 +1,8 @@
 # Verilite 设计文档
 
-**版本**：v1.16（与需求文档 v0.5.13 配套）
+**版本**：v1.17（与需求文档 v0.5.13 配套）
 **绑定需求版本**：v0.5.13
-**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；第十二轮公共 CI Run `46432356795` / `218a268` 五作业全绿，Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**，Ubuntu `golden` 自测 Python **144/144** 并独立完成 Icarus 文本与 VCD 三源对照（代码基线仍为 `7c0a306`）。PO 已批准当前机器作为正式参考机（DEC-06），干净 `5ac3f81` 基线的 B1—B5 自动代理全部达标；B4 新增 ShellExecute 到 Win32 主窗口可见补测，5 次最坏 **308.090ms**。Python 回归 **144/144**。B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收仍未取得，T4-05 / M4 保持开放。v1.14 已修复 GUI 中文显示：应用入口注册内嵌 Noto Sans SC（OFL-1.1）作为回退字体，新增 1 条字形覆盖回归；本机 Rust **776/776**，物理窗口抓图确认中文标签正常，发布 EXE 新 SHA-256 `9e1cde06…`。B4 补测已按新二进制重测：5 次最坏 **388.947ms**、均值 287.714ms，证据归档至 `evidence/reference/466c399/b4-windows/`；新验收候选包已按 `7c0a306` 重生（`Verilite-0.1.0-windows-x86_64-7c0a306-acceptance-candidate.zip`）。
+**状态**：架构基线。对应阶段 0—3 已交付设计、阶段 4 已实现能力、桌面端当前图 Verilog 导出入口、TX-03 自动性能基准与 T4-05 golden / BRAM / DSP / VCD / CSV 对照基础设施。本机已用 Icarus Verilog 14.0 实跑七例文本 golden 与 T4-05 VCD 对照并全部通过；第十二轮公共 CI Run `46432356795` / `218a268` 五作业全绿，Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**，Ubuntu `golden` 自测 Python **144/144** 并独立完成 Icarus 文本与 VCD 三源对照（代码基线仍为 `7c0a306`）。PO 已批准当前机器作为正式参考机（DEC-06），干净 `5ac3f81` 基线的 B1—B5 自动代理全部达标；B4 新增 ShellExecute 到 Win32 主窗口可见补测，5 次最坏 **308.090ms**。Python 回归 **144/144**。B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收仍未取得，T4-05 / M4 保持开放。v1.14 已修复 GUI 中文显示：应用入口注册内嵌 Noto Sans SC（OFL-1.1）作为回退字体，新增 1 条字形覆盖回归；本机 Rust **776/776**，物理窗口抓图确认中文标签正常，发布 EXE 新 SHA-256 `9e1cde06…`。B4 补测已按新二进制重测：5 次最坏 **388.947ms**、均值 287.714ms，证据归档至 `evidence/reference/466c399/b4-windows/`；新验收候选包已按 `7c0a306` 重生（`Verilite-0.1.0-windows-x86_64-7c0a306-acceptance-candidate.zip`）。v1.17 修正 B1 物理读数口径：生产 `FrameMeter` 增加 `F9` 复位，物理窗口每相位复位后读 `peak`/`掉帧` 并以 `peak` ≤16ms 判定，取代 60fps 录屏相邻帧差（采样下限 16.67ms 不可判定，180Hz 显示另有混叠）；无头 bench 口径与 001 阈值不变，本机 Rust **777/777**，T4-05 / M4 仍开放。
 **上游依据**：`docs/001_requirement.md` v0.5.13；`docs/CHANGELOG.md`。
 
 ---
@@ -1835,6 +1835,8 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 | 缩放/平移 | 世界坐标 → 屏幕坐标；命中半径 8px |
 | 大图 | 节点包围盒预计算；连线低分段贝塞尔 |
 
+**帧计读数与分段复位**：顶栏 `frame: … (peak …, 掉帧 …)` 来自生产 `FrameMeter`（判据见 11.5 节 B1 行）。`frame` 是时间常数 1ms 的 EMA，`peak` 为启动以来单帧最大 CPU 构建时间，`掉帧` 统计 >10ms 的单帧。`F9` 将三项从零重新累计，供 B1 物理窗口按相位读取 `peak` / `掉帧`；复位只清计数器，不动工程、仿真与画布状态。
+
 ### 11.3 内存
 
 | 目标 | 策略 |
@@ -1857,7 +1859,7 @@ BRAM 的 `A = bram_address_width(depth) = max(1, ceil(log2(depth)))`，故 depth
 
 | 基准 | 工具与入口 | 固定口径与验收边界 |
 |---|---|---|
-| B1（渲染帧时间） | `runtime_bench b1`；真实无头 egui 帧循环 + 生产 `FrameMeter` | 1000 节点 / 2000 连线，100%、50% 与纵向滚动各 300 帧（按 60Hz 折合每相位 5s），每相位及总体的 mean / peak ≤ 16ms。只测 UI pass 的 CPU 形状构建，不含 tessellation、GPU 呈现与物理窗口输入；物理窗口签收仍归 M4 |
+| B1（渲染帧时间） | `runtime_bench b1`；真实无头 egui 帧循环 + 生产 `FrameMeter` | 1000 节点 / 2000 连线，100%、50% 与纵向滚动各 300 帧（按 60Hz 折合每相位 5s），每相位及总体的 mean / peak ≤ 16ms。只测 UI pass 的 CPU 形状构建，不含 tessellation、GPU 呈现与物理窗口输入；物理窗口签收仍归 M4。物理窗口读数用同一 `FrameMeter`：每相位 `F9` 复位后读 `peak` / `掉帧`，`peak` ≤16ms 同时覆盖 mean（mean ≤ peak，复位见 11.2 节）；60fps 录屏相邻帧差不再作为判据——采样下限 16.67ms 无法判定 ≤16ms |
 | B2（仿真吞吐） | `cargo bench -p verilite-tests --bench b2_b3` | 固定 1012 节点：200 LUT + 200 DFF + 600 P0 运算 + 10 Input + Clock + Output；2001 连线，10 个 Input 各按 10% 周期翻转，10000 个主时钟周期。每周期推进后由基准消费事件，模拟 app 生命周期且不削减逻辑工作；总时间 ≤ 1s |
 | B3（加载时间） | criterion 的 `B3 project load` + `runtime_bench b3` | criterion 测 `Project::from_json` 的版本检查、结构反序列化与 `name_index` 重建；`runtime_bench b3` 再从同一 JSON 构造完整无头 GUI 并跑到首帧可交互代理，分别记录 parse / construct / first frame / total。两者均 ≤ 1s，但不含进程启动、GPU 呈现与物理窗口可见性，参考机型仍需人工加载签收 |
 | B4（启动时间） | `VERILITE_STARTUP_OUTPUT=... verilite.exe`；`main` 首句打点，首帧 UI 完成时写 JSON 并退出 | 记录进程入口到首帧 UI 构建的 CPU 代理时间，≤ 2s；不把窗口实际呈现或用户可见时间冒充为已测 |
@@ -2138,6 +2140,8 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 **T4-05 第十二轮 CI 与物理验收执行卡（2026-11-30，未关闭）**：第十二轮公共 CI Run `46432356795` / `218a268` 五作业全绿；十二轮运行元数据、日志包、统一摘要与 **37** 项 SHA-256 已固化到 `evidence/ci/`。Windows `test` 维持 54 个测试套件 **776 passed / 0 failed / 0 ignored**，Ubuntu `golden` 自测 Python **144/144**（含 DEC-08 登记的文档回归）并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` 23/23。closeout 验收方案新增物理验收执行卡，按准备、AC-12、B4、B1、B2/B3/B5、收口六步供 DEC-06 参考机单次上机会话使用；本机无 `ffprobe`，卡内要求记录 ffmpeg 便携版来源与哈希或改用逐帧人工回放，不得以代理数据替代。本轮归档与新执行卡提交留在本地未推送，`physical_window_measured=false`、`human_signoff_complete=false` 保持不变，T4-05 / M4 仍待 B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收。
 
+**B1 物理读数口径修正与帧计复位（2026-12-01，未关闭）**：`FrameMeter` 顶栏读数原本只有启动以来累计的 `peak` / `掉帧`，无法按相位判读；60fps 录屏相邻帧差又有 **16.67ms** 的采样下限，逻辑上无法判定 ≤16ms，本机 180Hz 显示还会把 5.56ms 的真实呈现混叠为 16.67ms。PO 当日选定「加复位帧计」：应用新增 `F9` 复位（`FrameMeter::reset`，含 hover 提示），物理 B1 改为每相位复位后读 `peak` / `掉帧`，与 11.5 节 B1 判据的同一生产仪器一致；`app` 补 1 条复位回归（全部计数器归零），本机 Rust **777/777**。closeout/04 的 6.3 与 6.7 已同步改写；上一段所述 60fps 逐帧口径由本段取代。物理测量与人工签收仍未发生，`physical_window_measured=false`、`human_signoff_complete=false` 保持不变，T4-05 / M4 保持开放。
+
 **T4-05 第十一轮 CI、验收候选包重生与 DEC-08 遗留接受（2026-11-30，未关闭）**：第十一轮公共 CI Run `46427063249` / `7c0a306` 五作业全绿；十一轮运行元数据、日志包、统一摘要与 34 项 SHA-256 已固化到 `evidence/ci/`，Windows `test` 汇总 54 个测试套件 **776 passed / 0 failed / 0 ignored**（含字形回归），Ubuntu `golden` 自测 Python **143/143** 并完成七例 Icarus 文本 golden 与 VCD 三源对照。基于 `7c0a306` 重生 v0.1.0 Windows 内部验收候选包，外部 SHA-256 绑定包内 `SHA256SUMS.txt`；包内文档与证据为工作树归档轮次，由清单哈希约束。PO 于 2026-11-30 按 DEC-08 书面接受 D-09、D-12、TX-04 OQ ③ 与 001 侧伴随缺口 1—5 为 v0.1.0 已登记限制；001 保持 v0.5.13 冻结。B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收仍未完成，T4-05 / M4 保持开放。
 
 **T4-05 第十轮 CI、DEC-06 参考机代理与 B4 窗口可见性补测（2026-11-30，未关闭）**：第十轮公共 CI Run `46403992353` / `5ac3f81` 五作业全绿，十轮运行元数据、日志包、统一摘要与 31 项 SHA-256 已固化到 `evidence/ci/`。PO 批准当前机器作为正式参考机（DEC-06），干净 `5ac3f81` 基线 B1—B5 自动代理全部达标：B1 mean / peak **1.253 / 3.652ms**、B2 中位数 **735.757ms**、B3 GUI 首帧 **78.630ms**、B4 入口代理 **394.492ms**、B5 RSS **302.200MiB**。新增 `tools/measure_windows_startup.py` 以 ShellExecute、Win32 进程枚举、`IsWindowVisible`、标题与正面积检查补测 B4，绑定 `7f9a0a3` 的 5 次结果为 **308.090 / 255.592 / 277.563 / 246.809 / 269.295ms**，最坏 **308.090ms**；JSON / CSV / SHA-256 归档至 `evidence/reference/7f9a0a3/b4-windows/`，新增 **12** 项回归使 Python **131 → 143**。该证据明确 `physical_acceptance_evidence_complete=false`、`recording_included=false`、`human_signoff_complete=false`，不是人工 Explorer 双击，也不证明首帧绘制或人工可交互。B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收仍未完成，T4-05 / M4 保持开放；本轮未提交、未推送。
@@ -2334,7 +2338,7 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 | 项 | 值 |
 |---|---|
-| 本文档版本 | v1.16 |
+| 本文档版本 | v1.17 |
 | **绑定需求版本**（头部独立行） | v0.5.13 |
 | 绑定校验 | 需求侧断言 **A11**：本文档头部「绑定需求版本」== 需求文档头「版本」。**A11 尚未在需求 §9.5 定义；待定义后启用。** |
 | 引用校验 | 需求侧断言 **A12**：本文档引用的每个 FR ID 与 `需求 §x.y` 必须在需求文档中存在。**A12 尚未在需求 §9.5 定义；待定义后启用。** |
@@ -2377,4 +2381,4 @@ BRAM/DSP 行为节点；小地图；激励序列；波形导出 VCD/CSV。
 
 ---
 
-**一句话总结**：设计文档 v1.16 是 **桌面端当前图 Verilog 导出、属性草稿原子提交、BRAM / DSP GUI 生命周期、VCD / golden 校验、工程视图与诊断状态隔离、十二轮 CI、参考机窗口可见性证据与验收候选包收口版**，与需求 v0.5.13 配套，**001 零改动**。顶栏通过 `bridge::export_verilog_file` 调用已有 `verilite-emit`，按当前图导出；空路径、`EmitError` 与 IO 失败均按 §6.7 出诊断，不修改工程或仿真状态。属性面板一次「应用」仍由 `GraphEditor::update_node` 生成单个 `UpdateNode` 命令，失败整条回滚；成功打开工程或导入 Verilog 时仍统一清理旧工程视图与诊断，失败路径原样保留。桌面导出新增 **3** 条真实 egui 回归与 **2** 条 bridge 回归，Rust 全仓 **54 个测试二进制 / 46 个非空套件 / 本机与公共 CI 均为 776 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。本机 Icarus Verilog 14.0 七例文本 golden **7/7 PASS**、T4-05 VCD 三源对照 **PASS**；Python 回归 **144/144**（golden **15** / 波形 **58** / 文档 **20** / 合规 **11** / CI 证据 **18** / 参考机 **10** / Windows 启动 **12**），golden / 波形双检查器 **73** 条。第十二轮公共 CI Run `46432356795` / `218a268` 五作业全绿，十二轮证据与 37 项 SHA-256 已归档，Ubuntu `golden` 自测 Python 144/144；DEC-06 参考机在干净 `5ac3f81` 基线的 B1—B5 自动代理全部达标，B4 ShellExecute 到 Win32 主窗口可见补测 5 次最坏 **308.090ms**，但证据明确不含人工双击、录屏或签收。§7.2 的信号事件落地重解析契约与 §7.10 / §12.2 / §12.3 / §12.5 / §13.6 的对照及失败路径继续有效；新增内嵌 Noto Sans SC（OFL-1.1）中文字体回退与字形覆盖回归，物理窗口抓图确认中文标签正常，发布 EXE 新 SHA-256 `9e1cde06…`；§16.1 设计覆盖统计仍为 **69 / 2**。**T4-05 / M4 仍未验收**：B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收未完成。FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12、TX-04 OQ ③ 与 001 侧伴随缺口 1—5 已按 DEC-08 作为 v0.1.0 已登记限制接受。文末总结段存在；末尾换行符 True。
+**一句话总结**：设计文档 v1.17 是 **B1 物理读数复位修正、桌面端当前图 Verilog 导出、属性草稿原子提交、BRAM / DSP GUI 生命周期、VCD / golden 校验、工程视图与诊断状态隔离、十二轮 CI、参考机窗口可见性证据与验收候选包收口版**，与需求 v0.5.13 配套，**001 零改动**。顶栏通过 `bridge::export_verilog_file` 调用已有 `verilite-emit`，按当前图导出；空路径、`EmitError` 与 IO 失败均按 §6.7 出诊断，不修改工程或仿真状态。属性面板一次「应用」仍由 `GraphEditor::update_node` 生成单个 `UpdateNode` 命令，失败整条回滚；成功打开工程或导入 Verilog 时仍统一清理旧工程视图与诊断，失败路径原样保留。桌面导出新增 **3** 条真实 egui 回归与 **2** 条 bridge 回归，Rust 全仓 **54 个测试二进制 / 46 个非空套件 / 本机 777 passed、公共 CI 第十二轮 776 passed / 0 failed / 0 ignored**，fmt、严格 Clippy 与 build 通过。本机 Icarus Verilog 14.0 七例文本 golden **7/7 PASS**、T4-05 VCD 三源对照 **PASS**；Python 回归 **144/144**（golden **15** / 波形 **58** / 文档 **20** / 合规 **11** / CI 证据 **18** / 参考机 **10** / Windows 启动 **12**），golden / 波形双检查器 **73** 条。第十二轮公共 CI Run `46432356795` / `218a268` 五作业全绿，十二轮证据与 37 项 SHA-256 已归档，Ubuntu `golden` 自测 Python 144/144；DEC-06 参考机在干净 `5ac3f81` 基线的 B1—B5 自动代理全部达标，B4 ShellExecute 到 Win32 主窗口可见补测 5 次最坏 **308.090ms**，但证据明确不含人工双击、录屏或签收。§7.2 的信号事件落地重解析契约与 §7.10 / §12.2 / §12.3 / §12.5 / §13.6 的对照及失败路径继续有效；新增内嵌 Noto Sans SC（OFL-1.1）中文字体回退与字形覆盖回归，物理窗口抓图确认中文标签正常，发布 EXE 新 SHA-256 `9e1cde06…`；§16.1 设计覆盖统计仍为 **69 / 2**。v1.17 为 B1 物理读数新增 `F9` 帧计复位（`peak` / `掉帧` 从零累计），物理相位以 `peak` ≤16ms 判定并取代 60fps 录屏相邻帧差。**T4-05 / M4 仍未验收**：B1 真实呈现、B4 人工双击/录屏与 B1—B5 人工签收未完成。FR-VF-06 / FR-VF-08 仍为 P2 可选，D-09、D-12、TX-04 OQ ③ 与 001 侧伴随缺口 1—5 已按 DEC-08 作为 v0.1.0 已登记限制接受。文末总结段存在；末尾换行符 True。

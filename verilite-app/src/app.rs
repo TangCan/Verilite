@@ -73,6 +73,11 @@ impl FrameMeter {
     pub fn frames(&self) -> u64 {
         self.frames
     }
+
+    /// 分段验收：B1 物理窗口按相位读 peak / 掉帧，复位使读数从干净基线累计。
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 }
 
 pub struct VeriliteApp {
@@ -162,6 +167,9 @@ impl eframe::App for VeriliteApp {
         }
 
         shortcuts::handle(ui.ctx(), &mut self.editor);
+        if ui.input(|i| i.key_pressed(egui::Key::F9)) {
+            self.frames.reset();
+        }
 
         // 导航链每帧对齐：子图面板点图名、诊断定位、换工程都是不经面包屑的跳切（§7.7）。
         self.nav.sync(self.current_graph);
@@ -215,7 +223,8 @@ impl eframe::App for VeriliteApp {
                         self.frames.ema_ms(),
                         self.frames.peak_ms(),
                         self.frames.dropped()
-                    ));
+                    ))
+                    .on_hover_text("F9 复位帧计（B1 分段验收用）");
                 }
             });
         });
@@ -403,5 +412,21 @@ mod tests {
         }
         assert!((m.ema_ms() - 4.0).abs() < 0.1, "ema={}", m.ema_ms());
         assert_eq!(m.dropped(), 0);
+    }
+
+    #[test]
+    fn frame_meter_reset_clears_every_counter() {
+        let mut m = FrameMeter::default();
+        for _ in 0..3 {
+            m.observe(ms(20.0));
+        }
+        assert_eq!(m.frames(), 3);
+        assert_eq!(m.dropped(), 3);
+        m.reset();
+        assert_eq!(m.frames(), 0);
+        assert_eq!(m.dropped(), 0);
+        assert_eq!(m.peak_ms(), 0.0);
+        assert_eq!(m.mean_ms(), 0.0);
+        assert_eq!(m.ema_ms(), 0.0);
     }
 }
