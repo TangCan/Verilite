@@ -46,11 +46,11 @@ CARGO_INCREMENTAL=0 cargo test -j 1 --workspace
 
 ```text
 54 个测试二进制 / 46 个非空套件
-776 passed / 0 failed / 0 ignored
+777 passed / 0 failed / 0 ignored
 exit code 0
 ```
 
-字体字形回归新增 1 条，本机计数由 775 增至 **776**；公共 CI 基线 `7c0a306` 已同为 776。
+字体字形回归新增 1 条，本机计数由 775 增至 **776**；`F9` 帧计复位回归再增 1 条，公共 CI 基线 `cc273b7` 已同为 **777**。
 
 补充静态与构建门禁（桌面导出增量完整执行并通过）：
 
@@ -152,10 +152,11 @@ git diff --check PASS
 | `46371212059` | `ac2b330` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第九轮绿色基线 |
 | `46403992353` | `5ac3f81` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十轮绿色基线 |
 | `46427063249` | `7c0a306` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十一轮绿色基线，Windows 776 / 0 / 0 |
-| `46432356795` | `218a268` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；十二轮归档的最终绿色基线，Windows 776 / 0 / 0，Ubuntu `golden` Python 144/144 |
+| `46432356795` | `218a268` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十二轮归档的绿色基线，Windows 776 / 0 / 0，Ubuntu `golden` Python 144/144 |
+| `46560336526` | `cc273b7` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十三轮归档的最新绿色基线，Windows 777 / 0 / 0，Ubuntu `golden` Python 144/144 |
 | `46369109365` | `e49fd30` | `golden` 失败：浅克隆无法读取合规源提交，Ubuntu `pwsh` 误执行 Windows `.cmd` 探针；其余四作业通过 |
 
-前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮 144/144）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。十二轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
+前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮为 **777 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮与第十三轮 144/144）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。十三轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01，但不替代参考机型物理窗口测量或人工签收。
 
 #### 3.5.1 本机开源合规检查
 
@@ -167,7 +168,7 @@ git diff --check PASS
 
 #### 3.5.2 CI 证据归档校验
 
-`python tools/check_ci_evidence.py` 对本机十二轮归档执行通过：manifest 至少保留十二轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 36 个运行文件，共 **37** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
+`python tools/check_ci_evidence.py` 对本机十三轮归档执行通过：manifest 至少保留十三轮，Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 39 个运行文件，共 **40** 项 SHA-256 全部匹配，证据目录无清单外文件。原始元数据与日志包同时与 `target/ci-evidence/` 的对应文件逐字节核对一致。
 
 Run `46369109365` / `e49fd30` 曾暴露出归档校验之外的两项跨平台配置缺口：`golden` 浅克隆无法读取合规证据绑定的历史提交 `22ec1d6`；Ubuntu 自带 `pwsh` 使四项 Windows `.cmd` 原生探针被交给 `xdg-open`。现已为 `golden` 增加 `fetch-depth: 0`，并以 `POWERSHELL and WINDOWS_NATIVE` 限制这四项回归；其余 PowerShell 与 JSON 测试仍在 Linux 执行。修复后本机 Python **126/126**、Rust **775/775**、fmt / Clippy / build、合规、CI 证据与文档 **23/23 + A5b** 全部通过；Run `46371212059` / `ac2b330` 已取得五作业全绿并追加归档。B4 语义加固提交 `5ac3f81` 的 Run `46403992353` 再次五作业全绿，作为第十轮追加归档。
 
@@ -194,6 +195,8 @@ Run `46369109365` / `e49fd30` 曾暴露出归档校验之外的两项跨平台�
 2026-11-30 使用 `tools/measure_windows_startup.py` 对绑定 `7f9a0a3` 代码基线的 release EXE 执行 B4 自动窗口可见性补测。ShellExecute 到 Win32 可见主窗口的 5 次耗时为 **308.090 / 255.592 / 277.563 / 246.809 / 269.295ms**，最坏 **308.090ms**，全部低于 2000ms；JSON、CSV 与 SHA-256 清单归档至 `../../evidence/reference/7f9a0a3/b4-windows/`。该证据不含人工 Explorer 双击、录屏或人工签收，且不证明首帧已绘制或人工可交互，`physical_acceptance_evidence_complete=false`、`recording_included=false`、`human_signoff_complete=false`，因此 B4 正式验收与 T4-05 / M4 仍不关闭。
 
 2026-11-30 中文字体修复（`466c399`）后，对新的 release EXE（SHA-256 `9e1cde06…`）以同一命令重测 B4 自动窗口可见性：5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，全部低于 2000ms；JSON 记录 `code_commit=466c399…`、`tracked_worktree_clean=true`，证据归档至 `../../evidence/reference/466c399/b4-windows/`。该证据同样不含人工双击、录屏或签收，B4 正式验收与 T4-05 / M4 仍不关闭。
+
+2026-12-01 对含 `F9` 帧计复位的 release EXE（SHA-256 `086d12a6…`，22,965,760 字节）以同一命令第三次重测 B4 自动窗口可见性：5 次耗时为 **598.029 / 230.976 / 255.034 / 227.342 / 238.712ms**，最坏 **598.029ms**、均值 **310.019ms**，全部低于 2000ms；JSON 记录 `code_commit=cc273b7…`、`tracked_worktree_clean=true`、`binary_sha256=086d12a6…`，证据归档至 `../../evidence/reference/cc273b7/b4-windows/`。该证据同样不含人工双击、录屏或签收，B4 正式验收与 T4-05 / M4 仍不关闭。
 
 ## 4. 功能与回归覆盖
 
@@ -224,7 +227,7 @@ Run `46369109365` / `e49fd30` 曾暴露出归档校验之外的两项跨平台�
 2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
 3. 无头 GUI 未覆盖真实 DPI、GPU 呈现和鼠标手感；中文字体已内嵌并新增字形回归，物理窗口抓图确认中文标签正常，但 DPI / 字体组合的人工签收仍未完成。
 4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
-5. 正式证据必须绑定最终归档提交 SHA；776 条 Rust 结果已在 Run `46432356795` / `218a268` 的 Windows CI 日志中复现（代码与 `7c0a306` 一致），归档时同时记录最终文档提交。
+5. 正式证据必须绑定最终归档提交 SHA；777 条 Rust 结果已在 Run `46560336526` / `cc273b7` 的 Windows CI 日志中复现（代码基线 `cc273b7`），归档时同时记录最终文档提交。
 
 ## 7. 测试结论
 

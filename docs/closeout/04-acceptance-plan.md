@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十二轮五作业全绿；最新 Run `46432356795` / `218a268` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十三轮五作业全绿；最新 Run `46560336526` / `cc273b7` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -48,9 +48,9 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46432356795` / `218a268` |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46432356795` / `218a268` |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46432356795` / `218a268` |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46560336526` / `cc273b7` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46560336526` / `cc273b7` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46560336526` / `cc273b7` |
 | AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 776/776，五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
 | AC-06 | B1 渲染 | PO 批准参考机真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 仅有自动代理，未通过物理验收 |
@@ -67,9 +67,10 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 ### 5.1 已取得证据
 
+- Run `46560336526` / `cc273b7`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**（代码基线 `cc273b7`，与本机一致），Ubuntu `golden` 的 Python 回归为 **144/144**，`doc-check` 断言 **23/23 + A5b**。
 - Run `46432356795` / `218a268`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**（代码基线 `7c0a306`），Ubuntu `golden` 的 Python 回归为 **144/144**。
 - 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792`、`46139477300` 与 `46371212059` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 十二轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46432356795` / `218a268`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 37 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- 十三轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46560336526` / `cc273b7`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 40 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 
@@ -91,7 +92,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 - [ ] 取得正式归档提交 SHA，并在 PO 批准的当前参考机上检出同一提交；`git status --porcelain` 必须为空。
 - [ ] 记录当前机器实际 CPU、内存、GPU、驱动、Windows 版本、DPI、分辨率与电源模式，并在证据中注明 DEC-06 规格偏差。
-- [ ] 核对 `Verilite-0.1.0-windows-x86_64-7c0a306-acceptance-candidate.zip` 的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；已归档的 `5ac3f81` 包含中文方框缺陷，仅作历史参考，不得用于 AC-12 视觉验收。该包仅供交互验收，不含 Cargo 构建输入。
+- [ ] 核对 `Verilite-0.1.0-windows-x86_64-cc273b7-acceptance-candidate.zip` 的外部 SHA-256，再解压核对包内 `SHA256SUMS.txt`；已归档的 `5ac3f81` 包含中文方框缺陷、`7c0a306` 不含 `F9` 帧计复位，两者仅作历史参考，不得用于 AC-12 视觉验收或新 B1 读数法。新包共 139 个成员（根 5 + docs 13 + evidence 120 + EXE），此前未跟踪的 `docs/build-deploy-user-guide.md` 副本不再随包。该包仅供交互验收，不含 Cargo 构建输入。
 - [ ] 在与候选包代码提交一致的干净源码树上安装 Rust stable、Git 和 Python 3；Cargo 命令逐条执行并使用 `-j 1`。
 - [ ] 在空目录中带 `-PoApprovedReferenceDeviation` 运行统一采集脚本一次，保存完整日志；不得覆盖旧证据，也不得用 `-SkipB4Proxy` 替代真实启动测量。
 - [ ] 完成 B1 真实呈现三段录屏与逐相位 `F9` 复位后的 `peak` / `掉帧` 读数（截图与文字记录）、B4 至少五次双击到可见计时、B2 / B3 / B5 原始记录。
@@ -162,7 +163,7 @@ B3 代理分别记录 JSON 解析、GUI 构造、首帧与第二帧累计时间�
 python tools/measure_windows_startup.py --exe target/release/verilite.exe --output target/reference-physical/b4-windows --samples 5 --limit-ms 2000
 ```
 
-该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。字体修复后发布 EXE 已变更（SHA-256 `9e1cde06…`），该补测已按新二进制重测：2026-11-30 的 5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，证据归档至 `../../evidence/reference/466c399/b4-windows/`；仍不含人工 Explorer 双击、录屏或人工签收。验收候选包已按 `7c0a306` 重生。
+该命令使用 ShellExecute 与 Win32 可见性 API 记录 5 次窗口可见性，证据位于 `../../evidence/reference/7f9a0a3/b4-windows/`，最坏样本 308.090ms。它不含人工 Explorer 双击、录屏或人工签收，`physical_acceptance_evidence_complete=false`，因此只作为 B4 补充证据。字体修复后发布 EXE 已变更（SHA-256 `9e1cde06…`），该补测已按新二进制重测：2026-11-30 的 5 次耗时为 **388.947 / 258.524 / 262.680 / 259.514 / 268.908ms**，最坏 **388.947ms**，证据归档至 `../../evidence/reference/466c399/b4-windows/`；仍不含人工 Explorer 双击、录屏或人工签收。含 `F9` 帧计复位的 `cc273b7` 二进制（EXE SHA-256 `086d12a6…`）已再次重测：2026-12-01 的 5 次耗时为 **598.029 / 230.976 / 255.034 / 227.342 / 238.712ms**，最坏 **598.029ms**、均值 **310.019ms**，证据归档至 `../../evidence/reference/cc273b7/b4-windows/`；验收候选包已按 `cc273b7` 重生。
 
 ### 6.5 B1—B5 记录与签收
 
@@ -180,14 +181,14 @@ python tools/measure_windows_startup.py --exe target/release/verilite.exe --outp
 2. 由测试人逐项填写实测值、阈值、结论、日期和签字。
 3. 未达标时登记缺陷，修复后回归；不得通过修改阈值规避。
 
-### 6.7 物理验收执行卡（`7c0a306` 候选包单次会话）
+### 6.7 物理验收执行卡（`cc273b7` 候选包单次会话）
 
 > 本卡供一次上机会话使用。未实际产生的数值一律留空；禁止补填、推测或把代理数据改写为物理测量。
 
 **0. 准备（约 5 分钟）**
 
-1. 解压 `Verilite-0.1.0-windows-x86_64-7c0a306-acceptance-candidate.zip` 到无中文的短路径（建议 `D:\verilite-acceptance\7c0a306\`），先核对包外 `.sha256`，再在包根执行 `sha256sum -c SHA256SUMS.txt`。
-2. 建立证据目录 `evidence/reference/7c0a306/physical/`，本次会话所有原始文件只写入这里。
+1. 解压 `Verilite-0.1.0-windows-x86_64-cc273b7-acceptance-candidate.zip` 到无中文的短路径（建议 `D:\verilite-acceptance\cc273b7\`），先核对包外 `.sha256`，再在包根执行 `sha256sum -c SHA256SUMS.txt`。
+2. 建立证据目录 `evidence/reference/cc273b7/physical/`，本次会话所有原始文件只写入这里。
 3. 显示缩放固定 100%，关闭无关后台程序，把分辨率、缩放、后台负载记录到 `environment.txt`。
 4. 录屏使用 Xbox Game Bar（Win+Alt+R）或 OBS；帧率不参与 B1 判定，但须在 `environment.txt` 如实记录。文件名约定：`ac12.mp4`、`b4-run1.mp4`…`b4-run5.mp4`、`b1-100.mp4`、`b1-50.mp4`、`b1-scroll.mp4`。
 
@@ -201,7 +202,7 @@ python tools/measure_windows_startup.py --exe target/release/verilite.exe --outp
 
 1. 完全退出应用并在任务管理器确认无残留进程；用资源管理器双击 `target/release/verilite.exe`，从双击释放起表到主窗口可见止表，同时录屏；重复 5 次。
 2. 逐次写入 `b4-human.csv`（`sample,elapsed_ms,video`），最坏值与均值写入 `b4-human.json`，阈值 ≤2000ms。
-3. 人工录屏与计时表是本项正式证据；`evidence/reference/466c399/b4-windows/` 的自动补测只作补充，不替代。
+3. 人工录屏与计时表是本项正式证据；`evidence/reference/cc273b7/b4-windows/` 的自动补测只作补充，不替代。
 
 **3. B1 真实呈现（约 20 分钟）**
 
