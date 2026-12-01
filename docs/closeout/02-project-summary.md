@@ -56,7 +56,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | Rust 格式 | `cargo fmt --all --check` 通过 |
 | Rust 静态检查 | 严格 Clippy 通过 |
 | Rust 构建 | workspace build 通过 |
-| Python 检查器回归 | 144/144 通过（含 golden 15 / 波形 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 10 / windows-startup 12） |
+| Python 检查器回归 | 145/145 通过（含 golden 15 / 波形 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / windows-startup 12） |
 | 合规证据完整性 | `tools/check_compliance.py` 与 3 项 SHA-256 校验通过 |
 | CI 证据完整性 | `tools/check_ci_evidence.py`：十三轮五作业结论、日志正文失败命令、ZIP CRC / 安全路径与 40 项 SHA-256 通过 |
 | 本机 Icarus 文本 golden | 7/7 通过 |
@@ -64,7 +64,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | 文档断言 | 23/23 通过，额外 A5b 通过 |
 | K7 节号引用 | 509 处（001 99 / 002 296 / 003 114），悬空 / 错指 0 |
 | Git 卫生 | `git diff --check` 通过，001 零改动 |
-| Ubuntu CI | 十四轮五作业全绿；最新 Run `46564275274` / `6962f4c`，五作业全部通过，43 项 SHA-256 已归档 |
+| Ubuntu CI | 十五轮五作业全绿；最新 Run `46573743762` / `7ff2742`，五作业全部通过，46 项 SHA-256 已归档 |
 
 本机 Icarus 与 Ubuntu CI 证据分别绑定对应提交。DEC-09 起 B1—B5 以参考机自动采集结果为判据；自动口径不声称覆盖 GPU 呈现帧时延与物理双击手势，两者登记为 CO-06 / CO-07。
 
@@ -77,7 +77,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 | M1b | 已验收 | 九种 P1 运算节点完成 |
 | M2 | 已验收 / 已交付 | V1—V5 与真实 GUI 判据完成，D-09 / D-12 保留 |
 | M3 | 已验收 / 已交付 | 25 kind 图等价 + 1 kind Lut 功能等价完成 |
-| M4 | 已验收（DEC-09 自动判据） | Ubuntu CI 十四轮全绿；参考机 B1—B5 自动验收全部达标，人工签收按 PO 决定取消 |
+| M4 | 已验收（DEC-09 自动判据） | Ubuntu CI 十五轮全绿；参考机 B1—B5 自动验收全部达标，人工签收按 PO 决定取消 |
 
 ## 6. 进度、成本与范围偏差
 
@@ -125,7 +125,7 @@ Verilite 是一个本地桌面应用项目，目标是把 Verilog 子集的导�
 1. Run `46369109365` / `e49fd30` 暴露的浅克隆与 Linux `.cmd` 探针问题已修复为 `ac2b330`；后续 B4 证据加固提交 `5ac3f81` 的 Run `46403992353` 五作业全绿，并作为第十轮追加归档；字体修复与 B4 补测提交 `7c0a306` 的 Run `46427063249` 五作业全绿，作为第十一轮追加归档；文档同步与基线校正提交 `218a268` 的 Run `46432356795` 五作业全绿，作为第十二轮追加归档；`F9` 帧计复位提交 `cc273b7` 的 Run `46560336526` 五作业全绿（Windows 777 / 0 / 0），作为第十三轮追加归档。十三轮原始证据已固化至 `evidence/ci/`，通过 40 项 SHA-256 与五作业结论校验；最终证据归档提交仍须回填。
 2. 参考机验收已按 DEC-09 完成并归档于 `evidence/reference/cc273b7/acceptance/`；后续如需 CO-06 / CO-07 支持，应另立变更并重建 GPU 呈现与真实手势的测量链。
 3. 生成发布版本、源码包、程序包和 SHA-256 校验值，并复核已归档的 cargo-deny 报告与第三方许可清单。
-4. 遗留问题风险接受（DEC-08）与 T4-05 / M4 关闭（DEC-09）均已完成并级联至 002 v1.19 / 003 v1.09 / CHANGELOG。
+4. 遗留问题风险接受（DEC-08）与 T4-05 / M4 关闭（DEC-09）均已完成并级联至 002 v1.20 / 003 v1.10 / CHANGELOG。
 5. 最后签署验收报告、结项报告和归档记录。
 
 ## 10. 报告审批

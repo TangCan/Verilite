@@ -17,9 +17,9 @@
 
 | 编号 | 问题 | 类别 | 影响 | 状态 | 下一步 | 关闭证据 |
 |---|---|---|---|---|---|---|
-| BG-01 | 缺 Ubuntu CI `golden` 实跑证据 | 验收证据 | 已解除 | 已关闭 | 保留运行记录并纳入正式归档 | 十四轮五作业全绿；最新 Run `46564275274` / `6962f4c`，日志与 43 项 SHA-256 已归档 |
+| BG-01 | 缺 Ubuntu CI `golden` 实跑证据 | 验收证据 | 已解除 | 已关闭 | 保留运行记录并纳入正式归档 | 十五轮五作业全绿；最新 Run `46573743762` / `7ff2742`，日志与 46 项 SHA-256 已归档 |
 | BG-02 | 缺 B1 真实呈现与 B4 人工双击物理窗口测量 | 性能验收 | 已解除（DEC-09） | 已关闭 | 按 PO 2026-12-01 决定改由参考机自动工装判定，无法自动采集的子判据转为 CO-06 / CO-07 | `evidence/reference/cc273b7/acceptance/`（70 文件 / 69 项 SHA-256）：B1 mean / peak 1.409 / 4.994ms、掉帧 0，B4 入口代理 379.961ms、`b4-windows` 最坏 598.029ms；`environment.json` 记录 `is_reference_machine=true`、`po_approved_reference_deviation=true`，`summary.json` 记录 `reference_machine=true`、`dirty_worktree=true` |
-| BG-03 | 缺 B1—B5 人工签收 | 验收流程 | 已解除（DEC-09） | 已关闭 | PO 于 2026-12-01 决定取消人工签字，验收判据改为自动采集结果 | 002 v1.19 / 003 v1.09 的 DEC-09 记录与 `evidence/reference/cc273b7/acceptance/summary.json` 的 `human_signoff_required=false` |
+| BG-03 | 缺 B1—B5 人工签收 | 验收流程 | 已解除（DEC-09） | 已关闭 | PO 于 2026-12-01 决定取消人工签字，验收判据改为自动采集结果 | 002 v1.20 / 003 v1.10 的 DEC-09 记录与 `evidence/reference/cc273b7/acceptance/summary.json` 的 `human_signoff_required=false` |
 | BG-04 | 发布 Tag、程序包、源码包和校验和缺失 | 交付归档 | 阻塞正式归档 | 阻塞 | 确定发布版本，提交 / 打 Tag，打包并生成 SHA-256 | 归档清单与校验记录 |
 | BG-05 | 缺权利归属确认 | 开源合规 | 已解除 | 已关闭 | 保留 PO 书面确认并纳入正式归档 | PO 于 2026-11-30 确认选项 A：权利主体为 `Verilite contributors`，已取得全部必要授权，不存在未处理的雇主、公司或第三方权利主张，同意按 `MIT OR Apache-2.0` 分发及使用现有版权行（DEC-07）；`LICENSE-MIT` / `LICENSE-APACHE`、cargo-deny 报告和 321 包清单已归档 |
 | BG-06 | GUI 中文标签显示为方框 | 显示缺陷 | 中文界面不可读 | 已关闭 | 内嵌 Noto Sans SC（OFL-1.1）回退字体并新增字形回归 | 字形回归通过；物理窗口抓图确认中文标签正常（2026-11-30） |

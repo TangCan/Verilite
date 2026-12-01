@@ -11,7 +11,7 @@
 
 - [ ] 当前工作树修改已复核并提交。
 - [x] T4-05 / M4 已按 DEC-09 参考机自动判据关闭。
-- [x] Ubuntu CI `golden` 对应提交全绿（十四轮五作业全绿；最新 Run `46564275274` / `6962f4c`，原始日志与 43 项 SHA-256 已归档）。
+- [x] Ubuntu CI `golden` 对应提交全绿（十五轮五作业全绿；最新 Run `46573743762` / `7ff2742`，原始日志与 46 项 SHA-256 已归档）。
 - [x] B1—B5 在 PO 批准的当前参考机上由自动工装测量达标（DEC-06 环境 + DEC-09 判据，证据 `../reference/cc273b7/acceptance/`）。
 - [x] 阶段 4 人工签收按 DEC-09 取消，改以自动采集结果作为验收记录。
 - [x] D-09、D-12、TX-04 OQ ③、001 侧伴随缺口已关闭或书面接受（DEC-08，PO 确认 2026-11-30）。
@@ -92,7 +92,7 @@ Verilite-<release>/
 |---|---|---|
 | 功能范围 | 约定范围已交付 | 待绑定最终提交 |
 | 自动测试 | 本机通过 | VLT-CO-05 |
-| Ubuntu CI | 十四轮五作业全绿；最新 Run `46564275274` / `6962f4c`，日志已归档 | `../../evidence/ci/` |
+| Ubuntu CI | 十五轮五作业全绿；最新 Run `46573743762` / `7ff2742`，日志已归档 | `../../evidence/ci/` |
 | B1—B5 | DEC-09 参考机自动验收五项全部达标：B1 mean / peak 1.409 / 4.994ms（掉帧 0）、B2 中位数 822.260ms、B3 核心 8.020ms / GUI 首帧 105.840ms、B4 入口代理 379.961ms、B5 RSS 302.13MiB；测量二进制含 `F9` 帧计复位与内嵌 Noto Sans SC（EXE SHA-256 `086d12a6…`） | `../../evidence/reference/cc273b7/acceptance/`（70 文件 / 69 项 SHA-256） |
 | 物理窗口与人工签收 | 按 DEC-09 取消人工签收：B1 的 GPU 呈现帧时延与 B4 的物理 Explorer 双击手势登记为已接受限制 CO-06 / CO-07；`FrameMeter` 相位读数与自动窗口可见性计时已归档 | `06-defects-and-risks.md` DEC-09 |
 | 开源合规 | 已完成：报告、321 包清单与 `LICENSE-MIT` / `LICENSE-APACHE` 已归档；PO 已书面确认选项 A 与双许可证授权（DEC-07） | `../../evidence/compliance/`、`../../LICENSE-MIT`、`../../LICENSE-APACHE`，归档时复核 |
