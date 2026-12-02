@@ -17,7 +17,7 @@
 
 | 编号 | 问题 | 类别 | 影响 | 状态 | 下一步 | 关闭证据 |
 |---|---|---|---|---|---|---|
-| BG-01 | 缺 Ubuntu CI `golden` 实跑证据 | 验收证据 | 已解除 | 已关闭 | 保留运行记录并纳入正式归档 | 十六轮五作业全绿；最新 Run `46589210237` / `067537b`，日志与 49 项 SHA-256 已归档 |
+| BG-01 | 缺 Ubuntu CI `golden` 实跑证据 | 验收证据 | 已解除 | 已关闭 | 保留运行记录并纳入正式归档 | 十七轮五作业全绿；最新 Run `46795665466` / `5a27f5f`，日志与 52 项 SHA-256 已归档 |
 | BG-02 | 缺 B1 真实呈现与 B4 人工双击物理窗口测量 | 性能验收 | 已解除（DEC-09） | 已关闭 | 按 PO 2026-12-01 决定改由参考机自动工装判定，无法自动采集的子判据转为 CO-06 / CO-07 | `evidence/reference/cc273b7/acceptance/`（70 文件 / 69 项 SHA-256）：B1 mean / peak 1.409 / 4.994ms、掉帧 0，B4 入口代理 379.961ms、`b4-windows` 最坏 598.029ms；`environment.json` 记录 `is_reference_machine=true`、`po_approved_reference_deviation=true`，`summary.json` 记录 `reference_machine=true`、`dirty_worktree=true` |
 | BG-03 | 缺 B1—B5 人工签收 | 验收流程 | 已解除（DEC-09） | 已关闭 | PO 于 2026-12-01 决定取消人工签字，验收判据改为自动采集结果 | 002 v1.20 / 003 v1.10 的 DEC-09 记录与 `evidence/reference/cc273b7/acceptance/summary.json` 的 `human_signoff_required=false` |
 | BG-04 | 发布 Tag、程序包、源码包和校验和缺失 | 交付归档 | 已解除 | 已关闭（2026-12-01） | v0.1.0 Tag、程序 / 源码包与 SHA-256 清单已生成并归档 | `../../evidence/release/v0.1.0/SHA256SUMS.txt` |
