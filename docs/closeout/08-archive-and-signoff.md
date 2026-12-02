@@ -68,7 +68,7 @@ Verilite-<release>/
 |---|---|
 | 发布版本 | v0.1.0 |
 | Git Tag | `v0.1.0`（annotated，指向发布提交） |
-| 提交 SHA | 见 Tag `v0.1.0`（SHA 以 `git rev-parse v0.1.0` 解析，发布记录提交回填） |
+| 提交 SHA | `de30594`（Tag `v0.1.0` 解析：`de30594569a92ca6a936d303abad75bc55dc88a0`） |
 | 发布日期 | 2026-12-01 |
 | 发布负责人 | PO |
 | Release Note | `RELEASE-NOTES.md`（Tag 注释同文；未创建 GitHub Release 页） |

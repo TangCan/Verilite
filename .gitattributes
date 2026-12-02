@@ -1,3 +1,4 @@
 evidence/ci/** -text -diff whitespace=-cr-at-eol
 evidence/compliance/** -text
 evidence/reference/** -text -diff
+evidence/release/** -text -diff
