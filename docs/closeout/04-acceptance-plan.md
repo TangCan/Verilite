@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十七轮五作业全绿；最新 Run `46795665466` / `5a27f5f` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十八轮五作业全绿；最新 Run `46798762513` / `73ed8a4` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -48,10 +48,10 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 | 编号 | 验收项 | 方法 | 通过标准 | 当前状态 |
 |---|---|---|---|---|
-| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46795665466` / `5a27f5f` |
-| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46795665466` / `5a27f5f` |
-| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46795665466` / `5a27f5f` |
-| AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 777/777（Run `46795665466`），五作业全绿 |
+| AC-01 | 七例 Icarus 文本 golden | Ubuntu CI 执行 `tools/check_golden.py` | 7/7 PASS | CI 通过：Run `46798762513` / `73ed8a4` |
+| AC-02 | VCD 三源对照 | Ubuntu CI 执行 `tools/check_waveform.py` | Icarus VCD / Verilite VCD / CSV 一致 | CI 通过：Run `46798762513` / `73ed8a4` |
+| AC-03 | 阶段 4 Rust 对照 | Ubuntu CI 执行 T4-05 golden / behavior / counter 套件 | 全部通过 | CI 通过：Run `46798762513` / `73ed8a4` |
+| AC-04 | 全仓自动回归 | Windows 执行 fmt、Clippy、build、test；Ubuntu 执行阶段 4 跨 crate 回归 | 全部通过，0 failed | CI 通过：Windows 777/777（Run `46798762513`），五作业全绿 |
 | AC-05 | 文档与需求一致性 | `check_doc.py`、K7、001 零改动 | 23/23 + A5b，悬空 0 | 本机与 Ubuntu `doc-check` 均通过 |
 | AC-06 | B1 渲染 | PO 批准参考机真实窗口，1000 节点 / 2000 连线，规定 15 秒操作序列 | 帧时间 ≤16ms | 已通过（DEC-09）：`cc273b7` 基线三相位 `peak` 最大 4.994ms、mean 1.409ms、掉帧 0 |
 | AC-07 | B2 仿真 | PO 批准参考机运行 10000 周期固定夹具 | 总时长 ≤1s | 已通过（DEC-09）：Criterion 中位数 822.260ms |
@@ -67,6 +67,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 
 ### 5.1 已取得证据
 
+- Run `46798762513` / `73ed8a4`（第十八轮，第十七轮证据归档推送）：`test` / `golden` / `fuzz` / `doc-check` / `licenses` 五作业全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**，Ubuntu `golden` 自测 Python **145/145**、`doc-check` **23/23 + A5b**（代码基线仍为 `cc273b7`）。
 - Run `46795665466` / `5a27f5f`（第十七轮，`v0.1.0` 发布推送）：`test` / `golden` / `fuzz` / `doc-check` / `licenses` 五作业全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**，Ubuntu `golden` 自测 Python **145/145**、`doc-check` **23/23 + A5b**（代码基线仍为 `cc273b7`）。
 - Run `46589210237` / `067537b`（第十六轮文档轮）：`test` / `golden` / `fuzz` / `doc-check` / `licenses` 五作业全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**，Ubuntu `golden` 自测 Python **145/145**、`doc-check` **23/23 + A5b**（代码基线仍为 `cc273b7`）。
 - Run `46573743762` / `7ff2742`（DEC-09 提交轮）：`test` / `golden` / `fuzz` / `doc-check` / `licenses` 五作业全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**，Ubuntu `golden` 自测 Python **145/145**、`doc-check` **23/23 + A5b**（代码基线仍为 `cc273b7`）。
@@ -74,7 +75,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 - Run `46560336526` / `cc273b7`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**（代码基线 `cc273b7`，与本机一致），Ubuntu `golden` 的 Python 回归为 **144/144**，`doc-check` 断言 **23/23 + A5b**。
 - Run `46432356795` / `218a268`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**（代码基线 `7c0a306`），Ubuntu `golden` 的 Python 回归为 **144/144**。
 - 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792`、`46139477300` 与 `46371212059` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 十七轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46795665466` / `5a27f5f`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 52 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- 十八轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `46798762513` / `73ed8a4`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 55 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 

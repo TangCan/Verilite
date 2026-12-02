@@ -9,7 +9,7 @@
 
 本项目已完成**验收关闭与 v0.1.0 发布归档**（2026-12-01，BG-04）：T4-05 / M4 已按 DEC-09 的参考机自动判据关闭；发布 Tag `v0.1.0`、程序包 `Verilite-0.1.0-windows-x86_64.zip`、源码包 `Verilite-0.1.0-src.zip` 与外层 SHA-256 清单已归档。以下为各阶段结论与材料索引：
 
-Ubuntu CI `golden` 证据已取得：十七轮五作业全绿，最新 Run `46795665466` / `5a27f5f`（代码基线 `cc273b7`）；十七轮原始元数据、日志包、统一摘要与 52 项 SHA-256 已固化到 `../../evidence/ci/`，并由 `tools/check_ci_evidence.py` 自动校验。PO 已于 2026-11-30 书面确认选项 A 的权利归属与双许可证授权（DEC-07）。剩余事项为：
+Ubuntu CI `golden` 证据已取得：十八轮五作业全绿，最新 Run `46798762513` / `73ed8a4`（代码基线 `cc273b7`）；十八轮原始元数据、日志包、统一摘要与 55 项 SHA-256 已固化到 `../../evidence/ci/`，并由 `tools/check_ci_evidence.py` 自动校验。PO 已于 2026-11-30 书面确认选项 A 的权利归属与双许可证授权（DEC-07）。剩余事项为：
 
 1. 在 PO 批准的当前开发机（DEC-06，实际 Ryzen 7 9700X / 约 31.1GiB / 2560×1440，不声称匹配 001 的 i5-12400 / 16GB / 1920×1080）上完成 B1—B5 达标判定：**已按 DEC-09 由 `tools/run_reference_acceptance.ps1` 自动采集关闭**。`cc273b7` 基线重跑结果 B1 mean / peak **1.409 / 4.994ms**、B2 中位数 **822.260ms**、B3 GUI 首帧 **105.840ms**、B4 入口代理 **379.961ms**、B5 RSS **302.13MiB**，掉帧 0，证据 70 个文件与 69 项 SHA-256 位于 `../../evidence/reference/cc273b7/acceptance/`。GUI 中文显示缺陷已通过内嵌 Noto Sans SC（OFL-1.1）修复并新增字形回归（2026-11-30），该修复变更了发布 EXE。
 2. B1—B5 人工签收**按 DEC-09 取消**（PO 2026-12-01）：验收记录以采集器产出的 `summary.json`、环境记录与 SHA-256 清单为载体。B1 的 GPU 真实呈现帧时延与 B4 的物理 Explorer 双击手势无法自动测量，登记为已接受限制 CO-06 / CO-07。
@@ -24,7 +24,7 @@ Ubuntu CI `golden` 证据已取得：十七轮五作业全绿，最新 Run `4679
 | 02 | `02-project-summary.md` | 项目总结报告 | 送审稿，验收结论按 DEC-09 关闭，发布归档完成 |
 | 03 | `03-deliverables.md` | 交付物清单 | 发布归档稿；签收按 DEC-09 以 PO 授权为准 |
 | 04 | `04-acceptance-plan.md` | 验收方案与验收状态 | 已编制，B1—B5 按自动判据通过，发布归档已完成（v0.1.0） |
-| 05 | `05-test-report.md` | 测试报告与回归结果 | 自动门禁与参考机自动验收已记录（含第十七轮 CI） |
+| 05 | `05-test-report.md` | 测试报告与回归结果 | 自动门禁与参考机自动验收已记录（含第十八轮 CI） |
 | 06 | `06-defects-and-risks.md` | 缺陷、遗留问题与风险台账 | 已登记；DEC-08 / DEC-09 接受与关闭已入台账 |
 | 07 | `07-build-deploy-user-guide.md` | 构建、部署、运维与用户手册 | 发布归档稿；人工复核按 DEC-09 取消，限制已登记 |
 | 08 | `08-archive-and-signoff.md` | 归档、介质校验与签收记录 | 已完成（v0.1.0 发布归档记录；签收按 DEC-09 免签） |
@@ -77,7 +77,7 @@ Ubuntu CI `golden` 证据已取得：十七轮五作业全绿，最新 Run `4679
 | 测试用例 | Rust 单元 / 集成 / GUI 测试、Python 检查器测试、fixture | 已覆盖 |
 | 测试报告 | `05-test-report.md` | 已编制，B1—B5 按 DEC-09 自动判据判定达标 |
 | Bug 清单 | `06-defects-and-risks.md` | 已登记已知遗留项 |
-| 回归测试记录 | CI workflow、本机全量测试记录、`../../evidence/ci/`、`../../evidence/reference/` | 自动回归与十七轮 Ubuntu CI 已覆盖；参考机 B1—B5 自动验收与 B4 可见性补测已归档 |
+| 回归测试记录 | CI workflow、本机全量测试记录、`../../evidence/ci/`、`../../evidence/reference/` | 自动回归与十八轮 Ubuntu CI 已覆盖；参考机 B1—B5 自动验收与 B4 可见性补测已归档 |
 | 性能测试报告 | `../002_design.md` §11.5、`05-test-report.md`、`../../evidence/reference/` | 参考机 B1—B5 自动验收报告已归档；GPU 呈现帧时延与物理双击手势为 CO-06 / CO-07 |
 | 安全测试报告 | cargo-deny / licenses workflow、`../../evidence/compliance/`、`../../tools/check_compliance.py` | 部分覆盖：cargo-deny 四项检查与证据一致性门禁已通过，双许可证原文与 PO 权利归属确认已归档；缺独立安全评审 |
 | 测试评审记录 | 本材料包签收页 | 内部自研按 DEC-09 免人工签收，保留 PO 决定与自动证据 |
