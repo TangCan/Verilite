@@ -7,8 +7,8 @@ Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化�
 ## 当前状态
 
 - 需求基线：`docs/001_requirement.md` v0.5.13（冻结）
-- 设计基线：`docs/002_design.md` v1.20
-- 任务基线：`docs/003_tasks.md` v1.10
+- 设计基线：`docs/002_design.md` v1.21
+- 任务基线：`docs/003_tasks.md` v1.11
 - 约定功能范围：69/69 已交付
 - 自动门禁：Rust 777/777（本机与公共 CI 一致）、Python 145/145（第十五轮起归档 CI 均为 145/145，前十四轮为 144/144）、Icarus 7/7 + VCD、文档 23/23；最新公共 CI Run `46589210237` / `067537b`（代码基线 `cc273b7`）五作业全绿
 - CI 证据：十六轮成功运行的原始证据已归档至 `evidence/ci/`，manifest 与 49 项 SHA-256 已校验
@@ -16,9 +16,9 @@ Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化�
 - GUI 中文显示：内嵌 Noto Sans SC（OFL-1.1，许可证随仓库在 `verilite-app/assets/fonts/OFL.txt`）作为回退字体，物理窗口抓图已确认中文标签正常；发布 EXE 现 SHA-256 `086d12a6…`；B4 窗口可见性补测已按 `cc273b7` 二进制重测（5 次最坏 598.029ms、均值 310.019ms，证据 `evidence/reference/cc273b7/b4-windows/`），验收候选包已按 `cc273b7` 重生（含生产帧计 `F9` 复位）
 - 参考机：PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）；B1—B5 判据按 DEC-09 改为该机器上的自动采集，人工签收取消；无法自动测量的两项登记为 CO-06 / CO-07。
 - 里程碑：M0—M3 已验收，M4 / T4-05 已按 DEC-09 自动判据验收
-- 结项状态：**验收已关闭，待发布归档后正式结项**
+- 结项状态：**已正式结项（v0.1.0 发布归档完成，BG-04 关闭）**
 
-正式结项仍缺发布归档（版本号、Tag、程序包、源码包与最终校验和）。B1—B5 验收已按 DEC-09 的参考机自动判据关闭，人工签收按 PO 决定取消；发布 Tag 与正式分发仍需 PO 单独授权。
+v0.1.0 发布归档已于 2026-12-01 按 PO 授权（BG-04）完成：annotated Tag `v0.1.0` 指向发布提交（SHA 以 `git rev-parse v0.1.0` 解析）；程序包 `Verilite-0.1.0-windows-x86_64.zip` 与源码包 `Verilite-0.1.0-src.zip` 已生成，外层 SHA-256 清单归档于 `evidence/release/v0.1.0/SHA256SUMS.txt`；发布说明见 `RELEASE-NOTES.md`。B1—B5 验收已按 DEC-09 的参考机自动判据关闭，人工签收按 PO 决定取消。
 
 ## 构建
 
