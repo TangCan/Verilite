@@ -2491,6 +2491,44 @@ mod tests {
     }
 
     #[test]
+    fn step_delta_drains_every_delta_layer_of_the_current_tick() {
+        // d -> n0 -> n1 -> n2 三级反相链：每级把下游排到 delta + 1。
+        let netlist = fixture(
+            &[
+                NodeSpec::source("d", NodeKind::Input, PrimitiveParams::None, 1, 1),
+                NodeSpec::load("n0", NodeKind::Not, PrimitiveParams::None, 1, 2, 1),
+                NodeSpec::load("n1", NodeKind::Not, PrimitiveParams::None, 2, 3, 1),
+                NodeSpec::load("n2", NodeKind::Not, PrimitiveParams::None, 3, 4, 1),
+            ],
+            &[("d", NodeStimulus::Input(one(1)))],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(4), &zero(1), "初始化时整条链已收敛");
+
+        sim.apply_now("d", NodeStimulus::Input(zero(1)));
+        let first = sim.step_event().unwrap();
+        assert_eq!(first.events.len(), 1, "先只落地 Input 自身");
+
+        let outcome = sim.step_delta().unwrap();
+        let layers: Vec<(u32, SignalId)> = outcome
+            .events
+            .iter()
+            .map(|event| (event.delta, event.signal))
+            .collect();
+        assert_eq!(
+            layers,
+            vec![(1, 2), (2, 3), (3, 4)],
+            "一次 step_delta 排空当前 tick 的全部 delta 层"
+        );
+        assert_eq!(sim.query_signal(2), &one(1));
+        assert_eq!(sim.query_signal(3), &zero(1));
+        assert_eq!(sim.query_signal(4), &one(1));
+        assert_eq!(sim.time().tick, 1, "只消费当前 tick");
+        assert_eq!(sim.time().delta, 0, "收敛后 delta 归零");
+        assert!(sim.step_delta().unwrap().events.is_empty(), "已静止");
+    }
+
+    #[test]
     fn an_input_toggle_waits_for_the_next_rising_edge_when_a_clock_runs() {
         let netlist = fixture(
             &[
