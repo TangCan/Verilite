@@ -383,16 +383,17 @@ impl Simulator {
                 .unwrap_or_else(|| LogicVec::filled(width, Logic4::Z));
             self.record_history(net, &value);
         }
-        let unevaluated: Vec<NodeKind> = self
+        let mut unevaluated: Vec<(FlatNodeId, NodeKind)> = self
             .netlist
             .nodes
             .iter()
             .filter(|(node, _)| {
                 self.output_widths.contains_key(node) && !self.src.contains_key(**node)
             })
-            .map(|(_, flat)| flat.kind)
+            .map(|(node, flat)| (*node, flat.kind))
             .collect();
-        for kind in unevaluated {
+        unevaluated.sort_unstable_by_key(|(node, _)| *node);
+        for (_, kind) in unevaluated {
             self.warn_unevaluated(kind);
         }
         for plan in &mut self.clocks {
@@ -2308,6 +2309,42 @@ mod tests {
             diags.iter().map(|d| d.code).collect::<Vec<_>>(),
             vec![DiagCode::Other],
             "按原语类别去重：两个 Submodule 只报一条"
+        );
+    }
+
+    /// 初始化诊断同样按节点 ID 升序：`AHashMap` 的迭代顺序不得决定「未交付」警告的先后。
+    #[test]
+    fn initialization_warnings_follow_node_id_order_not_map_iteration() {
+        let resize = || PrimitiveParams::Resize {
+            target_width: 2,
+            mode: verilite_core::ResizeMode::SignExtend,
+        };
+        let submodule = || NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 });
+        let netlist = fixture(
+            &[
+                NodeSpec::source("c0", NodeKind::Const, PrimitiveParams::Const(one(1)), 1, 1),
+                NodeSpec::load("r0", NodeKind::Resize, resize(), 1, 2, 2),
+                NodeSpec::load("b0", submodule(), PrimitiveParams::None, 1, 3, 2),
+                NodeSpec::load("r1", NodeKind::Resize, resize(), 1, 4, 2),
+                NodeSpec::load("b1", submodule(), PrimitiveParams::None, 1, 5, 2),
+                NodeSpec::load("r2", NodeKind::Resize, resize(), 1, 6, 2),
+            ],
+            &[],
+        );
+        let mut sim = sim(netlist);
+        let messages: Vec<String> = sim
+            .drain_diagnostics()
+            .into_iter()
+            .map(|diagnostic| diagnostic.message)
+            .collect();
+        assert_eq!(messages.len(), 2, "两种未交付原语各报一条");
+        assert!(
+            messages[0].contains("Resize"),
+            "先报 ID 最小的 Resize：{messages:?}"
+        );
+        assert!(
+            messages[1].contains("Submodule"),
+            "再报 ID 更大的 Submodule：{messages:?}"
         );
     }
 
