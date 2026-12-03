@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **第二十八轮 Ubuntu CI 证据归档（`step_delta` 收敛轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.41 → **v1.42**、003 v1.31 → **v1.32**）。**不改 001**：推送 `0637e86`（`step_delta` 文档修正 + 多 delta 收敛回归 + v1.31 文档）触发公共 CI Run `47058868719` 五作业全绿，Windows `test` 54 个测试套件 **794 passed / 0 failed / 0 ignored**（新增的 `step_delta_drains_every_delta_layer_of_the_current_tick` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 27 → **28** 轮、`SHA256SUMS.txt` 82 → **85** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
+
 - **`step_delta` 文档改为「消费当前 tick 剩余 delta 层」并补多 delta 收敛回归**（`verilite-sim/src/simulator.rs`、002 v1.40 → **v1.41**、003 v1.30 → **v1.31**、README、closeout/05）。**不改 001**：002 §6.3 原写「当前 tick 内推进一个 delta」，与实际实现消费当前 tick 内全部剩余 delta 层（含锚点、不推进 tick）不一致，需求 §4.6.5 也写作「`step_delta` 收敛」；现同步接口语义，并把 `run_cycles` 的计步说明改为「一次 `step_delta`」而非「一个 delta」。新增 1 条三级反相链回归，一次 `step_delta` 跨 delta 1 / 2 / 3 收敛、tick 不变、再次调用为空。本机 Rust **793 → 794 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。
 
 - **第二十七轮 Ubuntu CI 证据归档（复位初值次序轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.39 → **v1.40**、003 v1.29 → **v1.30**）。**不改 001**：推送 `0777325`（复位序列 DFF 初值写入按节点 ID 升序 + 回归 + v1.29 文档）触发公共 CI Run `47054987995` 五作业全绿，Windows `test` 54 个测试套件 **793 passed / 0 failed / 0 ignored**（新增的 `dff_init_targets_follow_node_id_order_not_map_iteration` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 26 → **27** 轮、`SHA256SUMS.txt` 79 → **82** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
