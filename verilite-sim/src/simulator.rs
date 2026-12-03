@@ -1352,7 +1352,27 @@ impl Simulator {
             } else {
                 inactive_level(active_low)
             };
-            self.drive_source(node, LogicVec::from_slice(&[level]), kind);
+            let level = LogicVec::from_slice(&[level]);
+            let already_active =
+                assert_active && self.src.get(node).is_some_and(|held| *held == level);
+            self.drive_source(node, level, kind);
+            if already_active {
+                self.refresh_source_loads(node);
+            }
+        }
+    }
+
+    /// 复位序列的置位步即使电平已在有效值，也要让负载看到一次复位事件：否则步骤 1 写入的
+    /// `init` 在无主时钟图里没有后续沿把它覆盖成 `reset_value`（需求 §4.6.6：无主时钟时
+    /// 异步复位立即生效）。
+    fn refresh_source_loads(&mut self, node: FlatNodeId) {
+        let Some(outputs) = self.output_nets.get(&node).cloned() else {
+            return;
+        };
+        let delta = self.time.delta;
+        for net in outputs {
+            let value = self.resolve_net(net);
+            self.propagate_downstream(net, &value, delta);
         }
     }
 
@@ -3708,6 +3728,61 @@ mod tests {
             sim.query_signal(11),
             &one(1),
             "序列结束按新极性回到非激活电平 1"
+        );
+    }
+
+    #[test]
+    fn a_polarity_only_switch_keeps_the_async_dff_until_the_reset_sequence() {
+        // 需求与设计只规定运行时极性的判定口径，未把「仅切极性」定义为一次异步置位事件：
+        // 切换后 is_reset_asserted 立即按新极性判定，但 q 要到复位序列或下一个时钟沿才动作。
+        let netlist = fixture(
+            &[
+                data(pair(Logic4::One, Logic4::Zero)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::Zero, Logic4::One)),
+                    ),
+                    None,
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[(
+                "rst",
+                NodeStimulus::Reset {
+                    active_low: false,
+                    value: Logic4::Zero,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        assert!(!sim.is_reset_asserted(11), "高有效电平 0 是释放");
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: true,
+                value: Logic4::Zero,
+            },
+        );
+        while sim.step_event().unwrap() != StepOutcome::empty() {}
+        assert_eq!(sim.query_signal(11), &zero(1), "切换极性本身不改变电平");
+        assert!(sim.is_reset_asserted(11), "低有效电平 0 是复位有效");
+        assert_eq!(
+            sim.query_signal(6),
+            &zero(2),
+            "仅切极性不立即改 q，q 保持 init 而不是 reset_value"
+        );
+        sim.run_reset_sequence().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::Zero, Logic4::One),
+            "复位序列按新极性置位，异步 DFF 写入 reset_value"
         );
     }
 
