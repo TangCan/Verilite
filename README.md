@@ -7,11 +7,11 @@ Verilite 是一个本地桌面应用项目，用于 Verilog 子集的可视化�
 ## 当前状态
 
 - 需求基线：`docs/001_requirement.md` v0.5.13（冻结）
-- 设计基线：`docs/002_design.md` v1.26
-- 任务基线：`docs/003_tasks.md` v1.16
+- 设计基线：`docs/002_design.md` v1.27
+- 任务基线：`docs/003_tasks.md` v1.17
 - 约定功能范围：69/69 已交付
-- 自动门禁：Rust 783/783（本机；第十九轮公共 CI 归档为 782/782）、Python 145/145（第十五轮起归档 CI 均为 145/145，前十四轮为 144/144）、Icarus 7/7 + VCD、文档 23/23；最新公共 CI Run `47019169181` / `9e837dd`（代码基线 `9e837dd`）五作业全绿
-- CI 证据：十九轮成功运行的原始证据已归档至 `evidence/ci/`，manifest 与 58 项 SHA-256 已校验
+- 自动门禁：Rust 784/784（本机；第二十轮公共 CI 归档为 783/783）、Python 145/145（第十五轮起归档 CI 均为 145/145，前十四轮为 144/144）、Icarus 7/7 + VCD、文档 23/23；最新公共 CI Run `47023096651` / `dae935e`（代码基线 `dae935e`）五作业全绿
+- CI 证据：二十轮成功运行的原始证据已归档至 `evidence/ci/`，manifest 与 61 项 SHA-256 已校验
 - 参考机验收：DEC-06 当前机器按 `cc273b7` 基线完成 B1—B5 全量自动验收，五项全部达标（B1 peak 4.994ms、B2 822.260ms、B3 105.840ms、B4 379.961ms、B5 302.13MiB，掉帧 0），证据见 `evidence/reference/cc273b7/acceptance/`
 - GUI 中文显示：内嵌 Noto Sans SC（OFL-1.1，许可证随仓库在 `verilite-app/assets/fonts/OFL.txt`）作为回退字体，物理窗口抓图已确认中文标签正常；发布 EXE 现 SHA-256 `086d12a6…`；B4 窗口可见性补测已按 `cc273b7` 二进制重测（5 次最坏 598.029ms、均值 310.019ms，证据 `evidence/reference/cc273b7/b4-windows/`），验收候选包已按 `cc273b7` 重生（含生产帧计 `F9` 复位）
 - 参考机：PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）；B1—B5 判据按 DEC-09 改为该机器上的自动采集，人工签收取消；无法自动测量的两项登记为 CO-06 / CO-07。

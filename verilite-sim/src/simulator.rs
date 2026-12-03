@@ -1023,7 +1023,7 @@ impl Simulator {
     /// 把各 Clock 计划里不晚于 `up_to` 的沿落成桶事件并推进各自的锚点。
     ///
     /// 计划按「主时钟在前、其余按实例路径」排序，故同一 tick 的沿按该顺序入桶；主时钟上升沿
-    /// 的事件优先级更高，先提交排队 Input（见 `BucketEvent::priority`）。
+    /// 的调度 `rank` 更高（见 `BucketEvent::rank`），先提交排队 Input。
     fn materialize_edges(&mut self, up_to: u64) {
         for (index, plan) in self.clocks.iter_mut().enumerate() {
             while let Some((tick, phase)) = plan.next {
@@ -1334,15 +1334,8 @@ impl Simulator {
         } else {
             None
         };
-        if running {
-            self.src.insert(node, LogicVec::from_slice(&[Logic4::Zero]));
-        } else {
-            self.drive_source(
-                node,
-                LogicVec::from_slice(&[Logic4::Z]),
-                EventKind::SignalChange,
-            );
-        }
+        let idle = if running { Logic4::Zero } else { Logic4::Z };
+        self.drive_source(node, LogicVec::from_slice(&[idle]), EventKind::SignalChange);
     }
 
     /// 复位沿：按极性把所有 Reset 源推到目标电平（需求 §4.6.9）。
@@ -2902,6 +2895,38 @@ mod tests {
             .map(|e| e.time)
             .collect();
         assert_eq!(seen, vec![1, 2], "作废的旧沿不产生任何事件");
+    }
+
+    #[test]
+    fn restarting_a_running_high_clock_drives_it_low_before_the_next_rising_edge() {
+        let netlist = fixture(
+            &[NodeSpec::source(
+                "clk_1",
+                NodeKind::Clock,
+                PrimitiveParams::None,
+                3,
+                1,
+            )],
+            &[(
+                "clk_1",
+                NodeStimulus::Clock {
+                    period_cycles: 2,
+                    primary: false,
+                    running: true,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(3), &one(1), "tick 0 上升");
+
+        // 高电平期间改周期并重启：新计划从当前 tick 以低电平起相位，不能把旧高电平留到下一沿。
+        sim.update_clock_stimulus(&InstancePath::root("clk_1"), 0, 3, false, true);
+        assert_eq!(sim.query_signal(3), &zero(1), "重启后立即回到低电平");
+
+        sim.step_event().unwrap();
+        assert_eq!(sim.time().tick, 3, "新半周期从当前 tick 起算");
+        assert_eq!(sim.query_signal(3), &one(1), "tick 3 才再次上升");
     }
 
     #[test]
