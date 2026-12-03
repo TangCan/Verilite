@@ -1682,6 +1682,10 @@ fn clock_plans(
             .cmp(&a.primary)
             .then_with(|| a.path.0.cmp(&b.path.0))
     });
+    // 非法输入可能带多个 primary：排序后只保留第一条，其余按普通时钟排产，避免它们各自改写 cycle。
+    for plan in plans.iter_mut().skip(1) {
+        plan.primary = false;
+    }
     plans
 }
 
@@ -2842,6 +2846,35 @@ mod tests {
         assert_eq!(sim.time().tick, 4);
         assert_eq!(sim.time().cycle, Some(2));
         assert_eq!(sim.query_signal(4), &one(1), "tick 4 两个时钟再次同相上升");
+    }
+
+    #[test]
+    fn a_second_primary_clock_is_scheduled_as_an_ordinary_clock() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                NodeSpec::source("clk_1", NodeKind::Clock, PrimitiveParams::None, 4, 1),
+            ],
+            &[
+                ("clk", running_clock(2)),
+                (
+                    "clk_1",
+                    NodeStimulus::Clock {
+                        period_cycles: 1,
+                        primary: true,
+                        running: true,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.time().tick, 4);
+        assert_eq!(
+            sim.time().cycle,
+            Some(1),
+            "第二个 primary 只作普通时钟，不能按自己的周期改写 cycle"
+        );
     }
 
     #[test]
