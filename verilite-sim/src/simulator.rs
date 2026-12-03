@@ -950,11 +950,9 @@ impl Simulator {
         Ok(self.outcome_since(starts))
     }
 
-    /// 步骤 1：把每个 DFF 的 `init` 重新写成上电初值。
-    ///
-    /// 走 `drive_source` 而不是排事件：init 是状态的起点，写下去就要立刻惊动下游组合逻辑。
-    fn write_dff_init(&mut self) {
-        let inits: Vec<(FlatNodeId, LogicVec)> = self
+    /// 步骤 1 的写入目标：按节点 ID 升序，避免 `AHashMap` 的迭代顺序进入事件流（设计 §7.2）。
+    fn dff_init_targets(&self) -> Vec<(FlatNodeId, LogicVec)> {
+        let mut inits: Vec<(FlatNodeId, LogicVec)> = self
             .netlist
             .nodes
             .iter()
@@ -963,7 +961,15 @@ impl Simulator {
                 prim::dff_init(&flat.params, prim::output_width(flat)).map(|init| (*node, init))
             })
             .collect();
-        for (node, init) in inits {
+        inits.sort_unstable_by_key(|(node, _)| *node);
+        inits
+    }
+
+    /// 步骤 1：把每个 DFF 的 `init` 重新写成上电初值。
+    ///
+    /// 走 `drive_source` 而不是排事件：init 是状态的起点，写下去就要立刻惊动下游组合逻辑。
+    fn write_dff_init(&mut self) {
+        for (node, init) in self.dff_init_targets() {
             self.drive_source(node, init, EventKind::SignalChange);
         }
     }
@@ -3871,6 +3877,45 @@ mod tests {
             "步骤 4 把复位源放回非激活电平"
         );
         assert_eq!(sim.time().tick, 4, "复位只推进一个周期，不重置 tick 计数");
+    }
+
+    #[test]
+    fn dff_init_targets_follow_node_id_order_not_map_iteration() {
+        let mut netlist = FlatNetlist::default();
+        for node in [9u32, 5, 3] {
+            netlist.nodes.insert(
+                node,
+                FlatNode {
+                    kind: NodeKind::Dff,
+                    params: dff_params(Edge::Posedge, ResetKind::None, false, zero(1), None),
+                    ports: vec![FlatPort {
+                        name: "q".into(),
+                        width: 1,
+                        kind: PortKind::Data,
+                        direction: Direction::Out,
+                    }],
+                },
+            );
+            let out = node * 10;
+            netlist.signals.insert(out, Signal { width: 1 });
+            netlist.drivers.entry(out).or_default().push(node);
+            netlist.ends.insert(FlatEndpoint { node, port: 0 }, out);
+            netlist
+                .instance_paths
+                .insert(node, InstancePath::root(format!("ff{node}")));
+        }
+
+        let sim = sim(netlist);
+        let targets: Vec<FlatNodeId> = sim
+            .dff_init_targets()
+            .into_iter()
+            .map(|(node, _)| node)
+            .collect();
+        assert_eq!(
+            targets,
+            vec![3, 5, 9],
+            "步骤 1 的写入顺序不随哈希迭代漂移（设计 §7.2）"
+        );
     }
 
     #[test]
