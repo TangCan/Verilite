@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **第二十六轮 Ubuntu CI 证据归档（调度键 rank 表轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.37 → **v1.38**、003 v1.27 → **v1.28**）。**不改 001**：推送 `fab474e`（调度键 rank 表补齐 + 取值表回归 + v1.27 文档）触发公共 CI Run `47048697134` 五作业全绿，Windows `test` 54 个测试套件 **792 passed / 0 failed / 0 ignored**（新增的 `scheduler_keys_pin_the_documented_priority_and_rank_table` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 25 → **26** 轮、`SHA256SUMS.txt` 76 → **79** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
+
 - **调度键 rank 表补齐与守护回归**（`verilite-sim/src/scheduler.rs`、002 v1.36 → **v1.37**、003 v1.26 → **v1.27**、README、closeout/05）。**不改 001**：delta cycle 段原先只列「主时钟上升沿 1、其它时钟沿 2、`SignalChange` 3、其余锚点 0」，漏记复位释放 4，与同节「释放晚于所有时钟沿与组合变化」及 `scheduler.rs::rank()` 的 4 不一致；现把 `ResetRelease` 锚点与释放方向的 Reset 激励写入登记为 4，置位方向与普通激励仍为 0。新增 1 条调度键取值表回归逐项断言 priority 与 rank（含主时钟下降沿按其它沿 2 处理），本机 Rust **791 → 792 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build、文档 23/23 + A5b 通过。
 
 - **第二十五轮 Ubuntu CI 证据归档（仅切复位极性轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.35 → **v1.36**、003 v1.25 → **v1.26**）。**不改 001**：推送 `95d5480`（仅切复位极性守护 + 复位序列补强 + v1.25 文档）触发公共 CI Run `47044098117`（#37）五作业全绿，Windows `test` 54 个测试套件 **791 passed / 0 failed / 0 ignored**（新增的 `a_polarity_only_switch_keeps_the_async_dff_until_the_reset_sequence` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 24 → **25** 轮、`SHA256SUMS.txt` 73 → **76** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
