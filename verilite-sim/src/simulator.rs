@@ -167,6 +167,8 @@ pub struct Simulator {
     signal_widths: IdStore<u32>,
     drivers: IdStore<Vec<FlatNodeId>>,
     loads: IdStore<Vec<FlatEndpoint>>,
+    /// 各 Reset 源当前生效的极性：运行时激励可改写，`netlist.stimulus` 只代表建网表时的配置。
+    reset_active_low: AHashMap<FlatNodeId, bool>,
     /// 节点当前驱动值。P0 的交付原语恒为单输出（需求 §7.3），故按节点键控；
     /// 子模块的多输出端口随 T1a-05 降级改按 `FlatEndpoint` 键控。
     src: IdStore<LogicVec>,
@@ -216,6 +218,7 @@ impl Simulator {
         let drivers = IdStore::from_map(netlist.drivers.clone(), netlist.signals.keys().copied());
         let loads = IdStore::from_map(netlist.loads.clone(), netlist.signals.keys().copied());
         let src = IdStore::from_map(src, netlist.nodes.keys().copied());
+        let reset_active_low = reset_polarities(&netlist);
         let history = IdStore::with_keys(netlist.signals.keys().copied());
         let time = TimeCursor {
             cycle: if netlist.has_primary_clock() {
@@ -238,6 +241,7 @@ impl Simulator {
             signal_widths,
             drivers,
             loads,
+            reset_active_low,
             src,
             brams,
             pending,
@@ -309,6 +313,7 @@ impl Simulator {
         let src = IdStore::from_map(src, netlist.nodes.keys().copied());
         let history = IdStore::with_keys(netlist.signals.keys().copied());
         self.netlist = netlist;
+        self.reset_active_low = reset_polarities(&self.netlist);
         self.src = src;
         self.brams = carry_bram_states(&self.netlist, &held_brams, new_brams(&self.netlist));
         self.pending = pending;
@@ -645,16 +650,11 @@ impl Simulator {
             .drivers
             .get(net)
             .and_then(|drivers| {
-                drivers.iter().find_map(|driver| {
-                    let path = self.netlist.instance_paths.get(driver)?;
-                    match self.netlist.stimulus.get(path) {
-                        Some(NodeStimulus::Reset { active_low, .. }) => {
-                            Some(active_level(*active_low))
-                        }
-                        _ => None,
-                    }
-                })
+                drivers
+                    .iter()
+                    .find_map(|driver| self.reset_active_low.get(driver).copied())
             })
+            .map(active_level)
             .unwrap_or(Logic4::One);
         low_bit(&self.net_value(net)) == active
     }
@@ -1263,6 +1263,7 @@ impl Simulator {
                 }
             }
             (NodeKind::Reset, NodeStimulus::Reset { active_low, value }) => {
+                self.reset_active_low.insert(node, *active_low);
                 let active = *value == active_level(*active_low);
                 let kind = if active {
                     EventKind::ResetAssert
@@ -1371,19 +1372,7 @@ impl Simulator {
     }
 
     fn is_active_low(&self, node: FlatNodeId) -> bool {
-        self.netlist
-            .instance_paths
-            .get(&node)
-            .and_then(|path| self.netlist.stimulus.get(path))
-            .is_some_and(|stimulus| {
-                matches!(
-                    stimulus,
-                    NodeStimulus::Reset {
-                        active_low: true,
-                        ..
-                    }
-                )
-            })
+        self.reset_active_low.get(&node).copied().unwrap_or(false)
     }
 
     /// §7.5 多驱动判据：无驱动 → Z，驱动一致 → 该值，冲突 → X 并就该 net 报一次 Warning。
@@ -1694,6 +1683,31 @@ fn bram_params(flat: &FlatNode) -> Option<(usize, u32)> {
         PrimitiveParams::Bram { depth, width } if depth != 0 && width != 0 => Some((depth, width)),
         _ => None,
     }
+}
+
+/// 各 Reset 源的派生根极性：建网表时取激励配置，运行时由 `apply_stimulus` 跟随激励改写。
+fn reset_polarities(netlist: &FlatNetlist) -> AHashMap<FlatNodeId, bool> {
+    netlist
+        .nodes
+        .iter()
+        .filter(|(_, flat)| flat.kind == NodeKind::Reset)
+        .map(|(node, _)| {
+            let active_low = netlist
+                .instance_paths
+                .get(node)
+                .and_then(|path| netlist.stimulus.get(path))
+                .is_some_and(|stimulus| {
+                    matches!(
+                        stimulus,
+                        NodeStimulus::Reset {
+                            active_low: true,
+                            ..
+                        }
+                    )
+                });
+            (*node, active_low)
+        })
+        .collect()
 }
 
 fn new_brams(netlist: &FlatNetlist) -> AHashMap<FlatNodeId, BramState> {
@@ -3541,6 +3555,159 @@ mod tests {
             sim.query_signal(6),
             &one(2),
             "释放后的下一个上升沿才恢复采样 d"
+        );
+    }
+
+    #[test]
+    fn a_runtime_high_to_low_switch_releases_the_reset_after_the_edge() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(pair(Logic4::One, Logic4::Zero)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::Zero, Logic4::One)),
+                    ),
+                    Some(3),
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "rst",
+                    NodeStimulus::Reset {
+                        active_low: false,
+                        value: Logic4::One,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: true,
+                value: Logic4::One,
+            },
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::Zero),
+            "改极性按释放口径排在沿后，释放后的下一个上升沿恢复采样 d"
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::Zero),
+            "新极性持续生效，后续沿不再写 reset_value"
+        );
+    }
+
+    #[test]
+    fn a_runtime_low_to_high_switch_asserts_before_the_same_tick_edge() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(pair(Logic4::One, Logic4::Zero)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::Zero, Logic4::One)),
+                    ),
+                    Some(3),
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "rst",
+                    NodeStimulus::Reset {
+                        active_low: true,
+                        value: Logic4::One,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: false,
+                value: Logic4::One,
+            },
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::Zero, Logic4::One),
+            "新极性下电平 1 是复位有效，先于同 tick 的沿写入 reset_value"
+        );
+    }
+
+    #[test]
+    fn the_reset_sequence_uses_the_runtime_switched_polarity() {
+        let netlist = fixture(
+            &[
+                data(pair(Logic4::One, Logic4::Zero)),
+                reset_source("rst"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::Zero, Logic4::One)),
+                    ),
+                    None,
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[(
+                "rst",
+                NodeStimulus::Reset {
+                    active_low: false,
+                    value: Logic4::One,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: true,
+                value: Logic4::One,
+            },
+        );
+        while sim.step_event().unwrap() != StepOutcome::empty() {}
+        assert_eq!(sim.query_signal(11), &one(1), "切换极性本身不改变电平");
+        sim.run_reset_sequence().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::Zero, Logic4::One),
+            "低有效复位的置位电平是 0，异步 DFF 立即写入 reset_value"
+        );
+        assert_eq!(
+            sim.query_signal(11),
+            &one(1),
+            "序列结束按新极性回到非激活电平 1"
         );
     }
 
