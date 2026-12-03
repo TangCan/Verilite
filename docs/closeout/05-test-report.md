@@ -11,9 +11,9 @@
 | 项目 | 内容 |
 |---|---|
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
-| 设计基线 | `docs/002_design.md` v1.21 |
-| 任务基线 | `docs/003_tasks.md` v1.11 |
-| 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；代码基线 `cc273b7`（最新公共 CI Run `46798762513` / `73ed8a4`）；发布 Tag `v0.1.0` |
+| 设计基线 | `docs/002_design.md` v1.25 |
+| 任务基线 | `docs/003_tasks.md` v1.15 |
+| 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；代码基线 `cc273b7`（最新公共 CI Run `47019169181` / `9e837dd`）；发布 Tag `v0.1.0` |
 | 工作树改动 | B4 Windows 窗口可见性采集器与 12 项回归已提交为 `2ace436`；内嵌中文字体修复已提交为 `466c399`，其 B4 新二进制补测证据随归档提交记录 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本 v0.1.0（Tag `v0.1.0`） |
 
@@ -46,11 +46,11 @@ CARGO_INCREMENTAL=0 cargo test -j 1 --workspace
 
 ```text
 54 个测试二进制 / 46 个非空套件
-777 passed / 0 failed / 0 ignored
+782 passed / 0 failed / 0 ignored
 exit code 0
 ```
 
-字体字形回归新增 1 条，本机计数由 775 增至 **776**；`F9` 帧计复位回归再增 1 条，公共 CI 基线 `cc273b7` 已同为 **777**。
+字体字形回归新增 1 条，本机计数由 775 增至 **776**；`F9` 帧计复位回归再增 1 条，公共 CI 基线 `cc273b7` 已同为 **777**；D-09 多时钟排产新增 **5** 条回归，本机与第十九轮公共 CI 同为 **782**。
 
 补充静态与构建门禁（桌面导出增量完整执行并通过）：
 
@@ -156,14 +156,15 @@ git diff --check PASS
 | `46427063249` | `7c0a306` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十一轮绿色基线，Windows 776 / 0 / 0 |
 | `46432356795` | `218a268` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十二轮归档的绿色基线，Windows 776 / 0 / 0，Ubuntu `golden` Python 144/144 |
 | `46560336526` | `cc273b7` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十三轮归档的绿色基线，Windows 777 / 0 / 0，Ubuntu `golden` Python 144/144 |
-| `46798762513` | `73ed8a4` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十八轮归档的最新绿色基线（覆盖 002 v1.23 / 003 v1.13 文档轮；代码基线 `cc273b7`），Windows 777 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47019169181` | `9e837dd` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十九轮归档的最新绿色基线（覆盖 002 v1.25 / 003 v1.15 文档轮与 D-09 多时钟实现；代码基线 `9e837dd`），Windows 782 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `46798762513` | `73ed8a4` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十八轮归档的绿色基线（覆盖 002 v1.23 / 003 v1.13 文档轮；代码基线 `cc273b7`），Windows 777 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `46795665466` | `5a27f5f` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十七轮归档的绿色基线（覆盖 002 v1.22 / 003 v1.12 文档轮，`v0.1.0` 发布后的 CI；代码基线 `cc273b7`），Windows 777 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `46589210237` | `067537b` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十六轮归档的绿色基线（覆盖 002 v1.20 / 003 v1.10 文档轮，代码基线 `cc273b7`），Windows 777 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `46573743762` | `7ff2742` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十五轮归档的绿色基线（DEC-09 提交轮，代码基线 `cc273b7`），Windows 777 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `46564275274` | `6962f4c` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十四轮归档的绿色基线，Windows 777 / 0 / 0，Ubuntu `golden` Python 144/144，`doc-check` 23/23 + A5b |
 | `46369109365` | `e49fd30` | `golden` 失败：浅克隆无法读取合规源提交，Ubuntu `pwsh` 误执行 Windows `.cmd` 探针；其余四作业通过 |
 
-前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮至第十八轮均为 **777 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮至第十四轮 144/144，第十五轮起 145/145）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。十八轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01；B1—B5 判据按 DEC-09 由参考机自动采集结果承担（见 3.6 节末）。
+前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮至第十八轮均为 **777 passed**，第十九轮为 **782 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮至第十四轮 144/144，第十五轮起 145/145）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。十九轮原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01；B1—B5 判据按 DEC-09 由参考机自动采集结果承担（见 3.6 节末）。
 
 #### 3.5.1 本机开源合规检查
 
@@ -236,7 +237,7 @@ Run `46369109365` / `e49fd30` 曾暴露出归档校验之外的两项跨平台�
 2. 当前开发机强于参考机型且分辨率不同，性能数据不能直接代表参考环境。
 3. 无头 GUI 未覆盖真实 DPI、GPU 呈现和鼠标手感；中文字体已内嵌并新增字形回归，物理抓图确认中文标签正常。DEC-09 起该类人工签收取消，无法自动测量的 GPU 呈现帧时延与物理双击手势登记为 CO-06 / CO-07。
 4. 本机 Icarus 版本为 14.0，CI 版本以 workflow 实际安装结果为准。
-5. 正式证据必须绑定最终归档提交 SHA；777 条 Rust 结果已在 Run `46798762513` / `73ed8a4`、`46795665466` / `5a27f5f`、`46589210237` / `067537b`、`46573743762` / `7ff2742`、`46564275274` / `6962f4c` 与 `46560336526` / `cc273b7` 的 Windows CI 日志中复现（代码基线 `cc273b7`），归档时同时记录最终文档提交。
+5. 正式证据必须绑定最终归档提交 SHA；782 条 Rust 结果已在 Run `47019169181` / `9e837dd` 的 Windows CI 日志中复现（代码基线 `9e837dd`）；此前 777 条已在 Run `46798762513` / `73ed8a4`、`46795665466` / `5a27f5f`、`46589210237` / `067537b`、`46573743762` / `7ff2742`、`46564275274` / `6962f4c` 与 `46560336526` / `cc273b7` 的 Windows CI 日志中复现（代码基线 `cc273b7`），归档时同时记录最终文档提交。
 
 ## 7. 测试结论
 

@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
  "project": "Verilite",
- "archived_date": "2026-12-02",
+ "archived_date": "2026-12-03",
  "repository": "TangCan/Verilite",
  "expected_jobs": [
   "doc-check",
@@ -10,7 +10,7 @@
   "licenses",
   "test"
  ],
- "run_count": 18,
+ "run_count": 19,
  "archive_policy": "Original run metadata, raw logs.zip and normalized gh run view summary; redundant extracted logs are not duplicated.",
  "runs": [
   {
@@ -191,6 +191,16 @@
     "run.json": "e96106068fcdf531fd4c6517936da9c1190268e06205df3d7f7e89db56494baf",
     "logs.zip": "b8c56479915fe59fb37c8258f36a87d299bf95fee9849f569743c92297aff4c1",
     "summary.json": "e44fc621f61b97fb068979856f8bca3fa2436b4ad3f6825005461b054b8d9ad8"
+   }
+  },
+  {
+   "run_id": "47019169181",
+   "commit": "9e837dd391a8e758669493f86ac06a7ba8789a31",
+   "directory": "47019169181-9e837dd",
+   "sha256": {
+    "run.json": "240bb2f851ef57bfda6c4e32d54d6b982c73fcfeb317788a8b8e7f23f5b92ae9",
+    "logs.zip": "cb9ec189f2d800d1a5b62064365c6c33bcbf8407b4734bbf88a2dafbe1b51eb8",
+    "summary.json": "f10819538af517b271f557f7bb9833534d052debd2bbe16457045fece9e6fafc"
    }
   }
  ]
