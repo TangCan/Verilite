@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **第三十一轮 Ubuntu CI 证据归档（初始化结构自检次序轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.47 → **v1.48**、003 v1.37 → **v1.38**）。**不改 001**：推送 `18b365f`（重复驱动信号按信号 ID 升序 + 回归 + v1.37 文档）触发公共 CI Run `47067606553` 五作业全绿，Windows `test` 54 个测试套件 **797 passed / 0 failed / 0 ignored**（新增的 `duplicate_driver_errors_follow_signal_id_order_not_map_iteration` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 30 → **31** 轮、`SHA256SUMS.txt` 91 → **94** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
+
 - **初始化结构自检的重复驱动信号按信号 ID 升序**（`verilite-sim/src/simulator.rs`、002 v1.46 → **v1.47**、003 v1.36 → **v1.37**、README）。**不改 001**：`init_check` 原先遍历 `AHashMap` 的 `drivers` 并返回首个发现的重复驱动信号，多个信号同时违规时报哪个取决于哈希迭代顺序；现先收集并排序信号 ID 再检查，`new` 与 `rebuild` 都固定报最小 ID 的 `SimInitError::DuplicateSignal`。新增 1 条回归（8 个信号各自由同一节点重复驱动，固定报 `DuplicateSignal(1)`），本机 Rust **796 → 797 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。
 
 - **第三十轮 Ubuntu CI 证据归档（初始化诊断次序轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.45 → **v1.46**、003 v1.35 → **v1.36**）。**不改 001**：推送 `ff5bbd1`（初始化诊断按节点 ID 升序 + 回归 + v1.35 文档）触发公共 CI Run `47064267805` 五作业全绿，Windows `test` 54 个测试套件 **796 passed / 0 failed / 0 ignored**（新增的 `initialization_warnings_follow_node_id_order_not_map_iteration` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 29 → **30** 轮、`SHA256SUMS.txt` 88 → **91** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
