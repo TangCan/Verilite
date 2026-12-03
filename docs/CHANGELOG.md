@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **第三十二轮 Ubuntu CI 证据归档（rebuild 未交付诊断重报轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.49 → **v1.50**、003 v1.39 → **v1.40**）。**不改 001**：推送 `278385d`（`rebuild` 换网表后重新发出「求值未交付」诊断 + 回归 + v1.39 文档）触发公共 CI Run `47077110007` 五作业全绿，Windows `test` 54 个测试套件 **798 passed / 0 failed / 0 ignored**（`rebuild_reports_unevaluated_warnings_for_the_new_netlist_again` 首次进入公共 CI）、Ubuntu `golden` 自测 Python **145/145**、`doc-check` **23/23 + A5b**、`licenses` 通过；`evidence/ci/` manifest 31 → **32** 轮、SHA-256 清单 94 → **97** 项，`tools/check_ci_evidence.py` 通过。
+
 - **`rebuild` 换网表后重新发出「求值未交付」诊断**（`verilite-sim/src/simulator.rs`、002 v1.48 → **v1.49**、003 v1.38 → **v1.39**、README）。**不改 001**：`rebuild` 原先只清 `warned_multi`，按 `NodeKind` 去重的 `warned_seeds` 跨网表保留，新网表里同类未交付原语会被旧会话吞掉、不再发 `DiagCode::Other` Warning；现随旧网表清空，新网表仍按类别各报一条（设计 §7.2「未交付原语必须可见」）。新增 1 条回归（旧网表 Submodule 警告取走后 rebuild 到换名新网表仍再得一条），本机 Rust **797 → 798 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。
 
 - **第三十一轮 Ubuntu CI 证据归档（初始化结构自检次序轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.47 → **v1.48**、003 v1.37 → **v1.38**）。**不改 001**：推送 `18b365f`（重复驱动信号按信号 ID 升序 + 回归 + v1.37 文档）触发公共 CI Run `47067606553` 五作业全绿，Windows `test` 54 个测试套件 **797 passed / 0 failed / 0 ignored**（新增的 `duplicate_driver_errors_follow_signal_id_order_not_map_iteration` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 30 → **31** 轮、`SHA256SUMS.txt` 91 → **94** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
