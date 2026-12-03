@@ -3860,6 +3860,85 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_net_without_a_direct_reset_source_defaults_to_high_active() {
+        // 复位有效电平只认直接驱动该 net 的 Reset 源；组合逻辑与子图边界输入都没有源极性，
+        // 一律按高有效。低有效信号要先反相，反相后的高电平才会被当作复位有效（DEC-11）。
+        let netlist = fixture(
+            &[
+                data(zero(2)),
+                reset_source("rst"),
+                NodeSpec::load("inv", NodeKind::Not, PrimitiveParams::None, 11, 12, 1),
+                NodeSpec::source("rst_b", NodeKind::Input, PrimitiveParams::None, 13, 1),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::One, Logic4::Zero)),
+                    ),
+                    None,
+                    Some(12),
+                    None,
+                    6,
+                ),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::One, Logic4::Zero)),
+                    ),
+                    None,
+                    Some(13),
+                    None,
+                    7,
+                ),
+            ],
+            &[
+                (
+                    "rst",
+                    NodeStimulus::Reset {
+                        active_low: true,
+                        value: Logic4::One,
+                    },
+                ),
+                ("rst_b", NodeStimulus::Input(zero(1))),
+            ],
+        );
+        let mut sim = sim(netlist);
+        assert!(!sim.is_reset_asserted(12), "反相后的 0 按高有效是释放");
+        assert!(!sim.is_reset_asserted(13), "边界输入的 0 按高有效是释放");
+        assert_eq!(sim.query_signal(6), &zero(2));
+        assert_eq!(sim.query_signal(7), &zero(2));
+
+        sim.apply_now("rst_b", NodeStimulus::Input(one(1)));
+        while sim.step_event().unwrap() != StepOutcome::empty() {}
+        assert!(
+            sim.is_reset_asserted(13),
+            "边界输入没有 Reset 源，1 按高有效置位"
+        );
+        assert_eq!(sim.query_signal(7), &pair(Logic4::One, Logic4::Zero));
+
+        sim.apply_now(
+            "rst",
+            NodeStimulus::Reset {
+                active_low: true,
+                value: Logic4::Zero,
+            },
+        );
+        while sim.step_event().unwrap() != StepOutcome::empty() {}
+        assert!(sim.is_reset_asserted(12), "低有效源反相后的 1 按高有效置位");
+        assert_eq!(sim.query_signal(6), &pair(Logic4::One, Logic4::Zero));
+        assert_eq!(
+            sim.query_signal(7),
+            &pair(Logic4::One, Logic4::Zero),
+            "已置位的另一路保持复位值"
+        );
+    }
+
+    #[test]
     fn the_reset_sequence_runs_the_five_documented_steps() {
         // init = 00、d = 01、reset_value = 10：三个值互不相同，才能看出每一步写的是哪一个。
         let netlist = fixture(
