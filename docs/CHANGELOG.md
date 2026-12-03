@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **向量写入的调度优先级改为双条件**（`verilite-sim/src/scheduler.rs`、002 v1.50 → **v1.51**、003 v1.40 → **v1.41**、README）。**不改 001**：`BucketEvent::priority` 原先只看 `before_anchors`，与 002 §7.2「向量写入（`sequence_id: Some`、`before_anchors: true`）priority 为 0」不一致；现要求两者同时成立，单独 `before_anchors` 回到 1，公开 `Scheduler` API 不再把非向量写入排到锚点之前。新增 1 条调度键回归（无顺序号的 `before_anchors` 写入 priority 1、rank 0），本机 Rust **798 → 799 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。
+
 - **第三十二轮 Ubuntu CI 证据归档（rebuild 未交付诊断重报轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.49 → **v1.50**、003 v1.39 → **v1.40**）。**不改 001**：推送 `278385d`（`rebuild` 换网表后重新发出「求值未交付」诊断 + 回归 + v1.39 文档）触发公共 CI Run `47077110007` 五作业全绿，Windows `test` 54 个测试套件 **798 passed / 0 failed / 0 ignored**（`rebuild_reports_unevaluated_warnings_for_the_new_netlist_again` 首次进入公共 CI）、Ubuntu `golden` 自测 Python **145/145**、`doc-check` **23/23 + A5b**、`licenses` 通过；`evidence/ci/` manifest 31 → **32** 轮、SHA-256 清单 94 → **97** 项，`tools/check_ci_evidence.py` 通过。
 
 - **`rebuild` 换网表后重新发出「求值未交付」诊断**（`verilite-sim/src/simulator.rs`、002 v1.48 → **v1.49**、003 v1.38 → **v1.39**、README）。**不改 001**：`rebuild` 原先只清 `warned_multi`，按 `NodeKind` 去重的 `warned_seeds` 跨网表保留，新网表里同类未交付原语会被旧会话吞掉、不再发 `DiagCode::Other` Warning；现随旧网表清空，新网表仍按类别各报一条（设计 §7.2「未交付原语必须可见」）。新增 1 条回归（旧网表 Submodule 警告取走后 rebuild 到换名新网表仍再得一条），本机 Rust **797 → 798 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。

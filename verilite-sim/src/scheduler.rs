@@ -54,6 +54,7 @@ impl BucketEvent {
         match self {
             BucketEvent::StimulusApply {
                 before_anchors: true,
+                sequence_id: Some(_),
                 ..
             } => 0,
             _ => 1,
@@ -454,6 +455,22 @@ mod tests {
             4,
             "释放方向的激励写入同口径"
         );
+    }
+
+    #[test]
+    fn a_before_anchors_write_without_a_sequence_keeps_priority_one() {
+        let write = BucketEvent::StimulusApply {
+            path: InstancePath::root("d"),
+            value: NodeStimulus::Input(LogicVec::from_slice(&[Logic4::One])),
+            sequence_id: None,
+            before_anchors: true,
+        };
+        assert_eq!(
+            write.priority(),
+            1,
+            "向量写入须同时带顺序号，单独 before_anchors 不构成向量写"
+        );
+        assert_eq!(write.rank(), 0, "仍按锚点自身的 rank 排队");
     }
 
     #[test]
