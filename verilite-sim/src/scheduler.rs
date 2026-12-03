@@ -402,6 +402,61 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_keys_pin_the_documented_priority_and_rank_table() {
+        let reset_stimulus = |active_low: bool, value: Logic4| BucketEvent::StimulusApply {
+            path: InstancePath::root("rst"),
+            value: NodeStimulus::Reset { active_low, value },
+            sequence_id: None,
+            before_anchors: false,
+        };
+        let vector_write = BucketEvent::StimulusApply {
+            path: InstancePath::root("d"),
+            value: NodeStimulus::Input(LogicVec::from_slice(&[Logic4::One])),
+            sequence_id: Some(1),
+            before_anchors: true,
+        };
+        let plain_write = BucketEvent::StimulusApply {
+            path: InstancePath::root("d"),
+            value: NodeStimulus::Input(LogicVec::from_slice(&[Logic4::One])),
+            sequence_id: None,
+            before_anchors: false,
+        };
+
+        assert_eq!(vector_write.priority(), 0, "向量写入先于锚点");
+        assert_eq!(plain_write.priority(), 1);
+        assert_eq!(reset_stimulus(true, Logic4::Zero).priority(), 1);
+
+        assert_eq!(
+            reset_stimulus(true, Logic4::Zero).rank(),
+            0,
+            "低有效置位先于时钟沿"
+        );
+        assert_eq!(
+            reset_stimulus(false, Logic4::One).rank(),
+            0,
+            "高有效置位同口径"
+        );
+        assert_eq!(BucketEvent::ResetAssert.rank(), 0);
+        assert_eq!(plain_write.rank(), 0);
+        assert_eq!(clock_edge(true).rank(), 1, "主时钟上升沿最先");
+        assert_eq!(clock_edge(false).rank(), 2, "其它时钟沿其次");
+        let primary_falling = BucketEvent::ClockEdge {
+            clock: 0,
+            generation: 0,
+            phase: Phase::Falling,
+            primary: true,
+        };
+        assert_eq!(primary_falling.rank(), 2, "主时钟的下降沿等同其它沿");
+        assert_eq!(change(0, 1).rank(), 3, "组合变化在锚点之后");
+        assert_eq!(BucketEvent::ResetRelease.rank(), 4, "释放晚于所有时钟沿");
+        assert_eq!(
+            reset_stimulus(true, Logic4::One).rank(),
+            4,
+            "释放方向的激励写入同口径"
+        );
+    }
+
+    #[test]
     fn signal_only_pop_leaves_anchors_and_later_ticks_in_place() {
         let mut s = Scheduler::new();
         s.push(5, change(2, 1));
