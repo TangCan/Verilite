@@ -329,13 +329,15 @@ impl Simulator {
         self.load_scratch.clear();
         self.input_scratch.clear();
         self.output_scratch.clear();
-        // net ID 由降级重新编号：旧生效值与旧的多驱动告警集合对新网表没有意义，留着会把冲突报漏。
+        // net ID 由降级重新编号：旧生效值、旧的多驱动告警集合与旧的原语类别去重集合对新网表都没有
+        // 意义，留着会把冲突或「求值未交付」报漏。
         self.values = values;
         self.signal_widths = signal_widths;
         self.drivers = drivers;
         self.loads = loads;
         self.history = history;
         self.warned_multi.clear();
+        self.warned_seeds.clear();
         self.scheduler = Scheduler::new();
         // 时钟重新播种成低电平，故恢复点与初始化同口径：下一个沿就是上升沿，只是锚在当前 tick。
         self.bootstrap(tick);
@@ -2325,6 +2327,35 @@ mod tests {
             vec![DiagCode::Other],
             "按原语类别去重：两个 Submodule 只报一条"
         );
+    }
+
+    #[test]
+    fn rebuild_reports_unevaluated_warnings_for_the_new_netlist_again() {
+        let submodule = || NodeKind::Submodule(verilite_core::SubmoduleRef { graph: 1 });
+        let before = fixture(
+            &[
+                NodeSpec::source("c0", NodeKind::Const, PrimitiveParams::Const(one(1)), 1, 1),
+                NodeSpec::load("b0", submodule(), PrimitiveParams::None, 1, 2, 1),
+            ],
+            &[],
+        );
+        let after = fixture(
+            &[
+                NodeSpec::source("c0", NodeKind::Const, PrimitiveParams::Const(one(1)), 1, 1),
+                NodeSpec::load("b1", submodule(), PrimitiveParams::None, 1, 3, 1),
+            ],
+            &[],
+        );
+        let mut sim = sim(before);
+        assert_eq!(sim.drain_diagnostics().len(), 1, "旧网表按类别先报一条");
+        sim.rebuild(after).unwrap();
+        let diagnostics = sim.drain_diagnostics();
+        assert_eq!(
+            diagnostics.len(),
+            1,
+            "rebuild 换网表后，新网表里同类未交付原语必须重新可见"
+        );
+        assert_eq!(diagnostics[0].code, DiagCode::Other);
     }
 
     /// 初始化诊断同样按节点 ID 升序：`AHashMap` 的迭代顺序不得决定「未交付」警告的先后。
