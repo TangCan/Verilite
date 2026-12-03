@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **第二十七轮 Ubuntu CI 证据归档（复位初值次序轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.39 → **v1.40**、003 v1.29 → **v1.30**）。**不改 001**：推送 `0777325`（复位序列 DFF 初值写入按节点 ID 升序 + 回归 + v1.29 文档）触发公共 CI Run `47054987995` 五作业全绿，Windows `test` 54 个测试套件 **793 passed / 0 failed / 0 ignored**（新增的 `dff_init_targets_follow_node_id_order_not_map_iteration` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 26 → **27** 轮、`SHA256SUMS.txt` 79 → **82** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
+
 - **复位序列初值写入按节点 ID 升序**（`verilite-sim/src/simulator.rs`、002 v1.38 → **v1.39**、003 v1.28 → **v1.29**、README、closeout/05）。**不改 001**：`write_dff_init` 原先直接遍历 `netlist.nodes`（`AHashMap`）逐个写 DFF 初值，哈希迭代顺序因此可能进入复位序列的事件流，违反设计 §7.2 的确定性排序契约（R-04）；现抽出 `dff_init_targets`，先按 `FlatNodeId` 升序排序，`write_dff_init` 只消费排序结果。新增 1 条回归（乱序插入节点 9 / 5 / 3，输出仍为 3 / 5 / 9），本机 Rust **792 → 793 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。
 
 - **第二十六轮 Ubuntu CI 证据归档（调度键 rank 表轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.37 → **v1.38**、003 v1.27 → **v1.28**）。**不改 001**：推送 `fab474e`（调度键 rank 表补齐 + 取值表回归 + v1.27 文档）触发公共 CI Run `47048697134` 五作业全绿，Windows `test` 54 个测试套件 **792 passed / 0 failed / 0 ignored**（新增的 `scheduler_keys_pin_the_documented_priority_and_rank_table` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 25 → **26** 轮、`SHA256SUMS.txt` 76 → **79** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
