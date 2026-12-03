@@ -4,7 +4,16 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
 
 use verilite_core::netlist::NodeStimulus;
-use verilite_core::{InstancePath, LogicVec, Phase, SignalId};
+use verilite_core::{InstancePath, Logic4, LogicVec, Phase, SignalId};
+
+/// Reset 激励的有效电平：低有效取 0，高有效取 1（需求 §4.6.9）。
+fn active_level(active_low: bool) -> Logic4 {
+    if active_low {
+        Logic4::Zero
+    } else {
+        Logic4::One
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BucketEvent {
@@ -52,9 +61,14 @@ impl BucketEvent {
     }
 
     /// 同优先级锚点的次序：主时钟上升沿先于其它事件，保证它先提交排队 Input；
+    /// 复位释放排在同 tick 的所有时钟沿之后，保证释放当 tick 的沿仍按复位有效处理；
     /// 组合变化排在同 delta 的所有锚点之后。
     pub(crate) fn rank(&self) -> u8 {
         match self {
+            BucketEvent::StimulusApply {
+                value: NodeStimulus::Reset { active_low, value },
+                ..
+            } if *value != active_level(*active_low) => 4,
             BucketEvent::ClockEdge {
                 primary: true,
                 phase: Phase::Rising,
@@ -62,6 +76,7 @@ impl BucketEvent {
             } => 1,
             BucketEvent::ClockEdge { .. } => 2,
             BucketEvent::SignalChange { .. } => 3,
+            BucketEvent::ResetRelease => 4,
             _ => 0,
         }
     }
@@ -330,6 +345,60 @@ mod tests {
             }
         }
         assert_eq!(order, [Logic4::One, Logic4::Zero, Logic4::X, Logic4::Z]);
+    }
+
+    #[test]
+    fn reset_assert_precedes_and_release_follows_same_tick_clock_edges() {
+        let mut s = Scheduler::new();
+        s.push(
+            5,
+            BucketEvent::StimulusApply {
+                path: InstancePath::root("rst_n"),
+                value: NodeStimulus::Reset {
+                    active_low: true,
+                    value: Logic4::One,
+                },
+                sequence_id: None,
+                before_anchors: false,
+            },
+        );
+        s.push(5, clock_edge(true));
+        s.push(
+            5,
+            BucketEvent::StimulusApply {
+                path: InstancePath::root("rst_n"),
+                value: NodeStimulus::Reset {
+                    active_low: true,
+                    value: Logic4::Zero,
+                },
+                sequence_id: None,
+                before_anchors: false,
+            },
+        );
+        s.push(5, BucketEvent::ResetRelease);
+        let mut order = Vec::new();
+        while let Some((_, event)) = s.pop_earliest() {
+            order.push(match event {
+                BucketEvent::StimulusApply {
+                    value: NodeStimulus::Reset { value, .. },
+                    ..
+                } => {
+                    if value == Logic4::Zero {
+                        "assert"
+                    } else {
+                        "release"
+                    }
+                }
+                BucketEvent::ClockEdge { .. } => "clock",
+                BucketEvent::ResetRelease => "bare-release",
+                _ => unreachable!(),
+            });
+        }
+        assert_eq!(
+            order,
+            ["assert", "clock", "release", "bare-release"],
+            "复位置位先于时钟沿，复位释放排在同 tick 的时钟沿之后"
+        );
     }
 
     #[test]

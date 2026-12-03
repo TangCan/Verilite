@@ -3477,6 +3477,74 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_release_at_an_edge_tick_waits_for_the_following_edge() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                data(one(2)),
+                reset_source("rst_n"),
+                dff(
+                    dff_params(
+                        Edge::Posedge,
+                        ResetKind::Async,
+                        false,
+                        zero(2),
+                        Some(pair(Logic4::One, Logic4::One)),
+                    ),
+                    Some(3),
+                    Some(11),
+                    None,
+                    6,
+                ),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "rst_n",
+                    NodeStimulus::Reset {
+                        active_low: true,
+                        value: Logic4::One,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(6), &zero(2), "复位未置位时保持 init");
+        sim.schedule_stimulus(
+            InstancePath::root("rst_n"),
+            NodeStimulus::Reset {
+                active_low: true,
+                value: Logic4::Zero,
+            },
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::One),
+            "tick 1 上升沿前完成低有效异步置位"
+        );
+        sim.schedule_stimulus(
+            InstancePath::root("rst_n"),
+            NodeStimulus::Reset {
+                active_low: true,
+                value: Logic4::One,
+            },
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &pair(Logic4::One, Logic4::One),
+            "tick 3 的释放与上升沿同 tick，该沿仍按复位有效处理"
+        );
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &one(2),
+            "释放后的下一个上升沿才恢复采样 d"
+        );
+    }
+
+    #[test]
     fn a_missing_reset_port_leaves_the_dff_at_init() {
         // `reset: None` 时 rst 槽位不存在，复位网络上的跳动不该惊动 DFF。
         let netlist = fixture(
