@@ -1034,6 +1034,7 @@ impl Simulator {
                     clock: index,
                     generation: plan.generation,
                     phase,
+                    primary: plan.primary,
                 };
                 plan.next = Some((tick + plan.half_ticks, phase.opposite()));
                 self.scheduler.push(tick, event);
@@ -1071,6 +1072,7 @@ impl Simulator {
                 clock,
                 generation,
                 phase,
+                primary: _,
             } => self.apply_clock_edge(clock, generation, phase)?,
             BucketEvent::ResetAssert => self.apply_reset_levels(true),
             BucketEvent::ResetRelease => self.apply_reset_levels(false),
@@ -3060,6 +3062,53 @@ mod tests {
             .map(|e| (e.time, e.delta))
             .collect();
         assert_eq!(seen, vec![(0, 2)], "q 在组合收敛后的下一 delta 更新");
+    }
+
+    #[test]
+    fn a_runtime_promoted_primary_clock_commits_before_other_same_tick_edges() {
+        let netlist = fixture(
+            &[
+                NodeSpec::source("clk_a", NodeKind::Clock, PrimitiveParams::None, 3, 1),
+                NodeSpec::source("clk_b", NodeKind::Clock, PrimitiveParams::None, 4, 1),
+            ],
+            &[
+                (
+                    "clk_a",
+                    NodeStimulus::Clock {
+                        period_cycles: 2,
+                        primary: false,
+                        running: true,
+                    },
+                ),
+                (
+                    "clk_b",
+                    NodeStimulus::Clock {
+                        period_cycles: 2,
+                        primary: false,
+                        running: true,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        // 先把两条非主时钟在 tick 2 的沿整段具象化进桶，再运行时提升 `clk_b`：
+        // 它的旧沿按代际作废，但 `clk_a` 已入桶的沿仍在。主时钟上升沿必须排在它之前。
+        sim.materialize_edges(2);
+        sim.update_clock_stimulus(&InstancePath::root("clk_b"), 1, 2, true, true);
+
+        let outcome = sim.step_cycle().unwrap();
+        assert_eq!(sim.time().tick, 4);
+        let seen: Vec<(u64, SignalId)> = outcome
+            .events
+            .iter()
+            .filter(|e| e.time == 2 && e.kind == EventKind::ClockEdge)
+            .map(|e| (e.time, e.signal))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![(2, 4), (2, 3)],
+            "运行时提升的 primary 上升沿先提交排队 Input，再轮到非 primary 沿"
+        );
     }
 
     #[test]

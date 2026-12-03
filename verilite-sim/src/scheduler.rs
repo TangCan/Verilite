@@ -25,6 +25,8 @@ pub enum BucketEvent {
         /// 计划代际：运行时激励更新后，桶里的旧沿据此作废。
         generation: u64,
         phase: Phase,
+        /// 主时钟上升沿先于同 tick 的其它锚点执行，先提交排队 Input。
+        primary: bool,
     },
     ResetAssert,
     ResetRelease,
@@ -48,11 +50,26 @@ impl BucketEvent {
             _ => 1,
         }
     }
+
+    /// 同优先级锚点的次序：主时钟上升沿先于其它事件，保证它先提交排队 Input；
+    /// 组合变化排在同 delta 的所有锚点之后。
+    pub(crate) fn rank(&self) -> u8 {
+        match self {
+            BucketEvent::ClockEdge {
+                primary: true,
+                phase: Phase::Rising,
+                ..
+            } => 1,
+            BucketEvent::ClockEdge { .. } => 2,
+            BucketEvent::SignalChange { .. } => 3,
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Debug)]
 struct QueuedEvent {
-    order: (u32, u8, u64),
+    order: (u32, u8, u8, u64),
     event: BucketEvent,
 }
 
@@ -88,7 +105,7 @@ impl Bucket {
         let sequence = self.next_sequence;
         self.next_sequence += 1;
         let queued = QueuedEvent {
-            order: (event.delta(), event.priority(), sequence),
+            order: (event.delta(), event.priority(), event.rank(), sequence),
             event,
         };
         if matches!(queued.event, BucketEvent::SignalChange { .. }) {
@@ -235,6 +252,7 @@ mod tests {
             clock: usize::from(!primary),
             generation: 0,
             phase: Phase::Rising,
+            primary,
         }
     }
 
@@ -331,16 +349,16 @@ mod tests {
     }
 
     #[test]
-    fn same_tick_clock_edges_keep_insertion_order() {
+    fn same_tick_clock_edges_put_the_primary_edge_first() {
         let mut s = Scheduler::new();
-        s.push(5, clock_edge(true));
         s.push(5, clock_edge(false));
+        s.push(5, clock_edge(true));
         let order: Vec<usize> = (0..2)
             .map(|_| match s.pop_earliest().unwrap().1 {
                 BucketEvent::ClockEdge { clock, .. } => clock,
                 other => panic!("{other:?}"),
             })
             .collect();
-        assert_eq!(order, vec![0, 1], "同 tick 的沿按入桶顺序弹出");
+        assert_eq!(order, vec![0, 1], "主时钟上升沿先于同 tick 的其它时钟沿");
     }
 }
