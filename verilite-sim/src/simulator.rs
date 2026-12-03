@@ -1505,9 +1505,11 @@ fn init_check(netlist: &FlatNetlist) -> Result<(), SimInitError> {
     if netlist.nodes.is_empty() {
         return Err(SimInitError::NoNodes);
     }
-    for (signal, drivers) in &netlist.drivers {
-        if first_duplicate(drivers).is_some() {
-            return Err(SimInitError::DuplicateSignal(*signal));
+    let mut signals: Vec<SignalId> = netlist.drivers.keys().copied().collect();
+    signals.sort_unstable();
+    for signal in signals {
+        if first_duplicate(&netlist.drivers[&signal]).is_some() {
+            return Err(SimInitError::DuplicateSignal(signal));
         }
     }
     Ok(())
@@ -2214,6 +2216,19 @@ mod tests {
         assert_eq!(
             Simulator::new(netlist, SimConfig::default()).unwrap_err(),
             SimInitError::DuplicateSignal(1)
+        );
+    }
+
+    #[test]
+    fn duplicate_driver_errors_follow_signal_id_order_not_map_iteration() {
+        let mut netlist = one_net();
+        for signal in 1..=8 {
+            netlist.drivers.insert(signal, vec![0, 0]);
+        }
+        assert_eq!(
+            Simulator::new(netlist, SimConfig::default()).unwrap_err(),
+            SimInitError::DuplicateSignal(1),
+            "多个信号都重复驱动时固定报最小信号 ID"
         );
     }
 
