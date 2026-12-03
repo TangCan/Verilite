@@ -39,13 +39,12 @@ pub fn seed(node: &FlatNode, stimulus: Option<&NodeStimulus>, has_primary_clock:
             _ => Seed::Live(LogicVec::filled(output_width(node), Logic4::Z)),
         },
         NodeKind::Clock => match stimulus {
-            // 运行中的主时钟从低电平起，第一个沿是 tick 0 的上升沿（需求 §4.6.7）。
-            Some(NodeStimulus::Clock {
-                primary: true,
-                running: true,
-                ..
-            }) => Seed::Live(LogicVec::from_slice(&[Logic4::Zero])),
-            // 停止或非 primary 的时钟没有可推进的沿：clk 恒 Z→X，该实例时序逻辑不推进（需求 §4.6.5）。
+            // 运行中的 Clock 从低电平起，第一个沿是 tick 0 的上升沿（需求 §4.6.7）。
+            // 非 primary Clock 同样排产（002 §7.2 多时钟口径），只是不推进主周期数。
+            Some(NodeStimulus::Clock { running: true, .. }) => {
+                Seed::Live(LogicVec::from_slice(&[Logic4::Zero]))
+            }
+            // 停止的时钟没有可推进的沿：clk 恒 Z→X，该实例时序逻辑不推进（需求 §4.6.5）。
             _ => Seed::Live(LogicVec::filled(1, Logic4::Z)),
         },
         NodeKind::Reset => Seed::Live(LogicVec::from_slice(&[match stimulus {

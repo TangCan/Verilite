@@ -26,19 +26,37 @@ use crate::prim::{self, DffEvent};
 use crate::scheduler::{BucketEvent, Scheduler};
 use crate::time::TimeCursor;
 
-/// 主时钟的调度参数。`half_ticks` = `period_cycles`（需求 §4.6.7：半周期 = `period_cycles`
-/// tick，P0 主时钟 `period_cycles = 1`，故 1 主周期 = 2 tick）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 每个运行中 Clock 源的调度参数。`half_ticks` = `period_cycles`（需求 §4.6.7：半周期 =
+/// `period_cycles` tick，P0 主时钟 `period_cycles = 1`，故 1 主周期 = 2 tick）。
+///
+/// 多时钟口径（002 §7.2）：所有运行中的 Clock 都在 tick 0 同相上升，之后按各自半周期翻转；
+/// 同一 tick 的沿按「主时钟在前、其余按实例路径」排定，主时钟上升沿先提交排队 Input。
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ClockPlan {
+    /// 激励登记的实例路径；同名路径的运行时激励用来原位更新这条计划。
+    path: InstancePath,
     /// 时钟激励登记的实例在网表里找不到时为 `None`：沿照常推进，但不驱动任何 net。
     node: Option<FlatNodeId>,
     half_ticks: u64,
     running: bool,
+    primary: bool,
+    /// 下一条待排产的沿；`running == false` 或已消费完时为 `None`。
+    next: Option<(u64, Phase)>,
+    /// 运行时激励改动会加一代，桶里的旧沿据此作废。
+    generation: u64,
 }
 
 impl ClockPlan {
-    fn cycle_ticks(self) -> u64 {
+    fn cycle_ticks(&self) -> u64 {
         self.half_ticks * 2
+    }
+
+    fn reschedule(&mut self, first_edge: u64) {
+        self.next = if self.running {
+            Some((first_edge, Phase::Rising))
+        } else {
+            None
+        };
     }
 }
 
@@ -138,7 +156,8 @@ pub struct Simulator {
     netlist: FlatNetlist,
     config: SimConfig,
     time: TimeCursor,
-    clock: Option<ClockPlan>,
+    /// 全部 Clock 源的计划，主时钟在前、其余按实例路径排定（同一 tick 的沿据此定序）。
+    clocks: Vec<ClockPlan>,
     scheduler: Scheduler,
     stimulus_vector: Option<LoadedStimulusVector>,
     consumed_vector_events: AHashSet<(u64, InstancePath)>,
@@ -210,7 +229,7 @@ impl Simulator {
             netlist,
             config,
             time,
-            clock: layout.clock,
+            clocks: layout.clocks,
             scheduler: Scheduler::new(),
             stimulus_vector: None,
             consumed_vector_events: AHashSet::new(),
@@ -295,7 +314,7 @@ impl Simulator {
         self.pending = pending;
         self.by_path = layout.by_path;
         self.paths = layout.paths;
-        self.clock = layout.clock;
+        self.clocks = layout.clocks;
         self.port_nets = layout.port_nets;
         self.input_nets = layout.input_nets;
         self.data_inputs = layout.data_inputs;
@@ -341,7 +360,7 @@ impl Simulator {
     }
 
     /// 初始化：把 net 解析与节点求值推到不动点，再记历史、发可见诊断，
-    /// 并把主时钟的第一个上升沿挂在 `first_edge`。
+    /// 并把每个运行中 Clock 的第一个上升沿挂在 `first_edge`。
     ///
     /// 初始化只写历史、不发事件：事件表示「一次变化」，而这里的值是仿真的起点而非跳变（需求 §7.4）。
     /// `new` 传 0；`rebuild` 传当前 tick——延续状态不是重新计时（需求 §4.6.2「撤销不回滚仿真时间」）。
@@ -371,9 +390,8 @@ impl Simulator {
         for kind in unevaluated {
             self.warn_unevaluated(kind);
         }
-        if self.clock.is_some_and(|plan| plan.running) {
-            self.scheduler
-                .set_next_clock_edge(Some((first_edge, Phase::Rising)));
+        for plan in &mut self.clocks {
+            plan.reschedule(first_edge);
         }
     }
 
@@ -688,6 +706,11 @@ impl Simulator {
         self.netlist.has_primary_clock()
     }
 
+    /// 主时钟计划：全表第一条 `primary`（`clock_plans` 已把主时钟排在最前）。
+    fn primary_plan(&self) -> Option<&ClockPlan> {
+        self.clocks.iter().find(|plan| plan.primary)
+    }
+
     pub fn time(&self) -> TimeCursor {
         self.time
     }
@@ -898,8 +921,9 @@ impl Simulator {
     /// 推进一个主时钟周期（`2 * period_cycles` tick），消费该窗口内的全部事件。
     ///
     /// 停止的主时钟同样报 `NoPrimaryClock`：需求 §4.6.5 规定 tick 由事件推进，空转不算周期。
+    /// 窗口内其它 Clock 的沿照常消费。
     pub fn step_cycle(&mut self) -> Result<StepOutcome, StepError> {
-        let Some(plan) = self.clock.filter(|plan| plan.running) else {
+        let Some(plan) = self.primary_plan().filter(|plan| plan.running).cloned() else {
             return Err(StepError::NoPrimaryClock);
         };
         let starts = self.marks();
@@ -916,7 +940,7 @@ impl Simulator {
         let starts = self.marks();
         self.write_dff_init();
         self.apply_reset_levels(true);
-        if let Some(plan) = self.clock.filter(|plan| plan.running) {
+        if let Some(plan) = self.primary_plan().filter(|plan| plan.running).cloned() {
             // 需求 §4.6.6 写作「推进 2 tick（一个主时钟周期）」：P0 主时钟 `period_cycles = 1`，
             // 两者等价；按周期推进可保证序列结束时时钟相位与开始时一致。
             self.advance_ticks(plan.cycle_ticks())?;
@@ -978,31 +1002,42 @@ impl Simulator {
 
     /// 先把不晚于最近待办时刻的时钟沿具象化进桶，再按 `(tick, delta)` 升序取最早的一个事件。
     fn pop_next_event(&mut self) -> Option<(u64, BucketEvent)> {
-        let horizon = match (self.scheduler.peek_tick(), self.scheduler.next_clock_edge()) {
-            (Some(tick), Some((edge, _))) => tick.min(edge),
+        let horizon = match (self.scheduler.peek_tick(), self.next_clock_tick()) {
+            (Some(tick), Some(edge)) => tick.min(edge),
             (Some(tick), None) => tick,
-            (None, Some((edge, _))) => edge,
+            (None, Some(edge)) => edge,
             (None, None) => return None,
         };
         self.materialize_edges(horizon);
         self.scheduler.pop_earliest()
     }
 
-    /// 把 `next_clock_edge` 里不晚于 `up_to` 的沿落成桶事件并推进锚点（设计 §7.2 主时钟推进）。
+    /// 全部 Clock 计划里最早一条待排沿的 tick。
+    fn next_clock_tick(&self) -> Option<u64> {
+        self.clocks
+            .iter()
+            .filter_map(|plan| plan.next.map(|(tick, _)| tick))
+            .min()
+    }
+
+    /// 把各 Clock 计划里不晚于 `up_to` 的沿落成桶事件并推进各自的锚点。
     ///
-    /// `next_clock_edge` 是单槽位，故只有主时钟的沿会被排产；非 primary Clock 的排产规则文档
-    /// 未定义，这里保持不排产，并在 `apply_stimulus` 里显式空转。
+    /// 计划按「主时钟在前、其余按实例路径」排序，故同一 tick 的沿按该顺序入桶；主时钟上升沿
+    /// 的事件优先级更高，先提交排队 Input（见 `BucketEvent::priority`）。
     fn materialize_edges(&mut self, up_to: u64) {
-        let Some(plan) = self.clock.filter(|plan| plan.running) else {
-            return;
-        };
-        while let Some((tick, phase)) = self.scheduler.next_clock_edge() {
-            if tick > up_to {
-                break;
+        for (index, plan) in self.clocks.iter_mut().enumerate() {
+            while let Some((tick, phase)) = plan.next {
+                if tick > up_to {
+                    break;
+                }
+                let event = BucketEvent::ClockEdge {
+                    clock: index,
+                    generation: plan.generation,
+                    phase,
+                };
+                plan.next = Some((tick + plan.half_ticks, phase.opposite()));
+                self.scheduler.push(tick, event);
             }
-            self.scheduler.push(tick, BucketEvent::ClockEdge { phase });
-            self.scheduler
-                .set_next_clock_edge(Some((tick + plan.half_ticks, phase.opposite())));
         }
     }
 
@@ -1032,7 +1067,11 @@ impl Simulator {
                 }
                 self.apply_stimulus(&path, &value)
             }
-            BucketEvent::ClockEdge { phase } => self.apply_clock_edge(phase)?,
+            BucketEvent::ClockEdge {
+                clock,
+                generation,
+                phase,
+            } => self.apply_clock_edge(clock, generation, phase)?,
             BucketEvent::ResetAssert => self.apply_reset_levels(true),
             BucketEvent::ResetRelease => self.apply_reset_levels(false),
         }
@@ -1151,14 +1190,25 @@ impl Simulator {
         self.output_scratch = scratch;
     }
 
-    /// 主时钟沿：上升沿提交 Input 的排队值并把周期数 +1，然后按相位驱动时钟 net（需求 §4.6.1 / §4.6.7）。
-    fn apply_clock_edge(&mut self, phase: Phase) -> Result<(), StepError> {
-        self.time.phase = phase;
-        let Some(plan) = self.clock else {
+    /// 时钟沿：主时钟上升沿提交 Input 的排队值、收敛组合逻辑并推进周期数，然后按相位驱动
+    /// 该时钟 net（需求 §4.6.1 / §4.6.7）。其它 Clock 的沿只翻转自己的 net，不改周期数。
+    fn apply_clock_edge(
+        &mut self,
+        clock: usize,
+        generation: u64,
+        phase: Phase,
+    ) -> Result<(), StepError> {
+        let Some(plan) = self.clocks.get(clock) else {
             return Ok(());
         };
-        if phase == Phase::Rising {
-            self.time.cycle = Some(self.time.tick / plan.cycle_ticks());
+        // 运行时激励改过这条计划：桶里的旧沿按代际作废（不动相位），新沿已由改动的入口重排。
+        if plan.generation != generation {
+            return Ok(());
+        }
+        self.time.phase = phase;
+        let (node, primary, cycle_ticks) = (plan.node, plan.primary, plan.cycle_ticks());
+        if phase == Phase::Rising && primary {
+            self.time.cycle = Some(self.time.tick / cycle_ticks);
             self.commit_pending_inputs();
             self.settle_signals_at_current_tick()?;
         }
@@ -1166,7 +1216,7 @@ impl Simulator {
             Phase::Rising => Logic4::One,
             Phase::Falling => Logic4::Zero,
         };
-        if let Some(node) = plan.node {
+        if let Some(node) = node {
             self.drive_source(node, LogicVec::from_slice(&[bit]), EventKind::ClockEdge);
         }
         Ok(())
@@ -1204,7 +1254,7 @@ impl Simulator {
         match (kind, value) {
             // 有主时钟时 Input 的改动待生效至下一个上升沿（需求 §4.6.1）。
             (NodeKind::Input, NodeStimulus::Input(bits)) => {
-                if self.clock.is_some() {
+                if self.primary_plan().is_some() {
                     self.pending.insert(node, bits.clone());
                 } else {
                     self.drive_source(node, bits.clone(), EventKind::SignalChange);
@@ -1228,34 +1278,68 @@ impl Simulator {
                 NodeKind::Clock,
                 NodeStimulus::Clock {
                     period_cycles,
-                    primary: true,
+                    primary,
                     running,
                 },
-            ) => {
-                let plan = ClockPlan {
-                    node: Some(node),
-                    half_ticks: (*period_cycles).max(1),
-                    running: *running,
-                };
-                self.clock = Some(plan);
-                self.scheduler.set_next_clock_edge(None);
-                if plan.running {
-                    self.src.insert(node, LogicVec::from_slice(&[Logic4::Zero]));
-                    let at = self.time.tick + plan.half_ticks;
-                    self.scheduler
-                        .set_next_clock_edge(Some((at, Phase::Rising)));
-                } else {
-                    self.drive_source(
-                        node,
-                        LogicVec::from_slice(&[Logic4::Z]),
-                        EventKind::SignalChange,
-                    );
-                }
-            }
-            // 非 primary Clock 的沿排产规则文档未定义（见 `materialize_edges`），显式空转。
-            (NodeKind::Clock, NodeStimulus::Clock { primary: false, .. }) => {}
+            ) => self.update_clock_stimulus(path, node, *period_cycles, *primary, *running),
             // 激励形状与节点类别不符：validate 在编辑期拦下，这里不改驱动值。
             _ => {}
+        }
+    }
+
+    /// 运行时更新一条 Clock 计划：同路径原位更新，新路径追加。
+    ///
+    /// 已具象化的旧沿靠 `generation` 作废；新计划从当前 tick 重新起相位，与 rebuild 同口径。
+    fn update_clock_stimulus(
+        &mut self,
+        path: &InstancePath,
+        node: FlatNodeId,
+        period_cycles: u64,
+        primary: bool,
+        running: bool,
+    ) {
+        let half_ticks = period_cycles.max(1);
+        let index = match self.clocks.iter().position(|plan| plan.path == *path) {
+            Some(index) => index,
+            None => {
+                self.clocks.push(ClockPlan {
+                    path: path.clone(),
+                    node: Some(node),
+                    half_ticks,
+                    running,
+                    primary,
+                    next: None,
+                    generation: 0,
+                });
+                self.clocks.len() - 1
+            }
+        };
+        if primary {
+            for (other, plan) in self.clocks.iter_mut().enumerate() {
+                if other != index {
+                    plan.primary = false;
+                }
+            }
+        }
+        let plan = &mut self.clocks[index];
+        plan.generation = plan.generation.wrapping_add(1);
+        plan.node = Some(node);
+        plan.half_ticks = half_ticks;
+        plan.running = running;
+        plan.primary = primary;
+        plan.next = if running {
+            Some((self.time.tick + half_ticks, Phase::Rising))
+        } else {
+            None
+        };
+        if running {
+            self.src.insert(node, LogicVec::from_slice(&[Logic4::Zero]));
+        } else {
+            self.drive_source(
+                node,
+                LogicVec::from_slice(&[Logic4::Z]),
+                EventKind::SignalChange,
+            );
         }
     }
 
@@ -1422,7 +1506,7 @@ fn init_check(netlist: &FlatNetlist) -> Result<(), SimInitError> {
 struct Layout {
     by_path: AHashMap<InstancePath, FlatNodeId>,
     paths: AHashMap<FlatNodeId, Arc<InstancePath>>,
-    clock: Option<ClockPlan>,
+    clocks: Vec<ClockPlan>,
     port_nets: AHashMap<FlatEndpoint, SignalId>,
     input_nets: AHashMap<FlatNodeId, Vec<Option<SignalId>>>,
     data_inputs: AHashMap<FlatNodeId, Vec<(usize, u32)>>,
@@ -1443,7 +1527,7 @@ impl Layout {
             .iter()
             .map(|(node, path)| (*node, Arc::new(path.clone())))
             .collect();
-        let clock = clock_plan(netlist, &by_path);
+        let clocks = clock_plans(netlist, &by_path);
         // `ends` 只登记输出侧，输入侧的 net 藏在 `loads` 的键里，两半合成一份才够用。
         let mut port_nets: AHashMap<FlatEndpoint, SignalId> = netlist
             .ends
@@ -1501,7 +1585,7 @@ impl Layout {
         Self {
             by_path,
             paths,
-            clock,
+            clocks,
             port_nets,
             input_nets,
             data_inputs,
@@ -1570,33 +1654,40 @@ fn carry_dff_state(
     src
 }
 
-/// P0 主时钟唯一性由 FR-CG-15 在编辑期保证；这里按实例路径字典序取第一个 primary Clock，
-/// 使「万一出现两个」时的调度结果仍可复现。
-fn clock_plan(
+/// 收集全部 Clock 源的调度计划：主时钟在前，其余按实例路径字典序。
+///
+/// P0 主时钟唯一性由 FR-CG-15 在编辑期保证；「万一出现两个」时仍按路径字典序取第一个作为
+/// 周期计数与排队 Input 的主时钟，第二个按普通时钟排产，使结果仍可复现。
+fn clock_plans(
     netlist: &FlatNetlist,
     by_path: &AHashMap<InstancePath, FlatNodeId>,
-) -> Option<ClockPlan> {
-    let mut primaries: Vec<&InstancePath> = netlist
-        .stimulus
-        .iter()
-        .filter(|(_, stimulus)| matches!(stimulus, NodeStimulus::Clock { primary: true, .. }))
-        .map(|(path, _)| path)
-        .collect();
-    primaries.sort_by_key(|path| path.to_string());
-    let path = primaries.first()?;
-    let NodeStimulus::Clock {
-        period_cycles,
-        running,
-        ..
-    } = netlist.stimulus.get(*path)?
-    else {
-        return None;
-    };
-    Some(ClockPlan {
-        node: by_path.get(*path).copied(),
-        half_ticks: (*period_cycles).max(1),
-        running: *running,
-    })
+) -> Vec<ClockPlan> {
+    let mut plans = Vec::new();
+    for (path, stimulus) in &netlist.stimulus {
+        let NodeStimulus::Clock {
+            period_cycles,
+            running,
+            primary,
+        } = stimulus
+        else {
+            continue;
+        };
+        plans.push(ClockPlan {
+            path: path.clone(),
+            node: by_path.get(path).copied(),
+            half_ticks: (*period_cycles).max(1),
+            running: *running,
+            primary: *primary,
+            next: None,
+            generation: 0,
+        });
+    }
+    plans.sort_by(|a, b| {
+        b.primary
+            .cmp(&a.primary)
+            .then_with(|| a.path.0.cmp(&b.path.0))
+    });
+    plans
 }
 
 fn bram_params(flat: &FlatNode) -> Option<(usize, u32)> {
@@ -2675,7 +2766,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_primary_clock_is_neither_primary_nor_scheduled() {
+    fn a_non_primary_clock_is_scheduled_without_counting_cycles() {
         let netlist = fixture(
             &[NodeSpec::source(
                 "clk_1",
@@ -2695,9 +2786,150 @@ mod tests {
         );
         let mut sim = sim(netlist);
         assert!(!sim.has_primary_clock());
+        assert_eq!(sim.time().cycle, None, "非 primary Clock 不推进主周期数");
+        assert_eq!(sim.query_signal(3), &zero(1), "运行中的 Clock 从低电平起");
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(3), &one(1), "tick 0 的上升沿照常排产");
+        assert_eq!(sim.time().tick, 0);
+        assert_eq!(sim.time().phase, Phase::Rising);
+        sim.step_event().unwrap();
+        assert_eq!(sim.time().tick, 4, "半周期 = period_cycles = 4 tick");
+        assert_eq!(sim.query_signal(3), &zero(1));
         assert_eq!(sim.time().cycle, None);
-        assert_eq!(sim.query_signal(3), &undriven(1));
+        assert_eq!(sim.step_cycle().unwrap_err(), StepError::NoPrimaryClock);
+    }
+
+    #[test]
+    fn running_clocks_align_on_tick_zero_and_keep_their_own_periods() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                NodeSpec::source("clk_1", NodeKind::Clock, PrimitiveParams::None, 4, 1),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "clk_1",
+                    NodeStimulus::Clock {
+                        period_cycles: 2,
+                        primary: false,
+                        running: true,
+                    },
+                ),
+            ],
+        );
+        let mut sim = sim(netlist);
+        assert_eq!(sim.query_signal(3), &zero(1));
+        assert_eq!(sim.query_signal(4), &zero(1));
+
+        let outcome = sim.step_cycle().unwrap();
+        assert_eq!(sim.time().tick, 2);
+        assert_eq!(sim.time().cycle, Some(1));
+        assert_eq!(sim.query_signal(3), &one(1), "主时钟 2 tick 后回到高电平");
+        assert_eq!(
+            sim.query_signal(4),
+            &zero(1),
+            "period 2 的时钟在 tick 2 落沿"
+        );
+        let seen: Vec<(u64, SignalId)> = outcome
+            .events
+            .iter()
+            .filter(|e| e.kind == EventKind::ClockEdge)
+            .map(|e| (e.time, e.signal))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![(0, 3), (0, 4), (1, 3), (2, 3), (2, 4)],
+            "两个时钟都在 tick 0 上升；同 tick 主时钟沿先于其余时钟"
+        );
+
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.time().tick, 4);
+        assert_eq!(sim.time().cycle, Some(2));
+        assert_eq!(sim.query_signal(4), &one(1), "tick 4 两个时钟再次同相上升");
+    }
+
+    #[test]
+    fn a_runtime_clock_change_invalidates_already_materialized_edges() {
+        let netlist = fixture(
+            &[NodeSpec::source(
+                "clk_1",
+                NodeKind::Clock,
+                PrimitiveParams::None,
+                3,
+                1,
+            )],
+            &[(
+                "clk_1",
+                NodeStimulus::Clock {
+                    period_cycles: 2,
+                    primary: false,
+                    running: true,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        // 先把旧计划的沿整段具象化进桶，再改激励：桶里的旧沿必须按代际作废。
+        sim.materialize_edges(10);
+        sim.update_clock_stimulus(&InstancePath::root("clk_1"), 0, 1, true, true);
+
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(3), &zero(1), "旧上升沿已作废");
+        assert_eq!(sim.time().tick, 0);
+        assert_eq!(sim.time().phase, Phase::Rising, "作废的沿不动相位");
+
+        sim.step_event().unwrap();
+        assert_eq!(sim.time().tick, 1, "新计划从当前 tick 重新起相位");
+        assert_eq!(sim.query_signal(3), &one(1));
+        assert_eq!(sim.time().cycle, Some(0), "更新为 primary 后开始计数");
+
+        sim.step_event().unwrap();
+        assert_eq!(sim.time().tick, 2);
+        assert_eq!(
+            sim.query_signal(3),
+            &one(1),
+            "tick 2 的旧下降沿先弹出且作废"
+        );
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(3), &zero(1));
+        assert_eq!(sim.time().phase, Phase::Falling);
+        let seen: Vec<u64> = sim
+            .drain_events()
+            .iter()
+            .filter(|e| e.kind == EventKind::ClockEdge)
+            .map(|e| e.time)
+            .collect();
+        assert_eq!(seen, vec![1, 2], "作废的旧沿不产生任何事件");
+    }
+
+    #[test]
+    fn stopping_a_non_primary_clock_clears_its_future_edges() {
+        let netlist = fixture(
+            &[NodeSpec::source(
+                "clk_1",
+                NodeKind::Clock,
+                PrimitiveParams::None,
+                3,
+                1,
+            )],
+            &[(
+                "clk_1",
+                NodeStimulus::Clock {
+                    period_cycles: 2,
+                    primary: false,
+                    running: true,
+                },
+            )],
+        );
+        let mut sim = sim(netlist);
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(3), &one(1));
+
+        sim.update_clock_stimulus(&InstancePath::root("clk_1"), 0, 2, false, false);
+        assert_eq!(sim.query_signal(3), &undriven(1), "停止即回 Z");
         assert_eq!(sim.step_event().unwrap(), StepOutcome::empty());
+        assert_eq!(sim.time().tick, 0, "没有沿就没有 tick 推进");
+        assert_eq!(sim.time().cycle, None);
     }
 
     /// 2 位向量，`low` 是最低位（`LogicVec.bits[0]`）。
@@ -2828,6 +3060,52 @@ mod tests {
             .map(|e| (e.time, e.delta))
             .collect();
         assert_eq!(seen, vec![(0, 2)], "q 在组合收敛后的下一 delta 更新");
+    }
+
+    #[test]
+    fn a_non_primary_clock_samples_inputs_committed_by_the_primary_rising_edge() {
+        let netlist = fixture(
+            &[
+                clock_source(),
+                NodeSpec::source("clk_1", NodeKind::Clock, PrimitiveParams::None, 4, 1),
+                NodeSpec::source("d", NodeKind::Input, PrimitiveParams::None, 5, 2),
+                dff(
+                    dff_params(Edge::Posedge, ResetKind::None, false, zero(2), None),
+                    Some(4),
+                    None,
+                    None,
+                    6,
+                ),
+            ],
+            &[
+                ("clk", running_clock(1)),
+                (
+                    "clk_1",
+                    NodeStimulus::Clock {
+                        period_cycles: 2,
+                        primary: false,
+                        running: true,
+                    },
+                ),
+                ("d", NodeStimulus::Input(one(2))),
+            ],
+        );
+        let mut sim = sim(netlist);
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &one(2),
+            "同 tick 主时钟先提交 Input，非 primary 上升沿再采样"
+        );
+
+        sim.apply_now("d", NodeStimulus::Input(zero(2)));
+        assert_eq!(sim.query_signal(6), &one(2), "排队值在下一主上升沿前不落地");
+        sim.step_cycle().unwrap();
+        assert_eq!(
+            sim.query_signal(6),
+            &zero(2),
+            "tick 4 主时钟先提交 0，非 primary 沿再采样"
+        );
     }
 
     #[test]
@@ -3447,6 +3725,45 @@ mod tests {
             StepError::NoPrimaryClock,
             "恢复成停止态后时序不再推进（需求 §4.6.5）"
         );
+    }
+
+    #[test]
+    fn a_rebuild_reschedules_every_running_clock_from_the_current_tick() {
+        fn two_clocks() -> FlatNetlist {
+            fixture(
+                &[
+                    clock_source(),
+                    NodeSpec::source("clk_1", NodeKind::Clock, PrimitiveParams::None, 4, 1),
+                ],
+                &[
+                    ("clk", running_clock(1)),
+                    (
+                        "clk_1",
+                        NodeStimulus::Clock {
+                            period_cycles: 2,
+                            primary: false,
+                            running: true,
+                        },
+                    ),
+                ],
+            )
+        }
+        let mut sim = sim(two_clocks());
+        sim.step_cycle().unwrap();
+        assert_eq!(sim.time().tick, 2);
+
+        sim.rebuild(two_clocks()).unwrap();
+        assert_eq!(sim.time().tick, 2, "换网表不回滚时间");
+        assert_eq!(sim.query_signal(3), &zero(1));
+        assert_eq!(
+            sim.query_signal(4),
+            &zero(1),
+            "时钟按新网表重新播种成低电平"
+        );
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(3), &one(1), "主时钟从当前 tick 重新起相位");
+        sim.step_event().unwrap();
+        assert_eq!(sim.query_signal(4), &one(1), "非 primary 时钟同样重排");
     }
 
     #[test]

@@ -20,6 +20,10 @@ pub enum BucketEvent {
         before_anchors: bool,
     },
     ClockEdge {
+        /// 时钟计划在 `Simulator::clocks` 里的下标。
+        clock: usize,
+        /// 计划代际：运行时激励更新后，桶里的旧沿据此作废。
+        generation: u64,
         phase: Phase,
     },
     ResetAssert,
@@ -157,7 +161,6 @@ impl Bucket {
 #[derive(Debug, Default)]
 pub struct Scheduler {
     buckets: BTreeMap<u64, Bucket>,
-    next_clock_edge: Option<(u64, Phase)>,
 }
 
 impl Scheduler {
@@ -220,20 +223,20 @@ impl Scheduler {
     pub fn is_empty(&self) -> bool {
         self.buckets.is_empty()
     }
-
-    pub fn next_clock_edge(&self) -> Option<(u64, Phase)> {
-        self.next_clock_edge
-    }
-
-    pub fn set_next_clock_edge(&mut self, at: Option<(u64, Phase)>) {
-        self.next_clock_edge = at;
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use verilite_core::Logic4;
+
+    fn clock_edge(primary: bool) -> BucketEvent {
+        BucketEvent::ClockEdge {
+            clock: usize::from(!primary),
+            generation: 0,
+            phase: Phase::Rising,
+        }
+    }
 
     fn change(delta: u32, signal: SignalId) -> BucketEvent {
         BucketEvent::SignalChange {
@@ -264,12 +267,7 @@ mod tests {
         let mut s = Scheduler::new();
         s.push(5, change(2, 1));
         s.push(5, change(0, 2));
-        s.push(
-            5,
-            BucketEvent::ClockEdge {
-                phase: Phase::Rising,
-            },
-        );
+        s.push(5, clock_edge(false));
         s.push(5, change(1, 3));
         let order: Vec<u32> = (0..4)
             .map(|_| s.pop_earliest().unwrap().1.delta())
@@ -299,12 +297,7 @@ mod tests {
                 },
             );
         }
-        s.push(
-            5,
-            BucketEvent::ClockEdge {
-                phase: Phase::Rising,
-            },
-        );
+        s.push(5, clock_edge(false));
         s.push(5, change(0, 2));
         let mut order = Vec::new();
         while let Some((_, event)) = s.pop_earliest() {
@@ -325,12 +318,7 @@ mod tests {
     fn signal_only_pop_leaves_anchors_and_later_ticks_in_place() {
         let mut s = Scheduler::new();
         s.push(5, change(2, 1));
-        s.push(
-            5,
-            BucketEvent::ClockEdge {
-                phase: Phase::Rising,
-            },
-        );
+        s.push(5, clock_edge(false));
         s.push(6, change(0, 2));
         assert_eq!(s.pop_signal_until(5), Some((5, change(2, 1))));
         assert_eq!(s.pop_signal_until(5), None);
@@ -343,12 +331,16 @@ mod tests {
     }
 
     #[test]
-    fn the_pending_clock_edge_is_a_single_slot() {
+    fn same_tick_clock_edges_keep_insertion_order() {
         let mut s = Scheduler::new();
-        assert_eq!(s.next_clock_edge(), None);
-        s.set_next_clock_edge(Some((2, Phase::Falling)));
-        assert_eq!(s.next_clock_edge(), Some((2, Phase::Falling)));
-        s.set_next_clock_edge(None);
-        assert_eq!(s.next_clock_edge(), None);
+        s.push(5, clock_edge(true));
+        s.push(5, clock_edge(false));
+        let order: Vec<usize> = (0..2)
+            .map(|_| match s.pop_earliest().unwrap().1 {
+                BucketEvent::ClockEdge { clock, .. } => clock,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(order, vec![0, 1], "同 tick 的沿按入桶顺序弹出");
     }
 }
