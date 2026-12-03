@@ -24,6 +24,8 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **第三十轮 Ubuntu CI 证据归档（初始化诊断次序轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.45 → **v1.46**、003 v1.35 → **v1.36**）。**不改 001**：推送 `ff5bbd1`（初始化诊断按节点 ID 升序 + 回归 + v1.35 文档）触发公共 CI Run `47064267805` 五作业全绿，Windows `test` 54 个测试套件 **796 passed / 0 failed / 0 ignored**（新增的 `initialization_warnings_follow_node_id_order_not_map_iteration` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 29 → **30** 轮、`SHA256SUMS.txt` 88 → **91** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
+
 - **初始化「求值未交付」诊断按节点 ID 升序**（`verilite-sim/src/simulator.rs`、002 v1.44 → **v1.45**、003 v1.34 → **v1.35**、README）。**不改 001**：`bootstrap` 原先遍历 `AHashMap` 收集未交付原语，再按迭代顺序发 `DiagCode::Other` 警告，诊断顺序随哈希种子漂移；现收集 `(节点 ID, 原语类别)` 后按 ID 升序发警告，仍按类别去重。新增 1 条回归（3 个 SignExtend `Resize` 与 3 个 `Submodule` 交错插入，`Resize` 警告必先于 `Submodule`），本机 Rust **795 → 796 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。
 
 - **第二十九轮 Ubuntu CI 证据归档（复位网络默认边界轮）**（`evidence/ci/`、README、closeout 05 / 08、002 v1.43 → **v1.44**、003 v1.33 → **v1.34**）。**不改 001**：推送 `05109f6`（复位网络默认高有效边界 + 守护回归 + v1.33 文档）触发公共 CI Run `47061407188` 五作业全绿，Windows `test` 54 个测试套件 **795 passed / 0 failed / 0 ignored**（新增的 `a_reset_net_without_a_direct_reset_source_defaults_to_high_active` 首次进入公共 CI），Ubuntu `golden` 自测 Python **145/145** 并完成七例 Icarus 文本 golden 与 VCD 三源对照，`doc-check` **23/23 + A5b**，`licenses` 四项检查通过。`evidence/ci/` manifest 28 → **29** 轮、`SHA256SUMS.txt` 85 → **88** 项，`tools/check_ci_evidence.py` 通过。项目保持正式结项，无阻塞项。
