@@ -24,6 +24,7 @@ Verilite 需求文档的修订历史。本文件承载从 `docs/001_requirement.
 
 ### Decisions
 
+- **校正文档中落后的当前态 CI 声明**（closeout 01 / 02 / 03 / 04 / 06、002 v1.51 → **v1.52**、003 v1.41 → **v1.42**、README、closeout 05）。**不改 001**：closeout 01 / 02 / 03 / 04 / 06 仍停留在「十九轮 / 十三轮 / 二十四轮」、58 / 40 / 73 项 SHA-256、旧 Run 号 `47019169181` / `47039512272`、当前代码基线 `cc273b7`、K7 509，002 状态行还写「第十二轮 / 776 / 144/144 / 代码基线仍为 `7c0a306` / T4-05 与 M4 保持开放」，与同一条后段的 DEC-09 关闭记录及 `evidence/ci/` 的 47 场 / 142 项归档矛盾；现 closeout 全部同步为四十七场 / 142 项 / `47083356432` / `f581950` / K7 514，002 状态行同步为该 Run、Windows 799 / 0 / 0 与 Python 153/153，README 的设计 / 任务基线与本机 Python 计数同步为 v1.52 / v1.42 / 153/153；并新增 `tools/check_doc_evidence.py` 与 8 条回归（Python 145 → 153），任何文档声明的「最新 Run」落后于归档即判 FAIL。
 - **补归档 15 场成功五作业公共 CI 运行**（`evidence/ci/`、README、closeout 05 / 08）。**不改 001**：`evidence/ci/` 此前只覆盖 32 场运行，另有 15 场 `master` 上成功的五作业运行未归档；本轮补齐后 manifest `run_count` 32 → 47、SHA-256 清单 97 → 142 项，最新归档 Run `47083356432` / `f581950`（Windows 799 / 0 / 0）。002 / 003 版本不变：证据与计数同步不触发文档版本升级。
 - **向量写入的调度优先级改为双条件**（`verilite-sim/src/scheduler.rs`、002 v1.50 → **v1.51**、003 v1.40 → **v1.41**、README）。**不改 001**：`BucketEvent::priority` 原先只看 `before_anchors`，与 002 §7.2「向量写入（`sequence_id: Some`、`before_anchors: true`）priority 为 0」不一致；现要求两者同时成立，单独 `before_anchors` 回到 1，公开 `Scheduler` API 不再把非向量写入排到锚点之前。新增 1 条调度键回归（无顺序号的 `before_anchors` 写入 priority 1、rank 0），本机 Rust **798 → 799 passed / 0 failed / 0 ignored**，fmt、严格 Clippy、release build 与文档 23/23 + A5b 通过。
 

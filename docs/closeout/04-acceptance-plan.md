@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 十九轮五作业全绿；最新 Run `47019169181` / `9e837dd` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 四十七场五作业全绿；最新 Run `47083356432` / `f581950` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -76,7 +76,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 - Run `46560336526` / `cc273b7`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**（代码基线 `cc273b7`，与本机一致），Ubuntu `golden` 的 Python 回归为 **144/144**，`doc-check` 断言 **23/23 + A5b**。
 - Run `46432356795` / `218a268`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**（代码基线 `7c0a306`），Ubuntu `golden` 的 Python 回归为 **144/144**。
 - 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792`、`46139477300` 与 `46371212059` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 十九轮运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `47019169181` / `9e837dd`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 58 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- 四十七场运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `47083356432` / `f581950`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 142 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 

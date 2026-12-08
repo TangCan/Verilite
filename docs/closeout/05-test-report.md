@@ -11,8 +11,8 @@
 | 项目 | 内容 |
 |---|---|
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
-| 设计基线 | `docs/002_design.md` v1.51 |
-| 任务基线 | `docs/003_tasks.md` v1.41 |
+| 设计基线 | `docs/002_design.md` v1.52 |
+| 任务基线 | `docs/003_tasks.md` v1.42 |
 | 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；代码基线 `f581950`（最新公共 CI Run `47083356432` / `f581950`）；发布 Tag `v0.1.0` |
 | 工作树改动 | B4 Windows 窗口可见性采集器与 12 项回归已提交为 `2ace436`；内嵌中文字体修复已提交为 `466c399`，其 B4 新二进制补测证据随归档提交记录 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本 v0.1.0（Tag `v0.1.0`） |
@@ -71,12 +71,13 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-145/145 PASS
-golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / windows-startup 12
+153/153 PASS
+golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / windows-startup 12 / doc-evidence 8
 ```
 
 新增 1 项 DEC-09 判据回归，核对自动验收 `summary.json` 输出 `human_signoff_required=false` 与 `acceptance_basis`，且 `physical_window_measured` / `human_signoff_complete` 保持 `false`；Python 回归 **144 → 145**，其中参考机 **10 → 11**。
 
+新增 `tools/check_doc_evidence.py` 与 **8** 条回归，核对文档中声明的「最新 Run / 提交 / SHA-256 项数」与 `evidence/ci/` 归档一致，防止 closeout 材料与状态行再次落后于归档；Python 回归 **145 → 153**，其中文档证据 **0 → 8**。
 新增 1 项 DEC-08 遗留接受登记回归，核对 06 台账、08 签收页与 01 / 02 叙述一致；Python 回归 **143 → 144**，其中 doc **19 → 20**。
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
@@ -143,34 +144,34 @@ git diff --check PASS
 
 | 运行 | 提交 | 结果 |
 |---|---|---|
-| `47083356432` | `f581950` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `f581950`），Windows 799 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47078573191` | `fde0dda` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `fde0dda`），Windows 798 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47083356432` | `f581950` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `f581950`），Windows 799 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47078573191` | `fde0dda` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `fde0dda`），Windows 798 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47077110007` | `278385d` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第三十二轮归档的绿色基线（覆盖 `rebuild` 换网表后的未交付诊断重报与回归；代码基线 `278385d`），Windows 798 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47068431000` | `9f1010d` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `9f1010d`），Windows 797 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47068431000` | `9f1010d` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `9f1010d`），Windows 797 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47067606553` | `18b365f` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第三十一轮归档的绿色基线（覆盖初始化结构自检的重复驱动信号次序加固与回归；代码基线 `18b365f`），Windows 797 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47065489444` | `cf46c70` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `cf46c70`），Windows 796 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47065489444` | `cf46c70` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `cf46c70`），Windows 796 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47064267805` | `ff5bbd1` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第三十轮归档的绿色基线（覆盖初始化「求值未交付」诊断次序加固与守护回归；代码基线 `ff5bbd1`），Windows 796 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47062872518` | `a9fae61` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `a9fae61`），Windows 795 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47062872518` | `a9fae61` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `a9fae61`），Windows 795 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47061407188` | `05109f6` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十九轮归档的绿色基线（覆盖复位网络默认高有效边界与守护回归；代码基线 `05109f6`），Windows 795 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47059582283` | `19286ec` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `19286ec`），Windows 794 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47059582283` | `19286ec` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `19286ec`），Windows 794 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47058868719` | `0637e86` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十八轮归档的最新绿色基线（覆盖 `step_delta` 收敛语义修正与多 delta 回归；代码基线 `0637e86`），Windows 794 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47055947892` | `1fe6924` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `1fe6924`），Windows 793 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47055947892` | `1fe6924` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `1fe6924`），Windows 793 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47054987995` | `0777325` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十七轮归档的绿色基线（覆盖复位序列 DFF 初值写入次序加固；代码基线 `0777325`），Windows 793 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47050078612` | `69285e7` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `69285e7`），Windows 792 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47050078612` | `69285e7` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `69285e7`），Windows 792 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47048697134` | `fab474e` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十六轮归档的绿色基线（覆盖调度键 rank 表补齐与取值表回归；代码基线 `fab474e`），Windows 792 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47046948565` | `d2dd311` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `d2dd311`），Windows 791 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47046948565` | `d2dd311` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `d2dd311`），Windows 791 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47044098117` | `95d5480` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十五轮归档的绿色基线（覆盖仅切 Reset 极性守护与复位序列补强；代码基线 `95d5480`），Windows 791 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47040263453` | `583e258` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `583e258`），Windows 790 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47040263453` | `583e258` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `583e258`），Windows 790 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47039512272` | `3a65609` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十四轮归档的绿色基线（覆盖运行时 Reset 极性切换修复；代码基线 `3a65609`），Windows 790 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47037293863` | `4dba823` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `4dba823`），Windows 787 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47037293863` | `4dba823` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `4dba823`），Windows 787 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47036619340` | `e597323` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十三轮归档的绿色基线（覆盖复位释放与主时钟沿同 tick 次序加固；代码基线 `e597323`），Windows 787 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47033269855` | `7cda496` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `7cda496`），Windows 785 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47033269855` | `7cda496` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `7cda496`），Windows 785 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47032349909` | `7efddc8` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十二轮归档的最新绿色基线（覆盖多 primary 时钟计划防御与 v1.19 文档；代码基线 `7efddc8`），Windows 785 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47030975340` | `1131c1b` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `1131c1b`），Windows 784 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47030975340` | `1131c1b` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `1131c1b`），Windows 784 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47025127206` | `3b1076b` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十一轮归档的绿色基线（覆盖运行时重启高电平时钟修复与第二十轮证据归档；代码基线 `3b1076b`），Windows 784 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47023096651` | `dae935e` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第二十轮归档的绿色基线（覆盖 002 v1.26 / 003 v1.16 文档轮与同 tick 沿次序加固；代码基线 `dae935e`），Windows 783 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `47020784175` | `c8ac02e` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `c8ac02e`），Windows 782 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
-| `46801320860` | `a74ac7b` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；本轮补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `a74ac7b`），Windows 777 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `47020784175` | `c8ac02e` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `c8ac02e`），Windows 782 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
+| `46801320860` | `a74ac7b` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `a74ac7b`），Windows 777 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `46135524390` | `745d61e` | Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过 |
 | `46136169923` | `0155ea7` | 采集器与文档提交复跑，五作业全部通过 |
 | `46137091060` | `801e99d` | CI 证据登记提交复跑，五作业全部通过 |
@@ -192,7 +193,7 @@ git diff --check PASS
 | `46564275274` | `6962f4c` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第十四轮归档的绿色基线，Windows 777 / 0 / 0，Ubuntu `golden` Python 144/144，`doc-check` 23/23 + A5b |
 | `46369109365` | `e49fd30` | `golden` 失败：浅克隆无法读取合规源提交，Ubuntu `pwsh` 误执行 Windows `.cmd` 探针；其余四作业通过 |
 
-**补归档说明（本轮）**：`evidence/ci/` 此前只覆盖 32 场运行；本轮补齐 `master` 上另外 15 场成功的五作业运行（`46801320860` / `a74ac7b` 至 `47083356432` / `f581950`），manifest `run_count` 32 → 47、SHA-256 清单 97 → 142 项，`tools/check_ci_evidence.py` 与 `sha256sum -c` 均通过。GitHub 当前返回的 `logs.zip` 为精简形式（五个作业级日志 + 各作业 `system.txt`，不再含逐步骤文件），本轮按返回原样归档，未改写任何日志内容。
+**补归档说明（2026-12-04）**：`evidence/ci/` 此前只覆盖 32 场运行；本轮补齐 `master` 上另外 15 场成功的五作业运行（`46801320860` / `a74ac7b` 至 `47083356432` / `f581950`），manifest `run_count` 32 → 47、SHA-256 清单 97 → 142 项，`tools/check_ci_evidence.py` 与 `sha256sum -c` 均通过。GitHub 当前返回的 `logs.zip` 为精简形式（五个作业级日志 + 各作业 `system.txt`，不再含逐步骤文件），本轮按返回原样归档，未改写任何日志内容。
 
 前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮至第十八轮均为 **777 passed**，第十九轮为 **782 passed**，第二十轮为 **783 passed**，第二十一轮为 **784 passed**，第二十二轮为 **785 passed**，第二十三轮为 **787 passed**，第二十四轮为 **790 passed**，第二十五轮为 **791 passed**，第二十六轮为 **792 passed**，第二十七轮为 **793 passed**，第二十八轮为 **794 passed**，第二十九轮为 **795 passed**，第三十轮为 **796 passed**，第三十一轮为 **797 passed**，第三十二轮为 **798 passed**，本轮补归档的 15 场依次为 **777 / 782 / 784 / 785 / 787 / 790 / 791 / 792 / 793 / 794 / 795 / 796 / 797 / 798 / 799 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮至第十四轮 144/144，第十五轮起 145/145）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。四十七场成功运行的原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 142 项 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01；B1—B5 判据按 DEC-09 由参考机自动采集结果承担（见 3.6 节末）。
 
