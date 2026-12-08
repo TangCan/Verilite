@@ -4,6 +4,7 @@
 import json
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,11 @@ SNAPSHOT_COUNT = re.compile(r"共\s*(\d+)\s*份")
 VERSION_HEADER = re.compile(r"\*\*版本\*\*：v(\d+\.\d+(?:\.\d+)?)")
 DOC_VERSION = re.compile(r"(001_requirement|002_design|003_tasks)\.md`?\s*v(\d+\.\d+(?:\.\d+)?)")
 CLAUSE = re.compile(r"[；。]")
+TEST_LOG = re.compile(r"[0-9]+_test\.txt")
+TEST_RESULT = re.compile(r"test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored")
+RUST_SUITES = re.compile(r"(\d+)\s*个测试二进制\s*/\s*(\d+)\s*个非空套件")
+RUST_TOTALS = re.compile(r"(\d+)\s*passed\s*/\s*(\d+)\s*failed\s*/\s*(\d+)\s*ignored")
+CLOSEOUT = "docs/closeout/"
 
 
 class DocEvidenceError(Exception):
@@ -65,6 +71,27 @@ def archive_state(root):
     return newest[0], newest[1], len(entries)
 
 
+def rust_totals(root, newest_id, newest_sha):
+    relative = f"{EVIDENCE.as_posix()}/{newest_id}-{newest_sha}/logs.zip"
+    path = root / EVIDENCE / f"{newest_id}-{newest_sha}" / "logs.zip"
+    require(path.is_file(), f"{relative} is missing")
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = [name for name in archive.namelist() if TEST_LOG.fullmatch(name)]
+            require(len(names) == 1, f"{relative} must hold exactly one test job log")
+            text = archive.read(names[0]).decode("utf-8", "replace")
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise DocEvidenceError(f"cannot read {relative}: {exc}") from exc
+    rows = TEST_RESULT.findall(text)
+    require(rows, f"{relative} holds no cargo test result line")
+    require(all(row[0] == "ok" for row in rows), f"{relative} reports a failed test result")
+    return (len(rows),
+            sum(1 for row in rows if int(row[1])),
+            sum(int(row[1]) for row in rows),
+            sum(int(row[2]) for row in rows),
+            sum(int(row[3]) for row in rows))
+
+
 def release_archived(root):
     base = root / RELEASE
     if not base.is_dir():
@@ -99,10 +126,27 @@ def document_paths(root):
     return [path for path in paths if path.is_file()]
 
 
-def check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions):
+def check_rust_totals(relative, number, line, rust):
+    suites = RUST_SUITES.search(line)
+    if suites is not None:
+        require((int(suites.group(1)), int(suites.group(2))) == rust[:2],
+                f"{relative}:{number} declares {suites.group(1)} test binaries / {suites.group(2)} non-empty suites "
+                f"but the newest archived run has {rust[0]} / {rust[1]}")
+    totals = RUST_TOTALS.search(line)
+    if totals is not None and (suites is not None or RUST_TOTALS.fullmatch(line.strip())):
+        require(tuple(int(group) for group in totals.groups()) == rust[2:],
+                f"{relative}:{number} declares {totals.group(1)} passed / {totals.group(2)} failed / "
+                f"{totals.group(3)} ignored but the newest archived run has "
+                f"{rust[2]} / {rust[3]} / {rust[4]}")
+
+
+def check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions, rust):
     relative = path.relative_to(root).as_posix()
+    closeout = relative.startswith(CLOSEOUT)
     claims = 0
     for number, line in enumerate(read_text(path).replace("\r\n", "\n").split("\n"), 1):
+        if closeout:
+            check_rust_totals(relative, number, line, rust)
         for clause in CLAUSE.split(line):
             match = LATEST_RUN.search(clause)
             if match is not None:
@@ -137,12 +181,13 @@ def validate(root=ROOT):
     release = release_archived(root)
     snapshots = snapshot_count(root)
     versions = document_versions(root)
+    rust = rust_totals(root, newest_id, newest_sha)
     claims = 0
     for path in document_paths(root):
-        claims += check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions)
+        claims += check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions, rust)
     readme = root / "README.md"
     require(readme.is_file(), "README.md is missing")
-    require(check_document(readme, root, newest_id, newest_sha, entries, release, snapshots, versions) > 0,
+    require(check_document(readme, root, newest_id, newest_sha, entries, release, snapshots, versions, rust) > 0,
             "README.md must declare the newest archived CI run")
     require(claims > 0, "no document declares the newest archived CI run")
 

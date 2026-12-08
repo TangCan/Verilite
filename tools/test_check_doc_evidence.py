@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -29,6 +30,11 @@ class DocEvidenceFixture:
         }
         (self.evidence / checker.MANIFEST).write_text(json.dumps(self.manifest), encoding="utf-8")
         (self.evidence / checker.SUMS).write_bytes(b"x\ny\nz\n")
+        run = self.evidence / "456-bbbbbbb"
+        run.mkdir()
+        with zipfile.ZipFile(run / "logs.zip", "w") as archive:
+            archive.writestr("2_test.txt", "test result: ok. 3 passed; 0 failed; 0 ignored\n"
+                                          "test result: ok. 0 passed; 0 failed; 0 ignored\n")
         (root / "docs").mkdir()
         for name, version in (("001_requirement", "0.5.13"), ("002_design", "1.52"), ("003_tasks", "1.42")):
             (root / checker.DOCUMENTS[name]).write_text(f"# {name}\n\n**版本**：v{version}\n", encoding="utf-8")
@@ -37,6 +43,11 @@ class DocEvidenceFixture:
 
     def write_readme(self, claim):
         (self.root / "README.md").write_text(f"- 自动门禁：{claim}\n", encoding="utf-8")
+
+    def write_closeout(self, name, text):
+        directory = self.root / "docs" / "closeout"
+        directory.mkdir(exist_ok=True)
+        (directory / name).write_text(text, encoding="utf-8")
 
 
 class DocEvidenceCheckerTests(unittest.TestCase):
@@ -138,6 +149,27 @@ class DocEvidenceCheckerTests(unittest.TestCase):
     def test_missing_version_header_fails(self):
         (self.root / checker.DOCUMENTS["003_tasks"]).write_text("# 003_tasks\n", encoding="utf-8")
         self.assert_failure("docs/003_tasks.md has no version header")
+
+    def test_stale_closeout_rust_totals_fail(self):
+        self.fixture.write_closeout(
+            "summary.md", "| Rust 全仓 | 2 个测试二进制 / 1 个非空套件 / 2 passed / 0 failed / 0 ignored |\n")
+        self.assert_failure("declares 2 passed / 0 failed / 0 ignored but the newest archived run has 3 / 0 / 0")
+
+    def test_matching_closeout_rust_totals_pass(self):
+        self.fixture.write_closeout(
+            "summary.md", "| Rust 全仓 | 2 个测试二进制 / 1 个非空套件 / 3 passed / 0 failed / 0 ignored |\n")
+        self.fixture.write_closeout("report.md", "2 个测试二进制 / 1 个非空套件\n3 passed / 0 failed / 0 ignored\n")
+        checker.validate(self.root)
+
+    def test_historical_run_bullet_is_ignored(self):
+        self.fixture.write_closeout(
+            "plan.md",
+            "- Run `123` / `aaaaaaa`（第十九轮）：Windows 54 个测试套件 **782 passed / 0 failed / 0 ignored**。\n")
+        checker.validate(self.root)
+
+    def test_missing_test_log_fails(self):
+        (self.root / checker.EVIDENCE / "456-bbbbbbb" / "logs.zip").unlink()
+        self.assert_failure("evidence/ci/456-bbbbbbb/logs.zip is missing")
 
 
 class RealDocEvidenceTests(unittest.TestCase):
