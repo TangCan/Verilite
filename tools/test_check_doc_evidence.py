@@ -30,6 +30,8 @@ class DocEvidenceFixture:
         (self.evidence / checker.MANIFEST).write_text(json.dumps(self.manifest), encoding="utf-8")
         (self.evidence / checker.SUMS).write_bytes(b"x\ny\nz\n")
         (root / "docs").mkdir()
+        for name, version in (("001_requirement", "0.5.13"), ("002_design", "1.52"), ("003_tasks", "1.42")):
+            (root / checker.DOCUMENTS[name]).write_text(f"# {name}\n\n**版本**：v{version}\n", encoding="utf-8")
         (root / "docs" / "design.md").write_text("历史记录：第十九轮 Run `123` / `aaaaaaa`。\n", encoding="utf-8")
         self.write_readme("最新公共 CI Run `456` / `bbbbbbb` 五作业全绿，3 项 SHA-256 已归档。")
 
@@ -119,6 +121,23 @@ class DocEvidenceCheckerTests(unittest.TestCase):
             "| 周报 | `../blog/2026-11-16-summary.md` 至 `../blog/2026-11-18-summary.md` | 共 3 份 |\n",
             encoding="utf-8")
         checker.validate(self.root)
+
+    def test_stale_document_version_fails(self):
+        (self.root / "docs" / "closeout.md").write_text(
+            "| 设计基线 | `docs/002_design.md` v1.25 |\n", encoding="utf-8")
+        self.assert_failure("cites 002_design.md v1.25 but the document is v1.52")
+
+    def test_matching_document_versions_pass(self):
+        (self.root / "docs" / "closeout.md").write_text(
+            "| 需求基线 | `docs/001_requirement.md` v0.5.13 |\n"
+            "| 设计基线 | `../002_design.md` v1.52 |\n"
+            "| 任务基线 | `../003_tasks.md` v1.42 |\n",
+            encoding="utf-8")
+        checker.validate(self.root)
+
+    def test_missing_version_header_fails(self):
+        (self.root / checker.DOCUMENTS["003_tasks"]).write_text("# 003_tasks\n", encoding="utf-8")
+        self.assert_failure("docs/003_tasks.md has no version header")
 
 
 class RealDocEvidenceTests(unittest.TestCase):

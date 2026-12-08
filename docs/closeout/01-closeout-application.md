@@ -17,8 +17,8 @@
 | 开发起始时间 | 2026-11-09（首个提交） |
 | 当前代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；代码基线 `f581950`（最新公共 CI Run `47083356432` / `f581950`）；发布 Tag `v0.1.0`（SHA 以 `git rev-parse v0.1.0` 解析） |
 | 需求基线 | `docs/001_requirement.md` v0.5.13（冻结） |
-| 设计基线 | `docs/002_design.md` v1.25 |
-| 任务基线 | `docs/003_tasks.md` v1.15 |
+| 设计基线 | `docs/002_design.md` v1.52 |
+| 任务基线 | `docs/003_tasks.md` v1.42 |
 
 ## 2. 申请事由
 

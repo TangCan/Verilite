@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that current-state claims in the documents match the archived evidence."""
+"""Verify that current-state claims in the documents match the repository state."""
 
 import json
 import re
@@ -13,10 +13,17 @@ SUMS = "SHA256SUMS.txt"
 RELEASE = Path("evidence/release")
 BLOG = Path("docs/blog")
 DOC_DIRS = ("docs", "docs/closeout")
+DOCUMENTS = {
+    "001_requirement": Path("docs/001_requirement.md"),
+    "002_design": Path("docs/002_design.md"),
+    "003_tasks": Path("docs/003_tasks.md"),
+}
 LATEST_RUN = re.compile(r"最新[^`；。]{0,16}Run\s+`(\d+)`(?:\s*/\s*`([0-9a-f]{7})`)?")
 SHA_COUNT = re.compile(r"(\d+)\s*项 SHA-256")
 NO_RELEASE = re.compile(r"无发布\s*Tag|无正式程序包|无程序包")
 SNAPSHOT_COUNT = re.compile(r"共\s*(\d+)\s*份")
+VERSION_HEADER = re.compile(r"\*\*版本\*\*：v(\d+\.\d+(?:\.\d+)?)")
+DOC_VERSION = re.compile(r"(001_requirement|002_design|003_tasks)\.md`?\s*v(\d+\.\d+(?:\.\d+)?)")
 CLAUSE = re.compile(r"[；。]")
 
 
@@ -72,6 +79,17 @@ def snapshot_count(root):
     return len([path for path in base.glob("*-summary.md") if path.is_file()])
 
 
+def document_versions(root):
+    versions = {}
+    for name, relative in DOCUMENTS.items():
+        path = root / relative
+        require(path.is_file(), f"{relative.as_posix()} is missing")
+        match = VERSION_HEADER.search(read_text(path))
+        require(match is not None, f"{relative.as_posix()} has no version header")
+        versions[name] = match.group(1)
+    return versions
+
+
 def document_paths(root):
     paths = [root / "README.md"]
     for directory in DOC_DIRS:
@@ -81,7 +99,7 @@ def document_paths(root):
     return [path for path in paths if path.is_file()]
 
 
-def check_document(path, root, newest_id, newest_sha, entries, release, snapshots):
+def check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions):
     relative = path.relative_to(root).as_posix()
     claims = 0
     for number, line in enumerate(read_text(path).replace("\r\n", "\n").split("\n"), 1):
@@ -107,6 +125,10 @@ def check_document(path, root, newest_id, newest_sha, entries, release, snapshot
                     require(int(count) == snapshots,
                             f"{relative}:{number} declares {count} progress snapshots "
                             f"but {BLOG.as_posix()} holds {snapshots}")
+            for name, version in DOC_VERSION.findall(clause):
+                require(version == versions[name],
+                        f"{relative}:{number} cites {name}.md v{version} "
+                        f"but the document is v{versions[name]}")
     return claims
 
 
@@ -114,12 +136,13 @@ def validate(root=ROOT):
     newest_id, newest_sha, entries = archive_state(root)
     release = release_archived(root)
     snapshots = snapshot_count(root)
+    versions = document_versions(root)
     claims = 0
     for path in document_paths(root):
-        claims += check_document(path, root, newest_id, newest_sha, entries, release, snapshots)
+        claims += check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions)
     readme = root / "README.md"
     require(readme.is_file(), "README.md is missing")
-    require(check_document(readme, root, newest_id, newest_sha, entries, release, snapshots) > 0,
+    require(check_document(readme, root, newest_id, newest_sha, entries, release, snapshots, versions) > 0,
             "README.md must declare the newest archived CI run")
     require(claims > 0, "no document declares the newest archived CI run")
 
@@ -133,7 +156,7 @@ def main():
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         print(f"FAIL: cannot read the CI archive: {exc}")
         return 1
-    print("PASS: every current-state claim in the documents matches the archived evidence")
+    print("PASS: every current-state claim in the documents matches the repository state")
     return 0
 
 

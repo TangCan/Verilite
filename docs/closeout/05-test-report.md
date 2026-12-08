@@ -71,14 +71,15 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-157/157 PASS
-golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / windows-startup 12 / doc-evidence 12
+160/160 PASS
+golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / windows-startup 12 / doc-evidence 15
 ```
 
 新增 1 项 DEC-09 判据回归，核对自动验收 `summary.json` 输出 `human_signoff_required=false` 与 `acceptance_basis`，且 `physical_window_measured` / `human_signoff_complete` 保持 `false`；Python 回归 **144 → 145**，其中参考机 **10 → 11**。
 
 新增 `tools/check_doc_evidence.py` 与 **8** 条回归，核对文档中声明的「最新 Run / 提交 / SHA-256 项数」与 `evidence/ci/` 归档一致，防止 closeout 材料与状态行再次落后于归档；Python 回归 **145 → 153**，其中文档证据 **0 → 8**。
 新增 4 条文档—归档一致性回归，把发布状态与进展快照份数并入同一门禁：`evidence/release/` 已归档时，文档不得再声称缺少发布 Tag 或正式程序包；引用 `blog/` 的「共 N 份」必须等于 `docs/blog/*-summary.md` 的实际份数。Python 回归 **153 → 157**，其中文档证据 **8 → 12**。
+新增 3 条文档基线版本回归：任何文档引用 `001_requirement.md` / `002_design.md` / `003_tasks.md` 的版本号必须等于该文档头部的实际版本，防止结项材料再次落后于设计与任务基线；Python 回归 **157 → 160**，其中文档证据 **12 → 15**。
 新增 1 项 DEC-08 遗留接受登记回归，核对 06 台账、08 签收页与 01 / 02 叙述一致；Python 回归 **143 → 144**，其中 doc **19 → 20**。
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
