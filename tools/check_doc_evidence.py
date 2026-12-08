@@ -30,6 +30,8 @@ TEST_LOG = re.compile(r"[0-9]+_test\.txt")
 TEST_RESULT = re.compile(r"test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored")
 RUST_SUITES = re.compile(r"(\d+)\s*个测试二进制\s*/\s*(\d+)\s*个非空套件")
 RUST_TOTALS = re.compile(r"(\d+)\s*passed\s*/\s*(\d+)\s*failed\s*/\s*(\d+)\s*ignored")
+VERIFIED_ON = re.compile(r"(\d{4}-\d{2}-\d{2})\s*当前轮次")
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 CLOSEOUT = "docs/closeout/"
 
 
@@ -68,7 +70,10 @@ def archive_state(root):
             newest = (run_id, commit[:7])
     entries = [line for line in read_text(root / EVIDENCE / SUMS).splitlines() if line]
     require(entries, f"{EVIDENCE.as_posix()}/{SUMS} is empty")
-    return newest[0], newest[1], len(entries)
+    archived = manifest.get("archived_date")
+    require(isinstance(archived, str) and ISO_DATE.fullmatch(archived),
+            "manifest archived_date must be an ISO date")
+    return newest[0], newest[1], len(entries), archived
 
 
 def rust_totals(root, newest_id, newest_sha):
@@ -140,54 +145,72 @@ def check_rust_totals(relative, number, line, rust):
                 f"{rust[2]} / {rust[3]} / {rust[4]}")
 
 
-def check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions, rust):
+def check_verified_on(relative, number, line, archived):
+    match = VERIFIED_ON.search(line)
+    if match is not None:
+        require(match.group(1) >= archived,
+                f"{relative}:{number} declares current-round results verified on {match.group(1)} "
+                f"but the CI archive is dated {archived}")
+
+
+def check_document(path, root, facts):
     relative = path.relative_to(root).as_posix()
     closeout = relative.startswith(CLOSEOUT)
     claims = 0
     for number, line in enumerate(read_text(path).replace("\r\n", "\n").split("\n"), 1):
         if closeout:
-            check_rust_totals(relative, number, line, rust)
+            check_rust_totals(relative, number, line, facts["rust"])
+            check_verified_on(relative, number, line, facts["archived"])
         for clause in CLAUSE.split(line):
             match = LATEST_RUN.search(clause)
             if match is not None:
                 claims += 1
                 run_id, commit = match.groups()
-                require(run_id == newest_id,
-                        f"{relative}:{number} declares latest run {run_id} but the archive newest is {newest_id}")
+                require(run_id == facts["newest_id"],
+                        f"{relative}:{number} declares latest run {run_id} "
+                        f"but the archive newest is {facts['newest_id']}")
                 if commit is not None:
-                    require(commit == newest_sha,
-                            f"{relative}:{number} declares commit {commit} but the archive newest is {newest_sha}")
+                    require(commit == facts["newest_sha"],
+                            f"{relative}:{number} declares commit {commit} "
+                            f"but the archive newest is {facts['newest_sha']}")
                 for count in SHA_COUNT.findall(clause):
-                    require(int(count) == entries,
-                            f"{relative}:{number} declares {count} SHA-256 entries but the archive list has {entries}")
-            if release and NO_RELEASE.search(clause):
+                    require(int(count) == facts["entries"],
+                            f"{relative}:{number} declares {count} SHA-256 entries "
+                            f"but the archive list has {facts['entries']}")
+            if facts["release"] and NO_RELEASE.search(clause):
                 raise DocEvidenceError(
                     f"{relative}:{number} declares no release tag or package "
                     f"but {RELEASE.as_posix()} is archived")
             if "blog" in clause:
                 for count in SNAPSHOT_COUNT.findall(clause):
-                    require(int(count) == snapshots,
+                    require(int(count) == facts["snapshots"],
                             f"{relative}:{number} declares {count} progress snapshots "
-                            f"but {BLOG.as_posix()} holds {snapshots}")
+                            f"but {BLOG.as_posix()} holds {facts['snapshots']}")
             for name, version in DOC_VERSION.findall(clause):
-                require(version == versions[name],
+                require(version == facts["versions"][name],
                         f"{relative}:{number} cites {name}.md v{version} "
-                        f"but the document is v{versions[name]}")
+                        f"but the document is v{facts['versions'][name]}")
     return claims
 
 
 def validate(root=ROOT):
-    newest_id, newest_sha, entries = archive_state(root)
-    release = release_archived(root)
-    snapshots = snapshot_count(root)
-    versions = document_versions(root)
-    rust = rust_totals(root, newest_id, newest_sha)
+    newest_id, newest_sha, entries, archived = archive_state(root)
+    facts = {
+        "newest_id": newest_id,
+        "newest_sha": newest_sha,
+        "entries": entries,
+        "archived": archived,
+        "release": release_archived(root),
+        "snapshots": snapshot_count(root),
+        "versions": document_versions(root),
+        "rust": rust_totals(root, newest_id, newest_sha),
+    }
     claims = 0
     for path in document_paths(root):
-        claims += check_document(path, root, newest_id, newest_sha, entries, release, snapshots, versions, rust)
+        claims += check_document(path, root, facts)
     readme = root / "README.md"
     require(readme.is_file(), "README.md is missing")
-    require(check_document(readme, root, newest_id, newest_sha, entries, release, snapshots, versions, rust) > 0,
+    require(check_document(readme, root, facts) > 0,
             "README.md must declare the newest archived CI run")
     require(claims > 0, "no document declares the newest archived CI run")
 

@@ -22,6 +22,7 @@ class DocEvidenceFixture:
             "schema_version": 1,
             "project": "Verilite",
             "repository": "TangCan/Verilite",
+            "archived_date": "2026-12-04",
             "run_count": 2,
             "runs": [
                 {"run_id": "123", "commit": "a" * 40},
@@ -170,6 +171,21 @@ class DocEvidenceCheckerTests(unittest.TestCase):
     def test_missing_test_log_fails(self):
         (self.root / checker.EVIDENCE / "456-bbbbbbb" / "logs.zip").unlink()
         self.assert_failure("evidence/ci/456-bbbbbbb/logs.zip is missing")
+
+    def test_stale_verification_date_fails(self):
+        self.fixture.write_closeout("summary.md", "以下为 2026-11-30 当前轮次已验证结果：\n")
+        self.assert_failure("declares current-round results verified on 2026-11-30 "
+                            "but the CI archive is dated 2026-12-04")
+
+    def test_matching_verification_date_passes(self):
+        self.fixture.write_closeout("summary.md", "以下为 2026-12-04 当前轮次已验证结果：\n")
+        checker.validate(self.root)
+
+    def test_missing_archived_date_fails(self):
+        manifest = dict(self.fixture.manifest)
+        del manifest["archived_date"]
+        (self.fixture.evidence / checker.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+        self.assert_failure("manifest archived_date must be an ISO date")
 
 
 class RealDocEvidenceTests(unittest.TestCase):
