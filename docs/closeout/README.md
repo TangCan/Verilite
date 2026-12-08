@@ -24,7 +24,7 @@ Ubuntu CI `golden` 证据已取得：四十七场五作业全绿，最新 Run `4
 | 02 | `02-project-summary.md` | 项目总结报告 | 送审稿，验收结论按 DEC-09 关闭，发布归档完成 |
 | 03 | `03-deliverables.md` | 交付物清单 | 发布归档稿；签收按 DEC-09 以 PO 授权为准 |
 | 04 | `04-acceptance-plan.md` | 验收方案与验收状态 | 已编制，B1—B5 按自动判据通过，发布归档已完成（v0.1.0） |
-| 05 | `05-test-report.md` | 测试报告与回归结果 | 自动门禁与参考机自动验收已记录（含第十九轮 CI） |
+| 05 | `05-test-report.md` | 测试报告与回归结果 | 自动门禁与参考机自动验收已记录（含四十七场公共 CI 归档） |
 | 06 | `06-defects-and-risks.md` | 缺陷、遗留问题与风险台账 | 已登记；DEC-08 / DEC-09 接受与关闭已入台账 |
 | 07 | `07-build-deploy-user-guide.md` | 构建、部署、运维与用户手册 | 发布归档稿；人工复核按 DEC-09 取消，限制已登记 |
 | 08 | `08-archive-and-signoff.md` | 归档、介质校验与签收记录 | 已完成（v0.1.0 发布归档记录；签收按 DEC-09 免签） |
@@ -41,7 +41,7 @@ Ubuntu CI `golden` 证据已取得：四十七场五作业全绿，最新 Run `4
 | 变更记录 / 变更申请 | `../CHANGELOG.md`、Git 提交历史 | 已覆盖技术变更，缺独立 CR 流程记录 |
 | 会议纪要 | 无正式会议纪要 | 缺失，内部项目可申请精简 |
 | 风险台账 & 问题跟踪 | `06-defects-and-risks.md`、`../003_tasks.md` 风险与 OQ 门 | 已覆盖 |
-| 周报 / 月报 | `../blog/2026-11-16-summary.md` 至 `../blog/2026-11-30-summary.md` | 共 12 份，以进展快照替代，非正式周报 |
+| 周报 / 月报 | `../blog/2026-11-16-summary.md` 至 `../blog/2026-12-08-summary.md` | 共 16 份，以进展快照替代，非正式周报 |
 | 结项申请单 | `01-closeout-application.md` | 已编制（发布归档修订稿） |
 | 项目总结报告 | `02-project-summary.md` | 已编制送审稿（发布归档已完成） |
 
@@ -62,7 +62,7 @@ Ubuntu CI `golden` 证据已取得：四十七场五作业全绿，最新 Run `4
 
 | 清单项 | 对应材料 | 覆盖程度 |
 |---|---|---|
-| 源代码、分支、Tag、打包脚本 | Git 仓库、Cargo workspace、CI workflow | 源码已推送公共远端；无发布 Tag、无正式程序包 |
+| 源代码、分支、Tag、打包脚本 | Git 仓库、Cargo workspace、CI workflow | 源码已推送公共远端；发布 Tag `v0.1.0`、程序包与源码包已归档（`../../evidence/release/v0.1.0/`） |
 | 代码规范 | Rustfmt、严格 Clippy、CI 门禁 | 部分覆盖，缺独立规范文档 |
 | 代码评审记录 | Git 提交历史、回归测试 | 部分覆盖，无正式 CR 记录 |
 | 第三方组件与许可证清单 | `Cargo.lock`、`deny.toml`、`licenses` CI 作业、`../../evidence/compliance/`、`../../LICENSE-MIT`、`../../LICENSE-APACHE` | 已覆盖：cargo-deny 报告与 321 包清单已生成，双许可证原文已归档；PO 已书面确认选项 A 与双许可证授权（DEC-07） |
@@ -77,7 +77,7 @@ Ubuntu CI `golden` 证据已取得：四十七场五作业全绿，最新 Run `4
 | 测试用例 | Rust 单元 / 集成 / GUI 测试、Python 检查器测试、fixture | 已覆盖 |
 | 测试报告 | `05-test-report.md` | 已编制，B1—B5 按 DEC-09 自动判据判定达标 |
 | Bug 清单 | `06-defects-and-risks.md` | 已登记已知遗留项 |
-| 回归测试记录 | CI workflow、本机全量测试记录、`../../evidence/ci/`、`../../evidence/reference/` | 自动回归与十八轮 Ubuntu CI 已覆盖；参考机 B1—B5 自动验收与 B4 可见性补测已归档 |
+| 回归测试记录 | CI workflow、本机全量测试记录、`../../evidence/ci/`、`../../evidence/reference/` | 自动回归与四十七场 Ubuntu CI 已覆盖；参考机 B1—B5 自动验收与 B4 可见性补测已归档 |
 | 性能测试报告 | `../002_design.md` §11.5、`05-test-report.md`、`../../evidence/reference/` | 参考机 B1—B5 自动验收报告已归档；GPU 呈现帧时延与物理双击手势为 CO-06 / CO-07 |
 | 安全测试报告 | cargo-deny / licenses workflow、`../../evidence/compliance/`、`../../tools/check_compliance.py` | 部分覆盖：cargo-deny 四项检查与证据一致性门禁已通过，双许可证原文与 PO 权利归属确认已归档；缺独立安全评审 |
 | 测试评审记录 | 本材料包签收页 | 内部自研按 DEC-09 免人工签收，保留 PO 决定与自动证据 |

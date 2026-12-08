@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that current-state CI claims in the documents match the archived evidence."""
+"""Verify that current-state claims in the documents match the archived evidence."""
 
 import json
 import re
@@ -10,9 +10,13 @@ ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = Path("evidence/ci")
 MANIFEST = "manifest.json"
 SUMS = "SHA256SUMS.txt"
+RELEASE = Path("evidence/release")
+BLOG = Path("docs/blog")
 DOC_DIRS = ("docs", "docs/closeout")
 LATEST_RUN = re.compile(r"最新[^`；。]{0,16}Run\s+`(\d+)`(?:\s*/\s*`([0-9a-f]{7})`)?")
 SHA_COUNT = re.compile(r"(\d+)\s*项 SHA-256")
+NO_RELEASE = re.compile(r"无发布\s*Tag|无正式程序包|无程序包")
+SNAPSHOT_COUNT = re.compile(r"共\s*(\d+)\s*份")
 CLAUSE = re.compile(r"[；。]")
 
 
@@ -54,6 +58,20 @@ def archive_state(root):
     return newest[0], newest[1], len(entries)
 
 
+def release_archived(root):
+    base = root / RELEASE
+    if not base.is_dir():
+        return False
+    return any(path.is_file() for path in base.rglob(SUMS))
+
+
+def snapshot_count(root):
+    base = root / BLOG
+    if not base.is_dir():
+        return 0
+    return len([path for path in base.glob("*-summary.md") if path.is_file()])
+
+
 def document_paths(root):
     paths = [root / "README.md"]
     for directory in DOC_DIRS:
@@ -63,35 +81,45 @@ def document_paths(root):
     return [path for path in paths if path.is_file()]
 
 
-def check_document(path, root, newest_id, newest_sha, entries):
+def check_document(path, root, newest_id, newest_sha, entries, release, snapshots):
     relative = path.relative_to(root).as_posix()
     claims = 0
     for number, line in enumerate(read_text(path).replace("\r\n", "\n").split("\n"), 1):
         for clause in CLAUSE.split(line):
             match = LATEST_RUN.search(clause)
-            if match is None:
-                continue
-            claims += 1
-            run_id, commit = match.groups()
-            require(run_id == newest_id,
-                    f"{relative}:{number} declares latest run {run_id} but the archive newest is {newest_id}")
-            if commit is not None:
-                require(commit == newest_sha,
-                        f"{relative}:{number} declares commit {commit} but the archive newest is {newest_sha}")
-            for count in SHA_COUNT.findall(clause):
-                require(int(count) == entries,
-                        f"{relative}:{number} declares {count} SHA-256 entries but the archive list has {entries}")
+            if match is not None:
+                claims += 1
+                run_id, commit = match.groups()
+                require(run_id == newest_id,
+                        f"{relative}:{number} declares latest run {run_id} but the archive newest is {newest_id}")
+                if commit is not None:
+                    require(commit == newest_sha,
+                            f"{relative}:{number} declares commit {commit} but the archive newest is {newest_sha}")
+                for count in SHA_COUNT.findall(clause):
+                    require(int(count) == entries,
+                            f"{relative}:{number} declares {count} SHA-256 entries but the archive list has {entries}")
+            if release and NO_RELEASE.search(clause):
+                raise DocEvidenceError(
+                    f"{relative}:{number} declares no release tag or package "
+                    f"but {RELEASE.as_posix()} is archived")
+            if "blog" in clause:
+                for count in SNAPSHOT_COUNT.findall(clause):
+                    require(int(count) == snapshots,
+                            f"{relative}:{number} declares {count} progress snapshots "
+                            f"but {BLOG.as_posix()} holds {snapshots}")
     return claims
 
 
 def validate(root=ROOT):
     newest_id, newest_sha, entries = archive_state(root)
+    release = release_archived(root)
+    snapshots = snapshot_count(root)
     claims = 0
     for path in document_paths(root):
-        claims += check_document(path, root, newest_id, newest_sha, entries)
+        claims += check_document(path, root, newest_id, newest_sha, entries, release, snapshots)
     readme = root / "README.md"
     require(readme.is_file(), "README.md is missing")
-    require(check_document(readme, root, newest_id, newest_sha, entries) > 0,
+    require(check_document(readme, root, newest_id, newest_sha, entries, release, snapshots) > 0,
             "README.md must declare the newest archived CI run")
     require(claims > 0, "no document declares the newest archived CI run")
 
@@ -105,7 +133,7 @@ def main():
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         print(f"FAIL: cannot read the CI archive: {exc}")
         return 1
-    print("PASS: every latest-run claim in the documents matches the archived CI evidence")
+    print("PASS: every current-state claim in the documents matches the archived evidence")
     return 0
 
 

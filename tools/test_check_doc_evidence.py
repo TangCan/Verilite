@@ -84,6 +84,42 @@ class DocEvidenceCheckerTests(unittest.TestCase):
         self.assertIn("FAIL:", stdout.getvalue())
         self.assertNotIn("Traceback", stdout.getvalue())
 
+    def archive_release(self):
+        directory = self.root / checker.RELEASE / "v0.1.0"
+        directory.mkdir(parents=True)
+        (directory / checker.SUMS).write_bytes(b"x\n")
+
+    def write_snapshots(self, count):
+        blog = self.root / checker.BLOG
+        blog.mkdir(parents=True)
+        for index in range(count):
+            (blog / f"2026-11-{16 + index:02d}-summary.md").write_text("快照\n", encoding="utf-8")
+
+    def test_release_claim_conflicts_with_archived_release_fails(self):
+        self.archive_release()
+        (self.root / "docs" / "closeout.md").write_text(
+            "当前阶段尚无发布 Tag，不应把本地工作树直接作为正式源码包。\n", encoding="utf-8")
+        self.assert_failure("declares no release tag or package")
+
+    def test_release_claim_allowed_without_archived_release(self):
+        (self.root / "docs" / "closeout.md").write_text(
+            "当前阶段尚无发布 Tag。\n", encoding="utf-8")
+        checker.validate(self.root)
+
+    def test_stale_snapshot_count_fails(self):
+        self.write_snapshots(3)
+        (self.root / "docs" / "closeout.md").write_text(
+            "| 周报 | `../blog/2026-11-16-summary.md` 至 `../blog/2026-11-18-summary.md` | 共 2 份 |\n",
+            encoding="utf-8")
+        self.assert_failure("declares 2 progress snapshots but docs/blog holds 3")
+
+    def test_matching_snapshot_count_passes(self):
+        self.write_snapshots(3)
+        (self.root / "docs" / "closeout.md").write_text(
+            "| 周报 | `../blog/2026-11-16-summary.md` 至 `../blog/2026-11-18-summary.md` | 共 3 份 |\n",
+            encoding="utf-8")
+        checker.validate(self.root)
+
 
 class RealDocEvidenceTests(unittest.TestCase):
     def test_repository_documents_match_the_archive(self):
