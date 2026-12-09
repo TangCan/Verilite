@@ -187,6 +187,18 @@ class DocEvidenceCheckerTests(unittest.TestCase):
         (self.fixture.evidence / checker.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
         self.assert_failure("manifest archived_date must be an ISO date")
 
+    def test_missing_relative_citation_fails(self):
+        self.fixture.write_closeout("signoff.md", "证据 `../reference/cc273b7/acceptance/`。\n")
+        self.assert_failure("cites ../reference/cc273b7/acceptance/ which does not exist")
+
+    def test_existing_relative_citation_passes(self):
+        self.fixture.write_closeout("signoff.md", "依据 `../001_requirement.md` 与 `../00*.md`。\n")
+        checker.validate(self.root)
+
+    def test_unmatched_relative_glob_fails(self):
+        self.fixture.write_closeout("signoff.md", "依据 `../zz*-summary.md`。\n")
+        self.assert_failure("cites ../zz*-summary.md which does not exist")
+
 
 class RealDocEvidenceTests(unittest.TestCase):
     def test_repository_documents_match_the_archive(self):

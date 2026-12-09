@@ -5,7 +5,7 @@ import json
 import re
 import sys
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = Path("evidence/ci")
@@ -32,6 +32,7 @@ RUST_SUITES = re.compile(r"(\d+)\s*个测试二进制\s*/\s*(\d+)\s*个非空套
 RUST_TOTALS = re.compile(r"(\d+)\s*passed\s*/\s*(\d+)\s*failed\s*/\s*(\d+)\s*ignored")
 VERIFIED_ON = re.compile(r"(\d{4}-\d{2}-\d{2})\s*当前轮次")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+DOC_PATH = re.compile(r"`(\.\./[^`\n]{1,140})`")
 CLOSEOUT = "docs/closeout/"
 
 
@@ -153,6 +154,25 @@ def check_verified_on(relative, number, line, archived):
                 f"but the CI archive is dated {archived}")
 
 
+def citation_exists(directory, token):
+    if "*" not in token:
+        return (directory / token).exists()
+    parts = PurePosixPath(token).parts
+    base = directory
+    index = 0
+    while index < len(parts) and parts[index] == "..":
+        base = base.parent
+        index += 1
+    pattern = "/".join(parts[index:])
+    return any(base.glob(pattern)) if pattern else base.exists()
+
+
+def check_citations(relative, number, line, directory):
+    for token in DOC_PATH.findall(line):
+        require(citation_exists(directory, token),
+                f"{relative}:{number} cites {token} which does not exist")
+
+
 def check_document(path, root, facts):
     relative = path.relative_to(root).as_posix()
     closeout = relative.startswith(CLOSEOUT)
@@ -161,6 +181,7 @@ def check_document(path, root, facts):
         if closeout:
             check_rust_totals(relative, number, line, facts["rust"])
             check_verified_on(relative, number, line, facts["archived"])
+            check_citations(relative, number, line, path.parent)
         for clause in CLAUSE.split(line):
             match = LATEST_RUN.search(clause)
             if match is not None:
