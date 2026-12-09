@@ -75,6 +75,8 @@ Verilite-<release>/
 | 程序包名称 | `Verilite-0.1.0-windows-x86_64.zip`（Windows x86_64，含 EXE、文档与证据） |
 | 源码包名称 | `Verilite-0.1.0-src.zip`（`git archive` 自 Tag `v0.1.0`） |
 
+程序包与源码包不随仓库分发：`evidence/release/v0.1.0/SHA256SUMS.txt` 仅记录两包的 SHA-256 供外部复核；仓库内由 `tools/check_release_evidence.py` 校验清单记录格式、顶层包名与本页声明一致，并要求 `evidence/release/` 下除清单外不存放其他文件。
+
 ## 6. 验收报告
 
 ### 6.1 验收结论

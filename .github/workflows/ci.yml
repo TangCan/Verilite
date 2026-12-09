@@ -80,6 +80,10 @@ jobs:
         run: python tools/check_doc.py
       - name: Verify archived CI evidence
         run: python tools/check_ci_evidence.py
+      - name: Verify archived reference evidence
+        run: python tools/check_reference_evidence.py
+      - name: Verify archived release evidence
+        run: python tools/check_release_evidence.py
 
   licenses:
     runs-on: ubuntu-latest

@@ -71,8 +71,8 @@ python -m unittest discover -s tools -p "test_*.py"
 结果：
 
 ```text
-170/170 PASS
-golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / windows-startup 12 / doc-evidence 25
+195/195 PASS
+golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11 / reference-evidence 12 / release-evidence 13 / windows-startup 12 / doc-evidence 25
 ```
 
 新增 1 项 DEC-09 判据回归，核对自动验收 `summary.json` 输出 `human_signoff_required=false` 与 `acceptance_basis`，且 `physical_window_measured` / `human_signoff_complete` 保持 `false`；Python 回归 **144 → 145**，其中参考机 **10 → 11**。
@@ -83,6 +83,8 @@ golden 15 / waveform 58 / doc 20 / compliance 11 / ci-evidence 18 / reference 11
 新增 4 条 Rust 全仓计数回归：结项材料声明的测试二进制 / 非空套件 / passed / failed / ignored 必须等于最新归档运行 Windows `test` 日志的实测汇总（54 / 46 / 799 / 0 / 0），防止当前态门禁表再次落后于归档；Python 回归 **160 → 164**，其中文档证据 **15 → 19**。
 新增 3 条验证日期回归：结项材料声明当前轮次已验证结果的日期不得早于 CI 归档日期（manifest `archived_date`），防止门禁表被后续轮次更新后仍停在旧验证日期；Python 回归 **164 → 167**，其中文档证据 **19 → 22**。
 新增 3 条相对路径引用回归：结项材料中以反引号引用的文档相对路径必须真实存在（支持通配），防止证据链接随目录调整后失效；Python 回归 **167 → 170**，其中文档证据 **22 → 25**。
+新增 12 条参考机证据完整性回归：新增 `tools/check_reference_evidence.py`，核对 `evidence/reference/` 下每份 SHA-256 清单覆盖的 140 个文件摘要一致、清单外无多余文件、路径安全且清单使用 LF 行尾，防止已归档的 B1—B5 验收读数被静默改写；Python 回归 **170 → 182**，其中参考机证据 **0 → 12**。
+新增 13 条发布清单回归：新增 `tools/check_release_evidence.py`，核对 `evidence/release/` 下每份清单的记录格式、顶层 `.zip` 包名与签收页声明一致、清单外不存放其他文件；程序包本身不随仓库分发，其摘要只能由外部复核。Python 回归 **182 → 195**，其中发布证据 **0 → 13**。
 新增 1 项 DEC-08 遗留接受登记回归，核对 06 台账、08 签收页与 01 / 02 叙述一致；Python 回归 **143 → 144**，其中 doc **19 → 20**。
 
 新增 1 项结项状态回归，确保已进入 Git 交付树的 cargo-deny 报告与第三方许可清单继续按“归档时复核”处理，不再被列为待生成或待复制。
