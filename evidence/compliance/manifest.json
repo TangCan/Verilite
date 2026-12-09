@@ -1,27 +1,27 @@
 {
  "schema_version": 1,
  "project": "Verilite",
- "source_commit": "b7a206d6af1a23391406066d68ed925e7df94ee3",
- "generated_date": "2026-12-03",
+ "source_commit": "8c7922c543a6b4cf4ed9ba25247679d7df3a43ac",
+ "generated_date": "2026-12-09",
  "input_hash_normalization": "CRLF normalized to LF before SHA-256",
- "platform": "Linux x86_64",
+ "platform": "Windows x86_64",
  "tracked_worktree_clean_at_generation": true,
  "tool": {
   "name": "cargo-deny",
   "version": "0.22.2",
-  "release_asset": "cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz",
-  "release_asset_sha256": "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf"
+  "release_asset": "cargo-deny-0.22.2-x86_64-pc-windows-msvc.tar.gz",
+  "release_asset_sha256": "da696b3647f5a661d599807cadb13ed120e56fb421ee3ef113082c274194572c"
  },
  "command": "cargo-deny --all-features check --hide-inclusion-graph licenses bans sources advisories",
  "inventory_command": "cargo-deny --all-features list --format tsv",
  "inputs_sha256": {
   "Cargo.toml": "38bbcd09052ed11ab637190f60bdfe4283c9eee6cacfc01b26c92bc819f4f6c3",
-  "Cargo.lock": "2d59040760e3446f96decb60916fa35d9cff0ececd3860748621100c4fa60d94",
+  "Cargo.lock": "7393d6424e7c8aa8d870b6a7775e8db993362d63329828c97554a87c0fb82892",
   "deny.toml": "a7909565e8f1edceb87bad420053d131d2041b5b077fb2f0fcc123c2317aa470"
  },
  "outputs_sha256": {
-  "cargo-deny-0.22.2-check.txt": "ca96cfa8c6757897a9c2eafe8b757d9470174de83072c1d68f5d44d5a29c3119",
-  "third-party-licenses.tsv": "23a41113d22fc4fe7241e9d094aa0df96f879d1bf898dc26fc06d11cdfe9be3f"
+  "cargo-deny-0.22.2-check.txt": "dbc476d2d7db8d8b174bd558a53baed6548447161e42ad3897ea52e15a347537",
+  "third-party-licenses.tsv": "53fc46b2f7b4e2ead91c72e04526330f95b00f89aec237a0425bbd8c10d80f8e"
  },
  "result": {
   "advisories": "ok",
@@ -35,7 +35,8 @@
  },
  "limitations": [
   "The inventory identifies package license expressions; it is not a consolidated notice file containing every dependency license text.",
-  "The Verilite license texts and rights-holder confirmation are still missing.",
-  "This evidence does not replace reference-machine B1-B5 measurements or human sign-off."
+  "The Verilite license texts are archived at LICENSE-MIT / LICENSE-APACHE and the rights holder was confirmed by PO on 2026-11-30 (DEC-07); this evidence does not itself constitute that confirmation.",
+  "This evidence does not replace reference-machine B1-B5 measurements or human sign-off.",
+  "Diagnostic paths inside cargo-deny-0.22.2-check.txt are absolute paths of the generating machine (Windows x86_64)."
  ]
 }

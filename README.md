@@ -82,7 +82,8 @@ python tools/check_waveform.py
 - D-12 的两个不可达 `.v` 形状未覆盖。
 - FR-VF-06 / FR-VF-08 为范围外 P2。
 - 无头 GUI 测试不替代物理窗口、DPI、字体和手感检查。DEC-09 起该类人工签收取消，B1 的 GPU 呈现帧时延与 B4 的物理 Explorer 双击手势登记为已接受限制（CO-06 / CO-07）。
+- 已发布的 v0.1.0 二进制内含 `serde_json` 1.0.154 的 RUSTSEC-2026-0649 / 0650 / 0659（0650 可由打开构造过的工程文件触发栈溢出），按 DEC-12 登记为 CO-08 已接受限制；仓库锁文件已升至 `serde` 1.0.230 / `serde_json` 1.0.157，后续构建不再带该公告。
 
 ## 许可证
 
-Cargo workspace 声明的许可证表达式为 `MIT OR Apache-2.0`，许可证原文见 `LICENSE-MIT` 与 `LICENSE-APACHE`。仓库已附 cargo-deny 检查报告与第三方许可清单（`evidence/compliance/`）；运行 `python tools/check_compliance.py` 可校验源输入、证据哈希与清单一致性。PO 已于 2026-11-30 确认选项 A：权利主体为 `Verilite contributors`，已取得全部必要授权，不存在未处理的雇主、公司或第三方权利主张，并同意按 `MIT OR Apache-2.0` 分发及使用现有版权行（DEC-07）。
+Cargo workspace 声明的许可证表达式为 `MIT OR Apache-2.0`，许可证原文见 `LICENSE-MIT` 与 `LICENSE-APACHE`。仓库已附 cargo-deny 检查报告与第三方许可清单（`evidence/compliance/`）；运行 `python tools/check_compliance.py` 可校验源输入、证据哈希与清单一致性。PO 已于 2026-11-30 确认选项 A：权利主体为 `Verilite contributors`，已取得全部必要授权，不存在未处理的雇主、公司或第三方权利主张，并同意按 `MIT OR Apache-2.0` 分发及使用现有版权行（DEC-07）。合规证据已于 2026-12-09 按升级后的锁文件（`serde` 1.0.230 / `serde_json` 1.0.157）重生成。

@@ -196,10 +196,10 @@ scoped-tls@1.0.1		X								X
 scopeguard@1.2.0		X								X					
 self_cell@1.3.0		X					X								
 semver@1.0.28		X								X					
-serde@1.0.229		X								X					
-serde_core@1.0.229		X								X					
-serde_derive@1.0.229		X								X					
-serde_json@1.0.154		X								X					
+serde@1.0.230		X								X					
+serde_core@1.0.230		X								X					
+serde_derive@1.0.230		X								X					
+serde_json@1.0.157		X								X					
 shlex@2.0.1		X								X					
 simd-adler32@0.3.10										X					
 simd_cesu8@1.2.0		X								X					

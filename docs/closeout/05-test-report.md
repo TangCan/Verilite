@@ -212,6 +212,8 @@ git diff --check PASS
 
 新增 `../../tools/check_compliance.py` 自动核对当前输入、声明源提交中的对应文件、报告 / TSV 哈希、321 包 / 15 许可列结构及 SHA-256 清单覆盖。源输入按 manifest 声明的 CRLF→LF 规则归一化；校验清单仍必须为 LF，路径不得越出 `evidence/compliance/`。11 项聚焦回归全部通过，CI `licenses` 作业在 cargo-deny 后执行该校验。
 
+2026-12-09 推送 `d700761` 触发的公共 CI 运行 `48217853549` 在 `licenses` 作业的 advisories 检查上转红（`serde_json` 1.0.154 命中 RUSTSEC-2026-0649 / 0650 / 0659，`serde` 系列 1.0.229 被 yank）；按 DEC-12 将锁文件升至 `serde` 1.0.230 / `serde_json` 1.0.157，并在本机以同一 cargo-deny **0.22.2**（Windows x86_64 预编译包，SHA-256 `da696b36…`）重跑四项检查，全部通过，`../../evidence/compliance/` 随之按新源提交重生成（包数仍为 321、许可列仍为 15）。
+
 #### 3.5.2 CI 证据归档校验
 
 `python tools/check_ci_evidence.py` 对本机十八轮归档执行通过：manifest 已保留十八轮（校验下限 8 轮），Run ID 与目录、原始元数据的完成 / 成功状态与提交 SHA、统一摘要五作业成功结论逐轮一致；每个 `logs.zip` 通过 CRC 检查，含且仅含 `test` / `golden` / `fuzz` / `doc-check` / `licenses` 五份汇总日志，无重复或穿越成员；全部归档日志成员不得含 GitHub Actions `##[error]` / `::error` 失败标记，五份汇总日志均须非空。根清单覆盖 manifest 加 54 个运行文件，共 **55** 项 SHA-256 全部匹配，证据目录无清单外文件。其中前八轮（`46135524390` 至 `46139477300`）的 `run.json` 与 `logs.zip` 已另与本机 `target/ci-evidence/` 暂存副本逐字节核对一致（`46371212059` 仅 `run.json` 可核）；第九轮起的证据直接取自 GitHub Actions API，本机无对应暂存副本，一致性由 `SHA256SUMS.txt` 与 `tools/check_ci_evidence.py` 保证。
