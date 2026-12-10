@@ -11,9 +11,9 @@
 | 项目 | 内容 |
 |---|---|
 | 需求基线 | `docs/001_requirement.md` v0.5.13 |
-| 设计基线 | `docs/002_design.md` v1.52 |
-| 任务基线 | `docs/003_tasks.md` v1.42 |
-| 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；代码基线 `f581950`（最新公共 CI Run `47083356432` / `f581950`）；发布 Tag `v0.1.0` |
+| 设计基线 | `docs/002_design.md` v1.53 |
+| 任务基线 | `docs/003_tasks.md` v1.43 |
+| 已提交代码基线 | 公共仓库 `TangCan/Verilite` 的 `master`；代码基线 `8953ec0`（最新公共 CI Run `48222398876` / `8953ec0`）；发布 Tag `v0.1.0` |
 | 工作树改动 | B4 Windows 窗口可见性采集器与 12 项回归已提交为 `2ace436`；内嵌中文字体修复已提交为 `466c399`，其 B4 新二进制补测证据随归档提交记录 SHA |
 | 程序版本 | Cargo workspace 0.1.0，正式发布版本 v0.1.0（Tag `v0.1.0`） |
 
@@ -151,6 +151,7 @@ git diff --check PASS
 
 | 运行 | 提交 | 结果 |
 |---|---|---|
+| `48222398876` | `8953ec0` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-09 归档的依赖升级轮（`Cargo.lock` 升至 `serde` 1.0.230 / `serde_json` 1.0.157，代码基线 `8953ec0`），Windows 799 / 0 / 0，Ubuntu `golden` Python 195/195，`doc-check` 23/23 + A5b |
 | `47083356432` | `f581950` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `f581950`），Windows 799 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47078573191` | `fde0dda` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；2026-12-04 补归档的成功运行（`master` 五作业全绿，此前未纳入归档；代码基线 `fde0dda`），Windows 798 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
 | `47077110007` | `278385d` | `test` / `golden` / `fuzz` / `doc-check` / `licenses` 全部通过；第三十二轮归档的绿色基线（覆盖 `rebuild` 换网表后的未交付诊断重报与回归；代码基线 `278385d`），Windows 798 / 0 / 0，Ubuntu `golden` Python 145/145，`doc-check` 23/23 + A5b |
@@ -202,7 +203,9 @@ git diff --check PASS
 
 **补归档说明（2026-12-04）**：`evidence/ci/` 此前只覆盖 32 场运行；本轮补齐 `master` 上另外 15 场成功的五作业运行（`46801320860` / `a74ac7b` 至 `47083356432` / `f581950`），manifest `run_count` 32 → 47、SHA-256 清单 97 → 142 项，`tools/check_ci_evidence.py` 与 `sha256sum -c` 均通过。GitHub 当前返回的 `logs.zip` 为精简形式（五个作业级日志 + 各作业 `system.txt`，不再含逐步骤文件），本轮按返回原样归档，未改写任何日志内容。
 
-前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮至第十八轮均为 **777 passed**，第十九轮为 **782 passed**，第二十轮为 **783 passed**，第二十一轮为 **784 passed**，第二十二轮为 **785 passed**，第二十三轮为 **787 passed**，第二十四轮为 **790 passed**，第二十五轮为 **791 passed**，第二十六轮为 **792 passed**，第二十七轮为 **793 passed**，第二十八轮为 **794 passed**，第二十九轮为 **795 passed**，第三十轮为 **796 passed**，第三十一轮为 **797 passed**，第三十二轮为 **798 passed**，本轮补归档的 15 场依次为 **777 / 782 / 784 / 785 / 787 / 790 / 791 / 792 / 793 / 794 / 795 / 796 / 797 / 798 / 799 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮至第十四轮 144/144，第十五轮起 145/145）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。四十七场成功运行的原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 142 项 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01；B1—B5 判据按 DEC-09 由参考机自动采集结果承担（见 3.6 节末）。
+**第四十八轮归档说明（2026-12-09）**：推送 `8953ec0`（依赖升级与合规证据重生成）触发公共 CI Run `48222398876` 五作业全绿，按同一格式归档为 `evidence/ci/48222398876-8953ec0/`；manifest `run_count` 47 → 48、SHA-256 清单 142 → 145 项，`tools/check_ci_evidence.py` 与 `sha256sum -c` 均通过。
+
+前十条 Windows 日志汇总均为 **54 个测试套件 / 775 passed / 0 failed / 0 ignored**，第十一轮与第十二轮均为 **776 passed**，第十三轮至第十八轮均为 **777 passed**，第十九轮为 **782 passed**，第二十轮为 **783 passed**，第二十一轮为 **784 passed**，第二十二轮为 **785 passed**，第二十三轮为 **787 passed**，第二十四轮为 **790 passed**，第二十五轮为 **791 passed**，第二十六轮为 **792 passed**，第二十七轮为 **793 passed**，第二十八轮为 **794 passed**，第二十九轮为 **795 passed**，第三十轮为 **796 passed**，第三十一轮为 **797 passed**，第三十二轮为 **798 passed**，本轮补归档的 15 场依次为 **777 / 782 / 784 / 785 / 787 / 790 / 791 / 792 / 793 / 794 / 795 / 796 / 797 / 798 / 799 passed**，第四十八轮为 **799 passed**；Ubuntu `golden` 完成 Python 检查器自测（第十一轮 143/143，第十二轮至第十四轮 144/144，第十五轮至第四十七轮 145/145，第四十八轮 195/195）、Icarus 安装、七例文本 golden、VCD 三源对照与 T4-05 golden / behavior / counter 回归。四十八场成功运行的原始 `run.json` / `logs.zip`、统一 `summary.json`、manifest 与 145 项 SHA-256 已归档至 `../../evidence/ci/`，不再依赖会被源码包排除的 `target/ci-evidence/`。该证据关闭 BG-01；B1—B5 判据按 DEC-09 由参考机自动采集结果承担（见 3.6 节末）。
 
 #### 3.5.1 本机开源合规检查
 
