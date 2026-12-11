@@ -5,6 +5,10 @@
 - [ci.yml](file://.github/workflows/ci.yml)
 - [nightly-fuzz.yml](file://.github/workflows/nightly-fuzz.yml)
 - [nightly-performance.yml](file://.github/workflows/nightly-performance.yml)
+- [.gitattributes](file://.gitattributes)
+- [check_ci_evidence.py](file://tools/check_ci_evidence.py)
+- [test_check_ci_evidence.py](file://tools/test_check_ci_evidence.py)
+- [test_gitattributes.py](file://tools/test_gitattributes.py)
 - [check_golden.py](file://tools/check_golden.py)
 - [check_waveform.py](file://tools/check_waveform.py)
 - [measure_windows_startup.py](file://tools/measure_windows_startup.py)
@@ -20,19 +24,22 @@
 2. [项目结构](#项目结构)
 3. [核心组件](#核心组件)
 4. [架构总览](#架构总览)
-5. [详细作业分析](#详细作业分析)
-6. [依赖顺序与环境变量](#依赖顺序与环境变量)
-7. [本地复现方法](#本地复现方法)
-8. [性能基准与产物结构](#性能基准与产物结构)
-9. [常见问题与排查](#常见问题与排查)
-10. [新增 CI job 最小模板](#新增-ci-job-最小模板)
-11. [结论](#结论)
+5. [文件行尾归一化契约](#文件行尾归一化契约)
+6. [详细作业分析](#详细作业分析)
+7. [依赖顺序与环境变量](#依赖顺序与环境变量)
+8. [本地复现方法](#本地复现方法)
+9. [性能基准与产物结构](#性能基准与产物结构)
+10. [常见问题与排查](#常见问题与排查)
+11. [新增 CI job 最小模板](#新增-ci-job-最小模板)
+12. [结论](#结论)
 
 ## 简介
 
 Verilite 仓库使用 GitHub Actions 维护一条以 `master` push 和 pull request 为主线的 CI，并额外提供两个由定时或手动触发的夜间任务。本文件的职责是把 `.github/workflows/` 中的触发规则、命令序列、产物路径和失败策略翻译为可执行、可复现的工程文档，使不熟悉工作流细节的开发者也能理解每个 job 要验证什么、为什么这样运行、失败后应该查看哪些证据。
 
-CI 主线包含五个并列 job：测试、golden 校验、模糊测试、文档检查和许可证检查。夜间模糊任务负责长时压力探索解析器与图编辑器边界；夜间性能任务在 Windows runner 上采集启动时序和 Criterion 基准，并把指标归档到 `evidence/reference`。所有长期证据均以 run id 作为目录名，便于审计和版本回溯。
+CI 主线包含五个并列 job：测试、golden、模糊测试、文档检查和许可证检查。夜间模糊任务负责长时压力探索解析器与图编辑器边界；夜间性能任务在 Windows runner 上采集启动时序和 Criterion 基准，并把指标归档到 `evidence/reference`。所有长期证据均以 run id 作为目录名，便于审计和版本回溯。
+
+此外，`.gitattributes` 通过 `eol=lf` 与 `-text` 两条路径族约束提交与检出时的行尾行为，确保 LF 口径不会因 `core.autocrlf=true` 而改变，同时让二进制证据文件保持原样。这个契约与 `check_ci_evidence.py` 中“SHA256SUMS.txt 必须为 LF 行尾”的断言共同构成工具链对 LF 一致性的硬性保证。
 
 ## 项目结构
 
@@ -54,12 +61,16 @@ graph TB
     Bench --> Artifact["target/criterion 与 JSON 产物"]
     BenchmarkOutput["evidence/reference/*<br/>criterion 报告 / JSON / SHA256SUMS"]
     NightlyPerf --> BenchmarkOutput
+
+    GitAttrs[".gitattributes<br/>LF 口径 + -text"] --> Evidence["evidence/* 不转换"]
+    GitAttrs --> LFPaths["docs/blog/**、tools/**、.github/workflows/**、.qoder/repowiki/** 强制 LF"]
 ```
 
 **图表来源** 
 - [ci.yml:1-103](file://.github/workflows/ci.yml#L1-L103)
 - [nightly-fuzz.yml:1-36](file://.github/workflows/nightly-fuzz.yml#L1-L36)
 - [nightly-performance.yml:1-66](file://.github/workflows/nightly-performance.yml#L1-L66)
+- [.gitattributes:1-9](file://.gitattributes#L1-L9)
 
 ## 核心组件
 
@@ -68,8 +79,10 @@ graph TB
 | `ci.yml` | [.github/workflows/ci.yml](file://.github/workflows/ci.yml) | 在 `master` 推送和所有 pull request 上并行执行测试、golden、模糊、文档与许可证检查 |
 | `nightly-fuzz.yml` | [.github/workflows/nightly-fuzz.yml](file://.github/workflows/nightly-fuzz.yml) | 每天 UTC 19:00 或手动触发一次一小时模糊测试，产出失败用例 |
 | `nightly-performance.yml` | [.github/workflows/nightly-performance.yml](file://.github/workflows/nightly-performance.yml) | 每天 UTC 20:00 或手动触发一次 Windows 性能基线采集 |
+| `.gitattributes` | [.gitattributes](file://.gitattributes) | 声明 LF 口径路径族与证据路径族的行尾转换语义 |
 | `check_golden.py` | [tools/check_golden.py](file://tools/check_golden.py) | 调用 Icarus Verilog 生成 testbench，再把输出与固化 golden 表比较 |
 | `check_waveform.py` | [tools/check_waveform.py](file://tools/check_waveform.py) | 解析 golden 采样点，比较 Icarus VCD 与 Verilite VCD、CSV 的信号变化 |
+| `check_ci_evidence.py` | [tools/check_ci_evidence.py](file://tools/check_ci_evidence.py) | 验证 `evidence/ci` 的 manifest、日志归档、summary 与 `SHA256SUMS.txt` |
 | `fuzz.rs` | [verilite-tests/src/bin/fuzz.rs](file://verilite-tests/src/bin/fuzz.rs) | 对解析器和图形编辑 API 生成随机 Verilog 与操作，支持时间、迭代和目标选择 |
 | `b2_b3.rs` | [verilite-tests/benches/b2_b3.rs](file://verilite-tests/benches/b2_b3.rs) | Criterion 基准，对应名称 `B2 simulation/10000 cycles` 与 `B3 project load` |
 | `manifest.json` | [evidence/ci/manifest.json](file://evidence/ci/manifest.json) | 记录预期 job 列表、历史 run id、提交号和证据摘要 |
@@ -132,31 +145,51 @@ flowchart TD
 **本节来源** 
 - [nightly-performance.yml:1-66](file://.github/workflows/nightly-performance.yml#L1-L66)
 
-## 架构总览
+## 文件行尾归一化契约
 
-CI 并非单一流水线，而是三条相互独立的工作流。`ci.yml` 是合并前门禁；`nightly-fuzz.yml` 做无界输入的健壮性探索；`nightly-performance.yml` 采集可比较的性能数字。三者共用 Rust toolchain、cache action 和 `evidence/` 目录约定，但不共享 job-level `env`。
+`.gitattributes` 是整个仓库文本与二进制路径的切换开关。它在第 4~9 行定义了两类互斥的规则，使 `core.autocrlf` 的行为只作用于未被显式声明的路径：
 
-```mermaid
-graph LR
-    Push["push.master"] --> Main["Main CI workflow"]
-    PR["pull_request"] --> Main
-    Main --> Test["test<br/>Windows build + cargo test"]
-    Main --> Golden["golden<br/>iverilog + golden table"]
-    Main --> Fuzz["fuzz<br/>60s Linux fuzzer"]
-    Main --> Doc["doc-check<br/>doc & evidence checks"]
-    Main --> Lic["licenses<br/>cargo-deny + compliance"]
+| 路径模式 | 属性 | 提交时行为 | 检出时行为 | 适用对象 |
+|---|---|---|---|---|
+| `evidence/ci/**` | `-text -diff whitespace=-cr-at-eol` | 不做任何转换 | 保持字节原样 | 已归档 CI 运行快照 |
+| `evidence/compliance/**` | `-text` | 不做任何转换 | 保持字节原样 | 第三方许可证清单 |
+| `evidence/reference/**` | `-text -diff` | 不做任何转换 | 保持字节原样 | 基准与启动时序 JSON、CSV |
+| `evidence/release/**` | `-text -diff` | 不做任何转换 | 保持字节原样 | 发布产物校验记录 |
+| `docs/blog/**` | `text eol=lf` | LF 归一 | LF 写入磁盘 | 博客汇总与增量总结 |
+| `tools/**` | `text eol=lf` | LF 归一 | LF 写入磁盘 | 全部校验脚本及其单测 |
+| `.github/workflows/**` | `text eol=lf` | LF 归一 | LF 写入磁盘 | 所有 GitHub Actions 定义 |
+| `.qoder/repowiki/**` | `text eol=lf` | LF 归一 | LF 写入磁盘 | RepoWiki 生成物 |
 
-    Cron1["UTC 19:00<br/>nightly-fuzz"] --> FuzzNight["Nightly fuzz<br/>3600s fuzzer"]
-    Cron2["UTC 20:00<br/>nightly-performance"] --> Perf["Nightly performance<br/>Criterion + startup"]
+前四行针对 `evidence/` 下四个归档目录都加了 `-text`，其中 ci 与 reference/release 还追加了 `-diff`，因为 diff 会破坏带换行符的证据哈希；ci 目录额外使用 `-diff whitespace=-cr-at-eol`，允许末尾 CRLF 差异参与 diff，但不做内容转换。后四行的注释已经说明意图：这些路径的提交与检出都强制 LF，不受 `core.autocrlf=true` 影响。
 
-    FuzzNight --> ArtifactA["artifact:<br/>nightly-fuzz-current-case"]
-    Perf --> ArtifactB["artifact:<br/>nightly-performance-baselines"]
+### 引入背景与风险隔离
+
+在默认 `core.autocrlf=true` 的环境中，`git clone` 会把未声明 `eol` 的 UTF-8 文本按 CRLF 写出；如果某个仓库维护了“LF 口径”的文字约定，clean clone 得到的就是 CRLF，形成约定与实际检出的矛盾。仓库中多个路径族正是为解决这个矛盾而声明：博客、工具脚本、CI 工作流定义与 RepoWiki 都被纳入 `text eol=lf`，使它们在任意平台检出后始终是 LF。
+
+这一约束的价值不仅在于“读起来一致”，更在于它会直接改变 `git diff` 与 `git hash-object` 的结果。`check_ci_evidence.py` 读取 `SHA256SUMS.txt` 的第一个字节便要求 `b"\r" not in raw`，否则抛出：
+
+```
+evidence/ci/SHA256SUMS.txt must use LF line endings
 ```
 
-**图表来源** 
-- [ci.yml:1-103](file://.github/workflows/ci.yml#L1-L103)
-- [nightly-fuzz.yml:1-36](file://.github/workflows/nightly-fuzz.yml#L1-L36)
-- [nightly-performance.yml:1-66](file://.github/workflows/nightly-performance.yml#L1-L66)
+换言之，LF 口径不是纯约定，而是通过三层机制锁死的：
+
+1. 提交层面：`.gitattributes` 把 LF 口径路径族的 eol 固定为 `lf`。
+2. 工具层面：`check_ci_evidence.py::checksum_entries` 拒绝含 CR 的 `SHA256SUMS.txt`。
+3. 测试层面：`tools/test_check_ci_evidence.py` 用仅含 `\n` 的 ASCII 文本生成 fixture，并以 `write_sums()` 产生相同风格的内容，确保回归不退回 CRLF。
+
+`tools/test_gitattributes.py` 则从另一个方向验证属性自身正确：它通过 `git check-attr text eol` 查询真实仓库，断言 LF 口径路径返回 `{"text": "set", "eol": "lf"}`，证据路径返回 `"text": "unset"`，而普通文档保持 `"text": "unspecified"`。需要注意的是，该测试中使用的样例文件名只是示意（例如 `docs/blog/2026-01-01-summary.md`），真正的匹配依赖 `glob` 通配而非字面量；实际应使用仓库中存在的路径来避免误报。
+
+### 对 CI 产物的影响
+
+由于 `check_ci_evidence.py` 要求 `SHA256SUMS.txt` 为 LF 行尾，而该文件又位于 `evidence/ci/`，其自身既不属于 `-text` 列出的四条模式，也会被父级规则 `evidence/ci/**` 的 `-text -diff ...` 接管：它不参与文本转换，也不参与 diff，从而保持提交时的原始哈希。这带来一个重要的实践结论：**生成 `SHA256SUMS.txt` 的工具必须在 LF 环境中写盘，或在写入后用 `tr -d '\r'` 清理**。否则即使 `.gitattributes` 生效，也会因 `SHA256SUMS.txt` 内部残留 CR 而被校验器拒绝。
+
+对于非 LF 口径路径，应保持 `-text` 不变。新增证据类型时不应简单地把它加进 `evidence/ci/**`，除非它确实由 CI 流水线生成并接受相同的 LF 口径契约；否则应沿用已有 `-text` 类别，并在 `check_*_evidence.py` 中显式注册路径。
+
+**本节来源** 
+- [.gitattributes:1-9](file://.gitattributes#L1-L9)
+- [check_ci_evidence.py:52-90](file://tools/check_ci_evidence.py#L52-L90)
+- [test_gitattributes.py:1-60](file://tools/test_gitattributes.py#L1-L60)
 
 ## 详细作业分析
 
@@ -238,8 +271,15 @@ CI 的命令实际分为两步：
 
 这些检查都是幂等的文本比对，适合放入高频触发的合并前流程。它们不会重新执行昂贵任务，因此即使频繁运行也不应成为瓶颈。
 
+`check_ci_evidence.py` 中内置了一组期望 job 名称常量：`EXPECTED_JOBS = ("doc-check", "fuzz", "golden", "licenses", "test")`，并且要求 manifest 的 `expected_jobs` 与之完全相等。新增或删除 job 时需要同步这里和 `ci.yml`，否则会直接报：
+
+```
+manifest expected_jobs differs from the five-job CI workflow
+```
+
 **本节来源** 
 - [ci.yml:62-78](file://.github/workflows/ci.yml#L62-L78)
+- [check_ci_evidence.py:15-20](file://tools/check_ci_evidence.py#L15-L20)
 
 ### licenses job
 
@@ -275,15 +315,10 @@ CI 的命令实际分为两步：
 | `dtolnay/rust-toolchain@stable` | 所有 Rust job | 安装稳定版 toolchain |
 | `Swatinem/rust-cache@v2` | 所有 Rust job | 缓存 cargo registry 和 target |
 | `actions/setup-python@v5` | golden、doc-check、licenses | 安装 Python 3.12 |
-
-`cargo` 缓存 key 由 `Swatinem/rust-cache` 根据平台、toolchain、`Cargo.lock` 和工作区 `Cargo.toml` 自动生成。当前 YML 未指定自定义 `key`，因此不要假设固定 hash；修改依赖树后缓存会自动失效。
-
-性能任务还依赖 Windows 特定 shell 与环境变量：
-
-| 名称 | 位置 | 说明 |
-|---|---|---|
 | `VERILITE_STARTUP_OUTPUT` | [nightly-performance.yml](file://.github/workflows/nightly-performance.yml) | 传给 `verilite.exe`，写入启动阶段观测结果 |
 | `pwsh` shell | [nightly-performance.yml](file://.github/workflows/nightly-performance.yml) | B4 步骤明确要求 PowerShell Core |
+
+`cargo` 缓存 key 由 `Swatinem/rust-cache` 根据平台、toolchain、`Cargo.lock` 和工作区 `Cargo.toml` 自动生成。当前 YML 未指定自定义 `key`，因此不要假设固定 hash；修改依赖树后缓存会自动失效。
 
 **本节来源** 
 - [ci.yml:1-103](file://.github/workflows/ci.yml#L1-L103)
@@ -369,6 +404,43 @@ $env:VERILITE_STARTUP_OUTPUT="$PWD/target/b4.json"
 & target/release/verilite.exe
 ```
 
+### 复现行尾归一化契约
+
+用 `git check-attr` 逐项核对四类路径，确认它们落在预期区间：
+
+```text
+git check-attr text eol -- docs/blog/2026-11-16-summary.md
+git check-attr text eol -- tools/check_ci_evidence.py
+git check-attr text eol -- .github/workflows/ci.yml
+git check-attr text eol -- evidence/ci/manifest.json
+git check-attr text eol -- evidence/reference/summary.json
+git check-attr text eol -- docs/001_requirement.md
+```
+
+对应输出应该是：前三条显示 `text: set` 与 `eol: lf`，第四条显示 `text: unset`，最后一条显示 `text: unspecified`。若要执行自动化复核，可调用：
+
+```text
+python -m unittest tests.test_gitattributes -v
+```
+
+`test_gitattributes.py` 在未找到 `git` 时会主动跳过整个套件，因此缺少 git 不构成 CI 级别的失败，但会掩盖属性漂移。
+
+### 校验 SHA256SUMS.txt 的 LF 约束
+
+由于 `check_ci_evidence.py` 会在读取首个字节时排除 CR，可在 Linux 或 WSL 上复现同样的拒绝对：
+
+```text
+python -c "
+import sys
+from pathlib import Path
+data = Path('evidence/ci/SHA256SUMS.txt').read_bytes()
+assert b'\r' not in data, 'rejected by checksum_entries'
+print('LF OK')
+"
+```
+
+生产验证应改用 `python tools/check_ci_evidence.py`，它还会同时校验 manifest 结构、`runs` 计数、`directory` 命名、`sha256` 字段集合、日志归档 CRC、日志成员中的失败标记，以及最终路径集是否与 manifest 期望一致。
+
 ## 性能基准与产物结构
 
 ### Criterion 基准定义
@@ -396,7 +468,7 @@ $env:VERILITE_STARTUP_OUTPUT="$PWD/target/b4.json"
 
 ```mermaid
 graph TB
-    Root["target/criterion"] --> Summary["summary.json（由Criterion写入）"]
+    Root["target/criterion"] --> Summary["summary.json（由 Criterion 写入）"]
     Root --> B2["b2 simulation_10000 cycles"]
     Root --> B3["b3 project load"]
     B2 --> B2Base["base"]
@@ -490,11 +562,36 @@ python tools/check_compliance.py
 
 其中 `check_release_evidence.py` 和 `check_reference_evidence.py` 都不需要网络连接，适合在离线仓库中进行最终核验。
 
+### `.gitattributes` 与 LF 口径导致的校验失败
+
+如果 `SHA256SUMS.txt` 在 Windows 上被写成 CRLF，`check_ci_evidence.py` 会在 `checksum_entries` 的第一个 byte check 处抛错，而不是走后面的哈希比对流程。典型告警：
+
+```
+evidence/ci/SHA256SUMS.txt must use LF line endings
+```
+
+常见成因有三类：
+
+1. 用 Windows 记事本或某些 IDE 插件保存了 `evidence/ci/SHA256SUMS.txt`；该行虽然匹配 `-text`，但它不在任何 `eol=` 声明中，因此不受 `text eol=lf` 保护，也不会得到 LF 修复。
+2. 新增证据文件直接落到 `evidence/ci/` 下而未经过正确的生成脚本，脚本内部使用了 CRLF 换行。
+3. 有人试图用 `git add -f` 绕过属性，但 `SHA256SUMS.txt` 的内容已经变成 CRLF。
+
+排查思路：先确认文件所在目录的实际属性归属，再区分是 `.gitattributes` 遗漏还是文件内容本身不合法。
+
+```text
+git check-attr text eol evidence/ci/SHA256SUMS.txt
+hexdump -C evidence/ci/SHA256SUMS.txt | head -3
+python -m unittest tools.test_check_ci_evidence -v
+```
+
+对 `doc-check` 而言，只要 `check_ci_evidence.py` 在 `verify archived CI evidence` 步骤通过，就足以证明本次 checkout 产生的 LF 口径与 snapshot 兼容；不需要单独解释每个 `eol=lf` 行的存在价值。
+
 **本节来源** 
 - [check_golden.py:90-180](file://tools/check_golden.py#L90-L180)
 - [check_waveform.py:60-140](file://tools/check_waveform.py#L60-L140)
 - [measure_windows_startup.py:1-100](file://tools/measure_windows_startup.py#L1-L100)
 - [nightly-performance.yml:20-65](file://.github/workflows/nightly-performance.yml#L20-L65)
+- [check_ci_evidence.py:52-90](file://tools/check_ci_evidence.py#L52-L90)
 
 ## 新增 CI job 最小模板
 
@@ -543,6 +640,8 @@ python tools/check_compliance.py
 | artifact | 是否定义 `name`、`path` 和 `if-no-files-found: ignore` |
 | 本地可复现 | README 或本文件中是否有等效命令行 |
 | 证据归档 | 是否应有 `evidence/<scope>/<run id>-<sha>/` 目录和 `SHA256SUMS.txt` |
+| LF 契约 | 产物是否落盘 LF；是否会被 `.gitattributes` 错误地转换成 CRLF |
+| 期望 job 集合 | 是否需要同步 `check_ci_evidence.py::EXPECTED_JOBS` 与 manifest |
 
 ## 结论
 
@@ -550,4 +649,6 @@ Verilite 的 CI 把快速门禁、形式化 golden 校验、边界模糊测试�
 
 实际落地中最容易出错的位置有三个：第一，golden 和 waveform 检查强依赖 `iverilog`/`vvp`，缺失时应看到明确的 `FAIL: missing ...` 而不是静默通过；第二，`nightly-performance` 启用 `continue-on-error`，不能只看 job 颜色，必须检查 `nightly-performance-baselines` 中 JSON 与 criterion 目录是否完整；第三，`manifest.json` 中记录的 expected jobs 是未来自动化核查的合约，新增或删除 job 时应同步更新相关证据校验逻辑。
 
-建议在后续迭代中：为夜间模糊和性能任务补充基于 run id 的归档步骤，把 `target/criterion`、`b1.json`、`b4.json`、`b5.json` 与 `benchmark-environment.txt` 一并落盘到 `evidence/`；在 fuzz 输出稳定后可再生成 `SHA256SUMS.txt`；对新增 job 始终遵循 script + test pair 的结构，避免只添加 YAML 而无法本地复现。
+`.gitattributes` 补充了另一层容易被忽视的硬性契约：LF 口径路径族在提交与检出两端都保持 LF，而证据目录统一走 `-text` 保持不变，再由 `check_ci_evidence.py` 用字节级检查把 CRLF 挡在 `SHA256SUMS.txt` 之外。这三者叠加，才能把“LF 口径”从个人开发习惯提升为可审计、可回归的工程属性。
+
+建议在后续迭代中：为夜间模糊和性能任务补充基于 run id 的归档步骤，把 `target/criterion`、`b1.json`、`b4.json`、`b5.json` 与 `benchmark-environment.txt` 一并落盘到 `evidence/`；在 fuzz 输出稳定后可再生成 `SHA256SUMS.txt`；对新增 job 始终遵循 script + test pair 的结构，避免只添加 YAML 而无法本地复现；新增证据类型时明确它应归属 `-text` 还是 `text eol=lf`，并在 `tools/test_gitattributes.py` 中补上一句路径断言。
