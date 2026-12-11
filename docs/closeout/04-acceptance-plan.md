@@ -9,8 +9,8 @@
 ## 1. 验收依据
 
 1. `../001_requirement.md` v0.5.13，特别是 §8.2、§9.6、§10 OQ-97。
-2. `../002_design.md` v1.53，特别是 §11.5、§12.5、§13.6。
-3. `../003_tasks.md` v1.43，特别是 T4-05、TX-03 与 M4。
+2. `../002_design.md` v1.54，特别是 §11.5、§12.5、§13.6。
+3. `../003_tasks.md` v1.44，特别是 T4-05、TX-03 与 M4。
 4. `../CHANGELOG.md` 与对应提交的 Git 历史。
 5. 本材料包 `03-deliverables.md`、`05-test-report.md`、`06-defects-and-risks.md`。
 
@@ -28,7 +28,7 @@
 
 | 环境 | 要求 | 当前状态 |
 |---|---|---|
-| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 四十八场五作业全绿；最新 Run `48222398876` / `8953ec0` |
+| Ubuntu CI | GitHub-hosted Ubuntu，安装 Icarus Verilog，执行 `golden` 作业 | 四十九场五作业全绿；最新 Run `48722077681` / `e40e5b7` |
 | Windows 本地 | 可构建 workspace、运行 Rust / Python 测试 | 已执行并通过 |
 | 本机 Icarus | 真实 `iverilog` / `vvp`，非缺工具跳过 | 已安装 Icarus 14.0 并通过 |
 
@@ -76,7 +76,7 @@ PO 已于 2026-11-30 批准当前开发机作为正式参考机（DEC-06）。�
 - Run `46560336526` / `cc273b7`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **777 passed / 0 failed / 0 ignored**（代码基线 `cc273b7`，与本机一致），Ubuntu `golden` 的 Python 回归为 **144/144**，`doc-check` 断言 **23/23 + A5b**。
 - Run `46432356795` / `218a268`：Windows `test` 与 Ubuntu `golden`、`fuzz`、`doc-check`、`licenses` 全部通过；Windows 54 个测试套件 **776 passed / 0 failed / 0 ignored**（代码基线 `7c0a306`），Ubuntu `golden` 的 Python 回归为 **144/144**。
 - 此前 Run `46135524390`、`46136169923`、`46137091060`、`46137512634`、`46137727799`、`46138774188`、`46139117792`、`46139477300` 与 `46371212059` 亦五作业全绿，形成跨平台与文档 / 采集器提交的连续复跑证据。
-- 四十八场运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `48222398876` / `8953ec0`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 145 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
+- 四十九场运行元数据、原始日志压缩包、统一作业摘要与 SHA-256 清单已固化到 `../../evidence/ci/`；最新 Run `48722077681` / `e40e5b7`，五作业全部通过。`manifest.json` 绑定每轮 Run、完整提交 SHA 和文件哈希，`tools/check_ci_evidence.py` 校验五作业成功结论、日志包作业集合、ZIP CRC / 安全成员路径、汇总日志非空、日志正文不含 GitHub Actions `##[error]` / `::error` 失败标记及 148 项 SHA-256。该归档随 Git 源码交付，不再依赖 `target/`。
 
 ### 5.2 复跑步骤
 
