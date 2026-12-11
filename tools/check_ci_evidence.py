@@ -17,13 +17,17 @@ FILES = ("run.json", "logs.zip", "summary.json")
 EXPECTED_JOBS = ("doc-check", "fuzz", "golden", "licenses", "test")
 WORKFLOW = Path(".github/workflows/ci.yml")
 WORKFLOW_POSIX = WORKFLOW.as_posix()
+WORKFLOW_DIR = Path(".github/workflows")
+WORKFLOW_DIR_POSIX = WORKFLOW_DIR.as_posix()
 MIN_RUN_COUNT = 8
 SHA_LINE = re.compile(r"([0-9a-f]{64}) ([ *])(.+)")
 RUN_ID = re.compile(r"[0-9]+")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 LOG_SUMMARY = re.compile(r"[0-9]+_(doc-check|fuzz|golden|licenses|test)\.txt")
+TOP_KEY = re.compile(r"([A-Za-z0-9_.-]+):(?:[ \t].*)?")
 JOBS_KEY = re.compile(r"jobs:[ \t]*(?:#.*)?")
 JOB_KEY = re.compile(r"  ([A-Za-z0-9_.-]+):[ \t]*(?:#.*)?")
+JOB_LEVEL_KEY = re.compile(r"    ([A-Za-z0-9_.-]+):(?:[ \t].*)?")
 EXPECTED_COMMANDS = {
     "doc-check": (
         "python tools/check_doc.py",
@@ -82,11 +86,13 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def workflow_blocks(root):
+def workflow_structure(root, relative=WORKFLOW):
+    label = relative.as_posix()
     try:
-        text = read_bytes(root / WORKFLOW).decode("utf-8")
+        text = read_bytes(root / relative).decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise CIEvidenceError(f"{WORKFLOW_POSIX} is not valid UTF-8 at byte {exc.start}") from exc
+        raise CIEvidenceError(f"{label} is not valid UTF-8 at byte {exc.start}") from exc
+    top = []
     blocks = []
     in_jobs = False
     for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
@@ -94,29 +100,46 @@ def workflow_blocks(root):
             continue
         indent = len(line) - len(line.lstrip())
         if indent == 0:
+            match = TOP_KEY.fullmatch(line.rstrip())
+            require(match is not None, f"{label}:{number} is not a top-level key")
+            top.append(match.group(1))
             in_jobs = JOBS_KEY.fullmatch(line.rstrip()) is not None
             continue
         if not in_jobs:
             continue
         if indent == 2:
             match = JOB_KEY.fullmatch(line)
-            require(match is not None, f"{WORKFLOW_POSIX}:{number} is not a job key inside the jobs block")
+            require(match is not None, f"{label}:{number} is not a job key inside the jobs block")
             blocks.append((match.group(1), []))
         else:
-            require(indent > 2, f"{WORKFLOW_POSIX}:{number} has an unexpected indentation inside the jobs block")
-            require(blocks, f"{WORKFLOW_POSIX}:{number} appears inside the jobs block before any job key")
+            require(indent >= 4, f"{label}:{number} has an unexpected indentation inside the jobs block")
+            require(blocks, f"{label}:{number} appears inside the jobs block before any job key")
             blocks[-1][1].append(line)
-    return blocks
+    return top, blocks
 
 
 def workflow_jobs(root):
-    return [name for name, _ in workflow_blocks(root)]
+    return [name for name, _ in workflow_structure(root)[1]]
+
+
+def check_structure(label, top, blocks):
+    require("on" in top, f"{label} declares no on: trigger")
+    require(blocks, f"{label} declares no job")
+    for job, lines in blocks:
+        keys = set()
+        for line in lines:
+            if len(line) - len(line.lstrip()) == 4:
+                match = JOB_LEVEL_KEY.fullmatch(line)
+                if match is not None:
+                    keys.add(match.group(1))
+        require("runs-on" in keys, f"{label} job {job} declares no runs-on")
+        require("steps" in keys, f"{label} job {job} declares no steps")
 
 
 def check_workflow(root, expected_jobs):
-    blocks = workflow_blocks(root)
+    top, blocks = workflow_structure(root)
+    check_structure(WORKFLOW_POSIX, top, blocks)
     jobs = [name for name, _ in blocks]
-    require(jobs, f"{WORKFLOW_POSIX} declares no job")
     require(
         len(jobs) == len(set(jobs)) and set(jobs) == set(expected_jobs),
         f"{WORKFLOW_POSIX} job set differs from the expected five jobs: {sorted(jobs)}",
@@ -125,6 +148,27 @@ def check_workflow(root, expected_jobs):
         body = "\n".join(lines)
         for command in EXPECTED_COMMANDS[name]:
             require(command in body, f"{WORKFLOW_POSIX} job {name} does not run {command!r}")
+
+
+def workflow_files(root):
+    try:
+        names = sorted(
+            path.name
+            for path in (root / WORKFLOW_DIR).iterdir()
+            if path.is_file() and path.suffix in (".yml", ".yaml")
+        )
+    except OSError as exc:
+        raise CIEvidenceError(f"cannot read {WORKFLOW_DIR_POSIX}: {exc}") from exc
+    require(names, f"{WORKFLOW_DIR_POSIX} holds no workflow file")
+    return [WORKFLOW_DIR / name for name in names]
+
+
+def check_workflow_files(root):
+    for relative in workflow_files(root):
+        if relative == WORKFLOW:
+            continue
+        top, blocks = workflow_structure(root, relative)
+        check_structure(relative.as_posix(), top, blocks)
 
 
 def checksum_entries(root):
@@ -224,6 +268,7 @@ def validate(root=ROOT):
     expected_jobs = manifest.get("expected_jobs")
     require(isinstance(expected_jobs, list) and tuple(expected_jobs) == EXPECTED_JOBS, "manifest expected_jobs differs from the five-job CI workflow")
     check_workflow(root, expected_jobs)
+    check_workflow_files(root)
     runs = manifest.get("runs")
     require(isinstance(runs, list) and runs, "manifest runs must be a non-empty array")
     require(type(manifest.get("run_count")) is int and manifest["run_count"] == len(runs), "manifest run_count differs from runs")

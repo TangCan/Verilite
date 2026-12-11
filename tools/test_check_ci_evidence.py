@@ -189,6 +189,36 @@ class CIEvidenceCheckerTests(unittest.TestCase):
         self.fixture.write_workflow(checker.EXPECTED_JOBS, body=moved)
         self.assert_failure("job doc-check does not run 'python tools/check_doc.py'")
 
+    def test_nightly_workflow_structure_fails(self):
+        nightly = self.fixture.workflow.parent / "nightly-performance.yml"
+        valid = (
+            "name: Nightly performance\n\non:\n  schedule:\n    - cron: '0 20 * * *'\n\n"
+            "jobs:\n  performance:\n    runs-on: windows-latest\n    steps:\n      - run: echo ok\n"
+        )
+        nightly.write_text(valid, encoding="utf-8")
+        checker.validate(self.root)
+        for label, body, expected in (
+            ("misindented job key", valid.replace("  performance:", "   performance:"),
+             "unexpected indentation inside the jobs block"),
+            ("missing steps", valid.replace("    steps:\n", ""), "job performance declares no steps"),
+            ("missing runs-on", valid.replace("    runs-on: windows-latest\n", ""),
+             "job performance declares no runs-on"),
+            ("missing jobs block", valid.replace("jobs:\n", "jobz:\n"), "declares no job"),
+            ("missing on trigger", valid.replace("on:\n", "trigger:\n"), "declares no on: trigger"),
+            ("misindented key after a job",
+             valid + "   extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+             "unexpected indentation inside the jobs block"),
+        ):
+            with self.subTest(case=label):
+                nightly.write_text(body, encoding="utf-8")
+                self.assert_failure(expected)
+        nightly.unlink()
+
+    def test_ci_workflow_missing_steps_fails(self):
+        original = self.fixture.workflow.read_text(encoding="utf-8")
+        self.fixture.write_workflow(checker.EXPECTED_JOBS, body=original.replace("    steps:\n", "", 1))
+        self.assert_failure("declares no steps")
+
     def test_failed_log_content_fails(self):
         path = self.fixture.run_root / "logs.zip"
         path.write_bytes(log_zip(contents={
