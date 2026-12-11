@@ -24,6 +24,35 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 LOG_SUMMARY = re.compile(r"[0-9]+_(doc-check|fuzz|golden|licenses|test)\.txt")
 JOBS_KEY = re.compile(r"jobs:[ \t]*(?:#.*)?")
 JOB_KEY = re.compile(r"  ([A-Za-z0-9_.-]+):[ \t]*(?:#.*)?")
+EXPECTED_COMMANDS = {
+    "doc-check": (
+        "python tools/check_doc.py",
+        "python tools/check_ci_evidence.py",
+        "python tools/check_reference_evidence.py",
+        "python tools/check_release_evidence.py",
+    ),
+    "fuzz": (
+        "cargo build --release -p verilite-tests --bin fuzz",
+        "target/release/fuzz --seconds 60",
+    ),
+    "golden": (
+        'python -m unittest discover -s tools -p "test_*.py"',
+        "python tools/check_golden.py",
+        "python tools/check_waveform.py",
+        "cargo test -p verilite-tests --test t4_05_golden",
+    ),
+    "licenses": (
+        "EmbarkStudios/cargo-deny-action",
+        "licenses bans sources advisories",
+        "python tools/check_compliance.py",
+    ),
+    "test": (
+        "cargo fmt --all --check",
+        "cargo clippy --workspace --all-targets -- -D warnings",
+        "cargo build --workspace",
+        "cargo test --workspace",
+    ),
+}
 
 
 class CIEvidenceError(Exception):
@@ -53,12 +82,12 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def workflow_jobs(root):
+def workflow_blocks(root):
     try:
         text = read_bytes(root / WORKFLOW).decode("utf-8")
     except UnicodeDecodeError as exc:
         raise CIEvidenceError(f"{WORKFLOW_POSIX} is not valid UTF-8 at byte {exc.start}") from exc
-    jobs = []
+    blocks = []
     in_jobs = False
     for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -72,19 +101,30 @@ def workflow_jobs(root):
         if indent == 2:
             match = JOB_KEY.fullmatch(line)
             require(match is not None, f"{WORKFLOW_POSIX}:{number} is not a job key inside the jobs block")
-            jobs.append(match.group(1))
+            blocks.append((match.group(1), []))
         else:
             require(indent > 2, f"{WORKFLOW_POSIX}:{number} has an unexpected indentation inside the jobs block")
-    return jobs
+            require(blocks, f"{WORKFLOW_POSIX}:{number} appears inside the jobs block before any job key")
+            blocks[-1][1].append(line)
+    return blocks
+
+
+def workflow_jobs(root):
+    return [name for name, _ in workflow_blocks(root)]
 
 
 def check_workflow(root, expected_jobs):
-    jobs = workflow_jobs(root)
+    blocks = workflow_blocks(root)
+    jobs = [name for name, _ in blocks]
     require(jobs, f"{WORKFLOW_POSIX} declares no job")
     require(
         len(jobs) == len(set(jobs)) and set(jobs) == set(expected_jobs),
         f"{WORKFLOW_POSIX} job set differs from the expected five jobs: {sorted(jobs)}",
     )
+    for name, lines in blocks:
+        body = "\n".join(lines)
+        for command in EXPECTED_COMMANDS[name]:
+            require(command in body, f"{WORKFLOW_POSIX} job {name} does not run {command!r}")
 
 
 def checksum_entries(root):

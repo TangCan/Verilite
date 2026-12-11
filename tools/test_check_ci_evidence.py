@@ -80,7 +80,9 @@ class CIEvidenceFixture:
     def write_workflow(self, jobs, body=None):
         lines = ["name: CI", "", "on:", "  push:", "    branches: [master]", "", "jobs:"]
         for job in jobs:
-            lines.extend([f"  {job}:", "    runs-on: ubuntu-latest", "    steps:", "      - run: echo ok", ""])
+            lines.extend([f"  {job}:", "    runs-on: ubuntu-latest", "    steps:"])
+            lines.extend(f"      - run: {command}" for command in checker.EXPECTED_COMMANDS.get(job, ()))
+            lines.append("")
         self.workflow.write_text("\n".join(lines) if body is None else body, encoding="utf-8")
 
     def write_manifest(self):
@@ -155,6 +157,37 @@ class CIEvidenceCheckerTests(unittest.TestCase):
                 encoding="utf-8",
             )
         checker.validate(self.root)
+
+    def test_workflow_missing_gate_command_fails(self):
+        original = self.fixture.workflow.read_text(encoding="utf-8")
+        for command in (
+            "python tools/check_ci_evidence.py",
+            "python tools/check_waveform.py",
+            "licenses bans sources advisories",
+        ):
+            with self.subTest(command=command):
+                self.fixture.write_workflow(
+                    checker.EXPECTED_JOBS, body=original.replace(command, "echo skipped", 1)
+                )
+                self.assert_failure(f"does not run {command!r}")
+
+        commented = original.replace(
+            "      - run: python tools/check_doc.py",
+            "      # - run: python tools/check_doc.py",
+            1,
+        )
+        self.fixture.write_workflow(checker.EXPECTED_JOBS, body=commented)
+        self.assert_failure("job doc-check does not run 'python tools/check_doc.py'")
+
+    def test_workflow_command_in_wrong_job_fails(self):
+        original = self.fixture.workflow.read_text(encoding="utf-8")
+        moved = original.replace("      - run: python tools/check_doc.py\n", "", 1).replace(
+            "      - run: cargo test --workspace\n",
+            "      - run: cargo test --workspace\n      - run: python tools/check_doc.py\n",
+            1,
+        )
+        self.fixture.write_workflow(checker.EXPECTED_JOBS, body=moved)
+        self.assert_failure("job doc-check does not run 'python tools/check_doc.py'")
 
     def test_failed_log_content_fails(self):
         path = self.fixture.run_root / "logs.zip"
