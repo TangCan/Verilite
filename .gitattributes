@@ -2,3 +2,8 @@ evidence/ci/** -text -diff whitespace=-cr-at-eol
 evidence/compliance/** -text
 evidence/reference/** -text -diff
 evidence/release/** -text -diff
+# LF 口径路径：提交归一为 LF、检出也写 LF，不随 core.autocrlf 变成 CRLF
+docs/blog/** text eol=lf
+tools/** text eol=lf
+.github/workflows/** text eol=lf
+.qoder/repowiki/** text eol=lf
