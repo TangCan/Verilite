@@ -15,11 +15,15 @@ MANIFEST = "manifest.json"
 SUMS = "SHA256SUMS.txt"
 FILES = ("run.json", "logs.zip", "summary.json")
 EXPECTED_JOBS = ("doc-check", "fuzz", "golden", "licenses", "test")
+WORKFLOW = Path(".github/workflows/ci.yml")
+WORKFLOW_POSIX = WORKFLOW.as_posix()
 MIN_RUN_COUNT = 8
 SHA_LINE = re.compile(r"([0-9a-f]{64}) ([ *])(.+)")
 RUN_ID = re.compile(r"[0-9]+")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 LOG_SUMMARY = re.compile(r"[0-9]+_(doc-check|fuzz|golden|licenses|test)\.txt")
+JOBS_KEY = re.compile(r"jobs:[ \t]*(?:#.*)?")
+JOB_KEY = re.compile(r"  ([A-Za-z0-9_.-]+):[ \t]*(?:#.*)?")
 
 
 class CIEvidenceError(Exception):
@@ -47,6 +51,40 @@ def read_json(path):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def workflow_jobs(root):
+    try:
+        text = read_bytes(root / WORKFLOW).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CIEvidenceError(f"{WORKFLOW_POSIX} is not valid UTF-8 at byte {exc.start}") from exc
+    jobs = []
+    in_jobs = False
+    for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 0:
+            in_jobs = JOBS_KEY.fullmatch(line.rstrip()) is not None
+            continue
+        if not in_jobs:
+            continue
+        if indent == 2:
+            match = JOB_KEY.fullmatch(line)
+            require(match is not None, f"{WORKFLOW_POSIX}:{number} is not a job key inside the jobs block")
+            jobs.append(match.group(1))
+        else:
+            require(indent > 2, f"{WORKFLOW_POSIX}:{number} has an unexpected indentation inside the jobs block")
+    return jobs
+
+
+def check_workflow(root, expected_jobs):
+    jobs = workflow_jobs(root)
+    require(jobs, f"{WORKFLOW_POSIX} declares no job")
+    require(
+        len(jobs) == len(set(jobs)) and set(jobs) == set(expected_jobs),
+        f"{WORKFLOW_POSIX} job set differs from the expected five jobs: {sorted(jobs)}",
+    )
 
 
 def checksum_entries(root):
@@ -145,6 +183,7 @@ def validate(root=ROOT):
     require(manifest.get("repository") == "TangCan/Verilite", "manifest repository must be TangCan/Verilite")
     expected_jobs = manifest.get("expected_jobs")
     require(isinstance(expected_jobs, list) and tuple(expected_jobs) == EXPECTED_JOBS, "manifest expected_jobs differs from the five-job CI workflow")
+    check_workflow(root, expected_jobs)
     runs = manifest.get("runs")
     require(isinstance(runs, list) and runs, "manifest runs must be a non-empty array")
     require(type(manifest.get("run_count")) is int and manifest["run_count"] == len(runs), "manifest run_count differs from runs")

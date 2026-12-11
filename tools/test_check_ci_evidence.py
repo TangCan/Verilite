@@ -55,6 +55,9 @@ class CIEvidenceFixture:
         (self.run_root / "run.json").write_text(json.dumps(self.summary), encoding="utf-8")
         (self.run_root / "summary.json").write_text(json.dumps(self.summary), encoding="utf-8")
         (self.run_root / "logs.zip").write_bytes(log_zip())
+        self.workflow = root / ".github" / "workflows" / "ci.yml"
+        self.workflow.parent.mkdir(parents=True)
+        self.write_workflow(checker.EXPECTED_JOBS)
         self.manifest = {
             "schema_version": 1,
             "project": "Verilite",
@@ -73,6 +76,12 @@ class CIEvidenceFixture:
 
     def file_hashes(self):
         return {name: sha((self.run_root / name).read_bytes()) for name in checker.FILES}
+
+    def write_workflow(self, jobs, body=None):
+        lines = ["name: CI", "", "on:", "  push:", "    branches: [master]", "", "jobs:"]
+        for job in jobs:
+            lines.extend([f"  {job}:", "    runs-on: ubuntu-latest", "    steps:", "      - run: echo ok", ""])
+        self.workflow.write_text("\n".join(lines) if body is None else body, encoding="utf-8")
 
     def write_manifest(self):
         (self.evidence / checker.MANIFEST).write_text(json.dumps(self.manifest), encoding="utf-8")
@@ -106,6 +115,45 @@ class CIEvidenceCheckerTests(unittest.TestCase):
         self.assertIn(text, str(context.exception))
 
     def test_valid_fixture_passes(self):
+        checker.validate(self.root)
+
+    def test_workflow_job_set_mismatch_fails(self):
+        renamed = tuple("golden-v2" if job == "golden" else job for job in checker.EXPECTED_JOBS)
+        self.fixture.write_workflow(renamed)
+        self.assert_failure("job set differs from the expected five jobs")
+
+        self.fixture.write_workflow(checker.EXPECTED_JOBS + ("bench",))
+        self.assert_failure("job set differs from the expected five jobs")
+
+        self.fixture.write_workflow(checker.EXPECTED_JOBS[:-1])
+        self.assert_failure("job set differs from the expected five jobs")
+
+        self.fixture.write_workflow(checker.EXPECTED_JOBS + ("test",))
+        self.assert_failure("job set differs from the expected five jobs")
+
+    def test_unreadable_workflow_fails(self):
+        self.fixture.workflow.unlink()
+        self.assert_failure("cannot read")
+
+        self.fixture.write_workflow(checker.EXPECTED_JOBS, body="name: CI\n\non:\n  push:\n")
+        self.assert_failure("declares no job")
+
+        self.fixture.write_workflow(checker.EXPECTED_JOBS, body="jobs:\n  - not-a-key\n")
+        self.assert_failure("is not a job key inside the jobs block")
+
+        self.fixture.write_workflow(checker.EXPECTED_JOBS, body="jobs:\n bench:\n    runs-on: ubuntu-latest\n")
+        self.assert_failure("unexpected indentation inside the jobs block")
+
+        self.fixture.workflow.write_bytes(b"jobs:\n  \xff:\n")
+        self.assert_failure("is not valid UTF-8")
+
+    def test_unrelated_workflows_are_ignored(self):
+        for name, job in (("nightly-fuzz.yml", "fuzz"), ("nightly-performance.yml", "performance")):
+            (self.fixture.workflow.parent / name).write_text(
+                "name: Nightly\n\non:\n  schedule:\n    - cron: '0 3 * * *'\n\n"
+                f"jobs:\n  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+                encoding="utf-8",
+            )
         checker.validate(self.root)
 
     def test_failed_log_content_fails(self):
