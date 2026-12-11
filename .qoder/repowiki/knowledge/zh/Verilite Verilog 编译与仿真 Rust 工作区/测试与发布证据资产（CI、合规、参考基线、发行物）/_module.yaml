@@ -1,0 +1,28 @@
+schema_version: 1
+module_path: evidence
+title: 测试与发布证据资产（CI、合规、参考基线、发行物）
+scope:
+    - evidence/
+source_files: []
+depends_on: []
+related_to:
+    - path: tools
+      reason: tools 目录下的校验脚本直接读取 evidence/ 中的 CI 产物、合规记录与参考机基准数据进行自动化断言。
+kk_module_id: ced1e0eb-ddcf-495b-ab34-d7b80d82d8f1
+kk_ordinal: 8
+kk_cards:
+    architecture_design:
+        id: 232f396a-83ea-49bd-9fbd-5fbd28bf0250
+        title: 测试与发布证据资产（CI、合规、参考基线、发行物）
+    coding_conventions:
+        id: 33ab0c39-910c-4602-9011-2018b451efa8
+        title: 测试与发布证据资产（CI、合规、参考基线、发行物）
+    overview:
+        id: 5a9f773b-fec7-4883-a8be-60a8b7c1386d
+        title: 测试与发布证据资产（CI、合规、参考基线、发行物）
+    tech_stack:
+        id: 1c1b78bc-7c89-4a91-b996-40dd28daf36c
+        title: 测试与发布证据资产（CI、合规、参考基线、发行物）
+    unique_setup_and_commands:
+        id: 109b1d3c-95ae-4e1e-b903-5dac815fc8e9
+        title: 测试与发布证据资产（CI、合规、参考基线、发行物）

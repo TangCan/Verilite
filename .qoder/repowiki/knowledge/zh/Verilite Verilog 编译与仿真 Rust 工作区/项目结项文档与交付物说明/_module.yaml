@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: docs
+title: 项目结项文档与交付物说明
+scope:
+    - docs/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: b780adb9-0fd8-45a8-a564-232ccfd55a1e
+kk_ordinal: 7
+kk_cards:
+    architecture_design:
+        id: bfa7a175-e97b-45c8-ac8e-fb44a8e30f80
+        title: 项目结项文档与交付物说明
+    coding_conventions:
+        id: 2e3080a3-ce16-4ea3-a6c6-3b1c745aac13
+        title: 项目结项文档与交付物说明
+    overview:
+        id: 8427d342-3112-4d87-96fe-d381a69b2f2e
+        title: 项目结项文档与交付物说明
+    tech_stack:
+        id: 27900d75-6c84-4c5f-8fd2-631c2dabf5cb
+        title: 项目结项文档与交付物说明
+    unique_setup_and_commands:
+        id: 81bb1832-a3cd-4119-ab4a-db3a01742e77
+        title: 项目结项文档与交付物说明

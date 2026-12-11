@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: verilite_emit
+title: Verilite CircuitGraph 到 Verilog 结构发射器
+scope:
+    - verilite-emit/
+source_files: []
+depends_on: []
+related_to:
+    - path: verilite_frontend
+      reason: verilog_frontend 的 elaboration 产出 CircuitGraph，被 verilite_emit 作为输入转换成结构化 Verilog 模块定义。
+kk_module_id: 348b6014-d60b-4b67-8dd6-25f46f0b1b83
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: a5bba847-d46f-4864-970f-07911f7091c6
+        title: Verilite CircuitGraph 到 Verilog 结构发射器
+    coding_conventions:
+        id: 20751cda-9ed4-481b-b621-4c71c78f62d2
+        title: Verilite CircuitGraph 到 Verilog 结构发射器
+    overview:
+        id: 495867af-2886-45eb-bd3a-1a9bd9687088
+        title: Verilite CircuitGraph 到 Verilog 结构发射器
+    tech_stack:
+        id: 01911b58-afd1-4403-a9ed-2b379a9765a1
+        title: Verilite CircuitGraph 到 Verilog 结构发射器

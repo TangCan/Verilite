@@ -1,0 +1,30 @@
+schema_version: 1
+module_path: verilite_tests
+title: Verilite 回归测试与基准套件
+scope:
+    - verilite-tests/
+source_files: []
+depends_on: []
+related_to:
+    - path: verilite_frontend
+      reason: verilite_tests 通过黄金电路与 round-trip 等价性用例同时覆盖 frontend→core 解析链路与 emit 再发射路径，验证端到端一致性。
+    - path: verilite_sim
+      reason: verilite_tests 对 sim 提供激励/复位与波形回归用例，断言模拟器行为与 golden waveform 匹配。
+kk_module_id: a378d035-6256-4595-a274-f5b31d2d99e6
+kk_ordinal: 5
+kk_cards:
+    architecture_design:
+        id: 48caf3fe-9100-40fc-ab3f-07dc03141e3b
+        title: Verilite 回归测试与基准套件
+    coding_conventions:
+        id: 4222bd2b-6aee-466f-9374-f101dbf78f64
+        title: Verilite 回归测试与基准套件
+    overview:
+        id: 5343424f-2298-41eb-b7ee-7721e9757771
+        title: Verilite 回归测试与基准套件
+    tech_stack:
+        id: ac4fc074-9529-403b-a1fb-65617afe5c0d
+        title: Verilite 回归测试与基准套件
+    unique_setup_and_commands:
+        id: 7c56b240-f255-4fa7-a212-06678ef57e8c
+        title: Verilite 回归测试与基准套件

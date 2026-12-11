@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: tools
+title: 文档与验证产物机械校验工具集
+scope:
+    - tools/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: cfc4ca4f-90d2-4dae-8203-e65681d7bd37
+kk_ordinal: 6
+kk_cards:
+    architecture_design:
+        id: e3cb82a0-6b7f-4940-a614-5d2c3c093e13
+        title: 文档与验证产物机械校验工具集
+    coding_conventions:
+        id: dedd5a23-bf16-4089-bd56-ad77664154f4
+        title: 文档与验证产物机械校验工具集
+    overview:
+        id: 64d0afd2-be6d-4ce4-bd8e-669a674e64b3
+        title: 文档与验证产物机械校验工具集
+    tech_stack:
+        id: f33b4041-b9a7-473a-9286-b853672939d2
+        title: 文档与验证产物机械校验工具集
+    unique_setup_and_commands:
+        id: f357a4dd-9af7-4453-abb4-ccd0753bec3c
+        title: 文档与验证产物机械校验工具集

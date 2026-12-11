@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: verilite_sim
+title: Verilite 事件驱动仿真内核
+scope:
+    - verilite-sim/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: eecf8a71-359e-46d9-b941-14e2cad65721
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: 9b4823dd-ccde-44c2-959a-40d7b89b4c39
+        title: Verilite 事件驱动仿真内核
+    coding_conventions:
+        id: 9bd9f9ad-1538-487e-a1a6-c41c8f4036e7
+        title: Verilite 事件驱动仿真内核
+    overview:
+        id: 2606e009-0572-4a60-a2ce-a22cf3c9fbca
+        title: Verilite 事件驱动仿真内核
+    tech_stack:
+        id: 6d516e55-adb7-4af5-b3d7-afa08458c62d
+        title: Verilite 事件驱动仿真内核
+    unique_setup_and_commands:
+        id: 8299ceaf-a702-494c-ae17-f4e66608cf1c
+        title: Verilite 事件驱动仿真内核

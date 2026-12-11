@@ -1,0 +1,30 @@
+schema_version: 1
+module_path: verilite_app
+title: Verilite 桌面应用层 (egui/eframe GUI 与主循环)
+scope:
+    - verilite-app/
+source_files: []
+depends_on: []
+related_to:
+    - path: verilite_frontend
+      reason: verilite_app 集成 editor/simulator/waveform 等 UI，调用 frontend/elaboration、simulator step API 与 emit 进行编译-仿真-发射联动。
+    - path: verilite_sim
+      reason: verilite_app 在编辑器/波形面板中调用 verilite_sim 的多周期步进接口以驱动仿真视图更新。
+kk_module_id: 341a1b78-ca35-457f-b8d1-d9d9e6c07549
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: 66727078-a34a-4252-abd4-d78ba4c2c51f
+        title: Verilite 桌面应用层 (egui/eframe GUI 与主循环)
+    coding_conventions:
+        id: ff804ccf-92c1-48e3-9e24-b86789b22d25
+        title: Verilite 桌面应用层 (egui/eframe GUI 与主循环)
+    overview:
+        id: ad53d840-23b0-4517-8899-8556f9dd5aa4
+        title: Verilite 桌面应用层 (egui/eframe GUI 与主循环)
+    tech_stack:
+        id: 56c75919-d19c-49a2-a22d-ab194a92dd49
+        title: Verilite 桌面应用层 (egui/eframe GUI 与主循环)
+    unique_setup_and_commands:
+        id: bc971941-4bac-4f88-8415-d7bbbda9411d
+        title: Verilite 桌面应用层 (egui/eframe GUI 与主循环)

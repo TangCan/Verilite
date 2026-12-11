@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: verilite_frontend
+title: Verilog 前端（词法分析、语法树与 Elaboration）
+scope:
+    - verilite-frontend/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: af255032-0a86-4e1b-a2fd-ff4cb62b5d5e
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 6274873c-fdd1-47ab-8f35-762ac533ad6f
+        title: Verilog 前端（词法分析、语法树与 Elaboration）
+    coding_conventions:
+        id: 47395075-edbb-4890-9283-c03dc6beb8da
+        title: Verilog 前端（词法分析、语法树与 Elaboration）
+    overview:
+        id: 5ba4087d-7b8e-4374-a464-98b27f0861bc
+        title: Verilog 前端（词法分析、语法树与 Elaboration）
+    tech_stack:
+        id: 82298618-34f8-452e-befa-a951643c874a
+        title: Verilog 前端（词法分析、语法树与 Elaboration）
+    unique_setup_and_commands:
+        id: f30f5e85-e249-4e89-8db0-a93d01696d59
+        title: Verilog 前端（词法分析、语法树与 Elaboration）

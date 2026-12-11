@@ -1,0 +1,137 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+commit: 8953ec0efdd7e5350c8d75c6ef62b976a3363bbe
+branch: master
+exported_at: "2026-12-09T04:12:48Z"
+modules:
+    ci_workflows:
+        dir_name: GitHub Actions CI_CD 工作流
+        title: GitHub Actions CI/CD 工作流
+        scope:
+            - .github/workflows/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: evidence
+              reason: .github/workflows 中的 CI/PR/nightly 流水线会触发 verilite-core/frontend/sim/emit 的编译测试，并收集证据到 evidence/。
+    docs:
+        dir_name: 项目结项文档与交付物说明
+        title: 项目结项文档与交付物说明
+        scope:
+            - docs/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    evidence:
+        dir_name: 测试与发布证据资产（CI、合规、参考基线、发行物）
+        title: 测试与发布证据资产（CI、合规、参考基线、发行物）
+        scope:
+            - evidence/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: tools
+              reason: tools 目录下的校验脚本直接读取 evidence/ 中的 CI 产物、合规记录与参考机基准数据进行自动化断言。
+    root:
+        dir_name: Verilite Verilog 编译与仿真 Rust 工作区
+        title: Verilite Verilog 编译与仿真 Rust 工作区
+        scope:
+            - Cargo.toml
+            - Cargo.lock
+            - RELEASE-NOTES.md
+            - .gitattributes
+            - .gitignore
+            - deny.toml
+        source_files: []
+        children:
+            - ci_workflows
+            - docs
+            - evidence
+            - tools
+            - verilite_app
+            - verilite_core
+            - verilite_emit
+            - verilite_frontend
+            - verilite_sim
+            - verilite_tests
+        depends_on: []
+        related_to: []
+    tools:
+        dir_name: 文档与验证产物机械校验工具集
+        title: 文档与验证产物机械校验工具集
+        scope:
+            - tools/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    verilite_app:
+        dir_name: Verilite 桌面应用层 (egui_eframe GUI 与主循环)
+        title: Verilite 桌面应用层 (egui/eframe GUI 与主循环)
+        scope:
+            - verilite-app/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: verilite_frontend
+              reason: verilite_app 集成 editor/simulator/waveform 等 UI，调用 frontend/elaboration、simulator step API 与 emit 进行编译-仿真-发射联动。
+            - path: verilite_sim
+              reason: verilite_app 在编辑器/波形面板中调用 verilite_sim 的多周期步进接口以驱动仿真视图更新。
+    verilite_core:
+        dir_name: Verilite 核心数据模型与图编辑_降级库
+        title: Verilite 核心数据模型与图编辑/降级库
+        scope:
+            - verilite-core/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: verilite_sim
+              reason: verilite_sim 的事件驱动仿真内核消费由 verilite_core 提供的 FlatNetlist 数据模型来执行时钟调度与原语求值。
+    verilite_emit:
+        dir_name: Verilite CircuitGraph 到 Verilog 结构发射器
+        title: Verilite CircuitGraph 到 Verilog 结构发射器
+        scope:
+            - verilite-emit/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: verilite_frontend
+              reason: verilog_frontend 的 elaboration 产出 CircuitGraph，被 verilite_emit 作为输入转换成结构化 Verilog 模块定义。
+    verilite_frontend:
+        dir_name: Verilog 前端（词法分析、语法树与 Elaboration）
+        title: Verilog 前端（词法分析、语法树与 Elaboration）
+        scope:
+            - verilite-frontend/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    verilite_sim:
+        dir_name: Verilite 事件驱动仿真内核
+        title: Verilite 事件驱动仿真内核
+        scope:
+            - verilite-sim/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    verilite_tests:
+        dir_name: Verilite 回归测试与基准套件
+        title: Verilite 回归测试与基准套件
+        scope:
+            - verilite-tests/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: verilite_frontend
+              reason: verilite_tests 通过黄金电路与 round-trip 等价性用例同时覆盖 frontend→core 解析链路与 emit 再发射路径，验证端到端一致性。
+            - path: verilite_sim
+              reason: verilite_tests 对 sim 提供激励/复位与波形回归用例，断言模拟器行为与 golden waveform 匹配。

@@ -1,0 +1,24 @@
+schema_version: 1
+module_path: verilite_core
+title: Verilite 核心数据模型与图编辑/降级库
+scope:
+    - verilite-core/
+source_files: []
+depends_on: []
+related_to:
+    - path: verilite_sim
+      reason: verilite_sim 的事件驱动仿真内核消费由 verilite_core 提供的 FlatNetlist 数据模型来执行时钟调度与原语求值。
+kk_module_id: 365b27e6-8158-4755-89d2-ce5ab387599a
+kk_cards:
+    architecture_design:
+        id: 3e193856-54d3-430f-abc4-f5098e310e6e
+        title: Verilite 核心数据模型与图编辑/降级库
+    coding_conventions:
+        id: 5a29b632-9745-49d2-8946-3489b6cfc8f1
+        title: Verilite 核心数据模型与图编辑/降级库
+    overview:
+        id: 16f887da-23d8-4c60-9e46-8a8a42d6e32e
+        title: Verilite 核心数据模型与图编辑/降级库
+    tech_stack:
+        id: e3a5f990-c4a0-4adf-b037-75c19174eba1
+        title: Verilite 核心数据模型与图编辑/降级库
