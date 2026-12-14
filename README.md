@@ -73,6 +73,7 @@ python tools/check_waveform.py
 | `verilite-frontend` | Verilog 解析与展开 |
 | `verilite-emit` | Verilog 导出 |
 | `verilite-app` | egui / eframe 桌面应用 |
+| `verilite-ffi` | FFI session API（Flutter/FRB 与 C ABI；无 egui） |
 | `verilite-tests` | golden、波形、互逆与性能夹具 |
 | `tools` | 文档、golden 与波形检查器 |
 | `.github/workflows` | CI、fuzz 与性能趋势 |

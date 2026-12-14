@@ -6,6 +6,7 @@ members = [
     "verilite-frontend",
     "verilite-emit",
     "verilite-app",
+    "verilite-ffi",
     "verilite-tests",
 ]
 
