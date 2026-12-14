@@ -11,7 +11,7 @@
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 
-use verilite_core::{GraphId, NodeId, NodeKind, PortId};
+use verilite_core::{GraphId, NodeId, NodeKind, PortId, PortKind, PrimitiveParams};
 
 use crate::session::Session;
 use crate::version::{ABI_MAJOR, ABI_MINOR, IDL_VERSION};
@@ -216,10 +216,65 @@ pub extern "C" fn verilite_ffi_session_edit_add_node(
     let Ok(kind) = parse_node_kind(&kind_s) else {
         return -3;
     };
-    match session.edit_add_node(graph as GraphId, kind, &name_s, None) {
+    let params = default_params_for(kind);
+    match session.edit_add_node(graph as GraphId, kind, &name_s, params) {
         Ok(id) => {
             unsafe {
                 *out_node = id;
+            }
+            0
+        }
+        Err(_) => -4,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn verilite_ffi_session_edit_move_node(
+    ptr: *mut VeriliteSession,
+    graph: u64,
+    node: u64,
+    x: f32,
+    y: f32,
+) -> c_int {
+    let Some(session) = session_mut(ptr) else {
+        return -1;
+    };
+    if session
+        .edit_move_node(graph as GraphId, node as NodeId, [x, y])
+        .is_ok()
+    {
+        0
+    } else {
+        -4
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn verilite_ffi_session_graph_snapshot(
+    ptr: *mut VeriliteSession,
+    graph: u64,
+) -> *mut c_char {
+    let Some(session) = session_mut(ptr) else {
+        return err_json("Internal", "null session");
+    };
+    result_json(session.graph_snapshot(graph as GraphId))
+}
+
+#[no_mangle]
+pub extern "C" fn verilite_ffi_session_root_graph(
+    ptr: *mut VeriliteSession,
+    out_graph: *mut u64,
+) -> c_int {
+    let Some(session) = session_mut(ptr) else {
+        return -1;
+    };
+    if out_graph.is_null() {
+        return -2;
+    }
+    match session.root_graph() {
+        Ok(id) => {
+            unsafe {
+                *out_graph = id;
             }
             0
         }
@@ -285,7 +340,7 @@ pub extern "C" fn verilite_ffi_session_redo(ptr: *mut VeriliteSession) -> c_int 
 }
 
 fn parse_node_kind(s: &str) -> Result<NodeKind, ()> {
-    // Minimal M1 set used by contract / C ABI smoke.
+    // M3 palette P0 subset (+ a few extras used by shell).
     Ok(match s {
         "Input" => NodeKind::Input,
         "Output" => NodeKind::Output,
@@ -297,8 +352,26 @@ fn parse_node_kind(s: &str) -> Result<NodeKind, ()> {
         "Or" => NodeKind::Or,
         "Xor" => NodeKind::Xor,
         "Not" => NodeKind::Not,
+        "LogicNot" => NodeKind::LogicNot,
         "Add" => NodeKind::Add,
+        "Sub" => NodeKind::Sub,
+        "Mux" => NodeKind::Mux,
         "Dff" => NodeKind::Dff,
+        "Lut" => NodeKind::Lut,
+        "Slice" => NodeKind::Slice,
+        "Concat" => NodeKind::Concat,
+        "Resize" => NodeKind::Resize,
         _ => return Err(()),
     })
+}
+
+fn default_params_for(kind: NodeKind) -> Option<PrimitiveParams> {
+    match kind {
+        NodeKind::Input | NodeKind::Output => {
+            Some(PrimitiveParams::Boundary {
+                port_kind: PortKind::Data,
+            })
+        }
+        _ => None,
+    }
 }

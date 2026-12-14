@@ -104,4 +104,65 @@ final class VeriliteBindings {
         'verilite_ffi_session_revision',
       )
       .asFunction();
+
+  late final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>, Pointer<Uint64>)
+      editAddNode = lib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(
+                    Pointer<Void>,
+                    Uint64,
+                    Pointer<Utf8>,
+                    Pointer<Utf8>,
+                    Pointer<Uint64>,
+                  )>>('verilite_ffi_session_edit_add_node')
+          .asFunction();
+
+  late final int Function(
+    Pointer<Void>,
+    int,
+    int,
+    int,
+    int,
+    int,
+    Pointer<Uint64>,
+  ) editConnect = lib
+      .lookup<
+          NativeFunction<
+              Int32 Function(
+                Pointer<Void>,
+                Uint64,
+                Uint64,
+                Uint64,
+                Uint64,
+                Uint64,
+                Pointer<Uint64>,
+              )>>('verilite_ffi_session_edit_connect')
+      .asFunction();
+
+  late final int Function(Pointer<Void>, int, int, double, double) editMoveNode = lib
+      .lookup<NativeFunction<Int32 Function(Pointer<Void>, Uint64, Uint64, Float, Float)>>(
+        'verilite_ffi_session_edit_move_node',
+      )
+      .asFunction();
+
+  late final int Function(Pointer<Void>) undo = lib
+      .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>('verilite_ffi_session_undo')
+      .asFunction();
+
+  late final int Function(Pointer<Void>) redo = lib
+      .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>('verilite_ffi_session_redo')
+      .asFunction();
+
+  late final Pointer<Utf8> Function(Pointer<Void>, int) graphSnapshot = lib
+      .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Void>, Uint64)>>(
+        'verilite_ffi_session_graph_snapshot',
+      )
+      .asFunction();
+
+  late final int Function(Pointer<Void>, Pointer<Uint64>) rootGraph = lib
+      .lookup<NativeFunction<Int32 Function(Pointer<Void>, Pointer<Uint64>)>>(
+        'verilite_ffi_session_root_graph',
+      )
+      .asFunction();
 }

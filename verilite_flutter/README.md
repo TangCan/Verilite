@@ -1,7 +1,7 @@
 # verilite_flutter (M2 Android shell)
 
-Flutter shell for Verilite: **project JSON I/O**, **control bar** (apply / step / export), and **diagnostics**.  
-No node canvas yet (M3).
+Flutter shell for Verilite: **canvas v1** (palette / place / select / wire / move / undo),
+**project JSON I/O**, **control bar** (apply / step / export), and **diagnostics**.
 
 ## Native binding
 
@@ -35,6 +35,7 @@ Symptoms: Gradle wrapper TLS handshake failures; Kotlin DSL plugin unresolved.
 |---|---|
 | `lib/main.dart` | App entry + session bootstrap |
 | `lib/shell/home_shell.dart` | I/O + control + diagnostics UI |
+| `lib/canvas/` | CustomPainter graph canvas (M3) |
 | `lib/ffi/` | Dart bindings to `verilite-ffi` C ABI |
 | `android/.../jniLibs/` | Packaged `libverilite_ffi.so` |
 | `linux/libs/` | Host `.so` for Linux / tests |
