@@ -139,6 +139,45 @@ pub extern "C" fn verilite_ffi_session_step_cycle(ptr: *mut VeriliteSession) -> 
 }
 
 #[no_mangle]
+pub extern "C" fn verilite_ffi_session_step_delta(ptr: *mut VeriliteSession) -> *mut c_char {
+    let Some(session) = session_mut(ptr) else {
+        return err_json("Internal", "null session");
+    };
+    result_json(session.step_delta())
+}
+
+#[no_mangle]
+pub extern "C" fn verilite_ffi_session_is_pending(ptr: *mut VeriliteSession) -> c_int {
+    let Some(session) = session_mut(ptr) else {
+        return -1;
+    };
+    match session.is_pending() {
+        Ok(true) => 1,
+        Ok(false) => 0,
+        Err(_) => -1,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn verilite_ffi_session_revision(ptr: *mut VeriliteSession, out: *mut u64) -> c_int {
+    let Some(session) = session_mut(ptr) else {
+        return -1;
+    };
+    if out.is_null() {
+        return -2;
+    }
+    match session.revision() {
+        Ok(v) => {
+            unsafe {
+                *out = v;
+            }
+            0
+        }
+        Err(_) => -4,
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn verilite_ffi_session_take_diagnostics(ptr: *mut VeriliteSession) -> *mut c_char {
     let Some(session) = session_mut(ptr) else {
         return err_json("Internal", "null session");

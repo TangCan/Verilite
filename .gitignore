@@ -1,3 +1,16 @@
 /target
 **/*.rs.bk
 *.pdb
+
+# Flutter
+verilite_flutter/.dart_tool/
+verilite_flutter/.flutter-plugins
+verilite_flutter/.flutter-plugins-dependencies
+verilite_flutter/.packages
+verilite_flutter/build/
+verilite_flutter/.android/
+verilite_flutter/.ios/
+verilite_flutter/**/Generated.xcconfig
+verilite_flutter/**/flutter_export_environment.sh
+*.iml
+.idea/
