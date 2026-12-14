@@ -10,7 +10,7 @@
     "licenses",
     "test"
   ],
-  "run_count": 49,
+  "run_count": 50,
   "archive_policy": "Original run metadata, raw logs.zip and normalized gh run view summary; redundant extracted logs are not duplicated.",
   "runs": [
     {
@@ -501,6 +501,16 @@
         "run.json": "f352bbd78e320207e8de4a07d929e8881e25c676fc50e31c41b0fff3842853b7",
         "logs.zip": "0fc9ebda59b0b63bb115eeddc80cc9c439fae0262e2f09b124bf5fa330f2a580",
         "summary.json": "9c3af0064bc65f301b023e27383bfbefd2870d475cbdaf0cf4535c0cc761eecb"
+      }
+    },
+    {
+      "run_id": "48748207414",
+      "commit": "b9cbdbaab664291db69767981b5b3c228abf8b8c",
+      "directory": "48748207414-b9cbdba",
+      "sha256": {
+        "run.json": "ab4b8398a0c8f9b4f243f1be651bfef4e60b4612ed9d5c56ac7aa08c11073bd0",
+        "logs.zip": "591702dde3244266b89ca2b1f88f1c3b300b98c96699d426c3ae43fac1a4bfe7",
+        "summary.json": "2da2514f6f5ad8b6c7bfdd38b00d88e3f1715ca9743c0c84a78e33b03afab6ee"
       }
     }
   ]
