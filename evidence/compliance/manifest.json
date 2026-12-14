@@ -1,27 +1,27 @@
 {
  "schema_version": 1,
  "project": "Verilite",
- "source_commit": "8c7922c543a6b4cf4ed9ba25247679d7df3a43ac",
- "generated_date": "2026-12-09",
+ "source_commit": "f5651aef05bda8b1d78b7283fd90d53a610d7d89",
+ "generated_date": "2026-12-14",
  "input_hash_normalization": "CRLF normalized to LF before SHA-256",
- "platform": "Windows x86_64",
+ "platform": "Linux x86_64",
  "tracked_worktree_clean_at_generation": true,
  "tool": {
   "name": "cargo-deny",
   "version": "0.22.2",
-  "release_asset": "cargo-deny-0.22.2-x86_64-pc-windows-msvc.tar.gz",
-  "release_asset_sha256": "da696b3647f5a661d599807cadb13ed120e56fb421ee3ef113082c274194572c"
+  "release_asset": "cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz",
+  "release_asset_sha256": "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf"
  },
  "command": "cargo-deny --all-features check --hide-inclusion-graph licenses bans sources advisories",
  "inventory_command": "cargo-deny --all-features list --format tsv",
  "inputs_sha256": {
-  "Cargo.toml": "38bbcd09052ed11ab637190f60bdfe4283c9eee6cacfc01b26c92bc819f4f6c3",
-  "Cargo.lock": "7393d6424e7c8aa8d870b6a7775e8db993362d63329828c97554a87c0fb82892",
+  "Cargo.toml": "b7bec60b3fccabdef03e00b8e656272b572479cf7b9db616e8954d0ba2d14df3",
+  "Cargo.lock": "87a58346d2e22ea3d846e986812e5130e34f1624af85e1c6d284a13adb8898bd",
   "deny.toml": "a7909565e8f1edceb87bad420053d131d2041b5b077fb2f0fcc123c2317aa470"
  },
  "outputs_sha256": {
-  "cargo-deny-0.22.2-check.txt": "dbc476d2d7db8d8b174bd558a53baed6548447161e42ad3897ea52e15a347537",
-  "third-party-licenses.tsv": "53fc46b2f7b4e2ead91c72e04526330f95b00f89aec237a0425bbd8c10d80f8e"
+  "cargo-deny-0.22.2-check.txt": "5cccdc3d2b590975539e8bbb7ae25270b79e6f56a0fa56a431e00ecab34a62ae",
+  "third-party-licenses.tsv": "14dc1a174bf5b841177a2590a2d8f34491586ea4ada176c8b09e0b30e4564cb4"
  },
  "result": {
   "advisories": "ok",
@@ -29,7 +29,7 @@
   "licenses": "ok",
   "sources": "ok",
   "unmatched_license_allowances": 0,
-  "third_party_package_count": 321,
+  "third_party_package_count": 362,
   "license_expression_column_count": 15,
   "remaining_warning_policy": "duplicate crate versions remain warnings under multiple-versions = warn"
  },
@@ -37,6 +37,6 @@
   "The inventory identifies package license expressions; it is not a consolidated notice file containing every dependency license text.",
   "The Verilite license texts are archived at LICENSE-MIT / LICENSE-APACHE and the rights holder was confirmed by PO on 2026-11-30 (DEC-07); this evidence does not itself constitute that confirmation.",
   "This evidence does not replace reference-machine B1-B5 measurements or human sign-off.",
-  "Diagnostic paths inside cargo-deny-0.22.2-check.txt are absolute paths of the generating machine (Windows x86_64)."
+  "Diagnostic paths inside cargo-deny-0.22.2-check.txt are absolute paths of the generating machine (Linux x86_64)."
  ]
 }
