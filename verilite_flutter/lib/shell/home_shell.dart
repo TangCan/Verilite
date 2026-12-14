@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../canvas/canvas_panel.dart';
 import '../ffi/verilite_session.dart';
 
-/// M2 shell: project I/O, control bar, diagnostics — no canvas yet.
+/// Shell: canvas (M3) + project I/O, control bar, diagnostics (M2).
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.session});
 
@@ -143,11 +144,13 @@ class _HomeShellState extends State<HomeShell> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Text(_meta, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
+            CanvasPanel(session: widget.session),
+            const SizedBox(height: 20),
             Text('Project I/O', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
-              'Paste or edit project JSON (bytes/text; host owns files). No canvas in M2.',
+              'Paste or edit project JSON (bytes/text; host owns files).',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
